@@ -1,0 +1,70 @@
+name: disponere
+description: KI-Sprachtagebuch — lokal, verschlüsselt, on-device.
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  # State Management
+  flutter_riverpod: ^2.5.1
+
+  # Lokale DB mit SQLCipher-Verschlüsselung (PowerSync v2; kein powersync_sqlcipher mehr)
+  # Phase 1: NUR offline — kein db.connect(). Sync in Phase 2 = reiner Anbau.
+  powersync: ^2.0.0
+  flutter_secure_storage: ^9.2.2
+
+  # Audio-Aufnahme — record 7.x hat konsistentes record_linux 2.x / platform_interface 2.x
+  record: ^7.1.0
+  permission_handler: ^11.3.1
+
+  # UUIDs & Utils
+  uuid: ^4.4.0
+  path_provider: ^2.1.4
+  path: ^1.9.0
+  collection: ^1.18.0
+
+  # UI
+  google_fonts: ^6.2.1
+
+  # STT on-device: sherpa_onnx (Spike 1)
+  sherpa_onnx: ^1.10.30
+  # Entpacken von .tar.bz2 Modell-Archiven (Spike 1)
+  archive: ^3.6.0
+  flutter_gemma: ^1.1.1
+  flutter_gemma_mediapipe: ^1.0.2
+
+  # Embeddings für Spike 3 (Klassifikation via Cosine-Ähnlichkeit).
+  # NICHT flutter_gemma_embeddings/LiteRT: dessen libLiteRtLm.so braucht Android 12+
+  # (API 31, _Unwind_Resume@LIBC_R) — fällt auf älteren Geräten (z.B. S9/Android 10) aus.
+  # Stattdessen multilingual-e5-small (ONNX int8, MIT, mehrsprachig) über onnxruntime —
+  # libonnxruntime.so läuft bereits via sherpa auf allen Zielgeräten.
+  onnxruntime: ^1.4.1
+  dart_sentencepiece_tokenizer: ^1.3.2
+
+  # ---- Nach Spike 1 entscheiden ----
+  # flutter_whisper_kit: ^LATEST   # iOS/macOS Beschleunigung falls Spike 1 es rechtfertigt
+
+  # ---- Nach Spike 2 einkommentieren ----
+  # On-Device-LLM: native OS-Modell (Primär) + gebündeltes LLM (Fallback)
+  # flutter_local_ai: ^LATEST
+  # flutter_gemma: ^LATEST    # auch Embeddings für Spike 3
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+# SQLite3MultipleCiphers — erforderlich für EncryptionOptions in PowerSync v2
+# Aktiviert verschlüsselte SQLite-Datenbank ohne separates powersync_sqlcipher
+hooks:
+  user_defines:
+    sqlite3:
+      source: sqlite3mc
+
+flutter:
+  uses-material-design: true
