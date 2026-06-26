@@ -61,7 +61,7 @@ Reden  →  Transkribieren  →  Bereinigen + Segmentieren  →  Sortieren  → 
 | Schicht | Tool (exakter Name) | Funktion | Lizenz / Hinweis |
 |---|---|---|---|
 | **App-Framework** | **Flutter** (Dart) | Eine Codebasis für iOS, Android, Windows, macOS, Linux | BSD, kostenlos |
-| **Transkription (on-device)** | **`whisper_kit`** (pub.dev) bzw. **`sherpa-onnx`** | Offline-Speech-to-Text, 99 Sprachen, für Deutsch fine-tunebar | MIT; Modellwahl im Spike (§7) |
+| **Transkription (on-device)** | **`sherpa_onnx`** (cross-platform: iOS, Android, Windows, macOS, Linux) + **`flutter_whisper_kit`** (iOS/macOS, Apple-Hardware-Beschleunigung, hinter `TranscriptionService`-Interface) | Offline-Speech-to-Text, 99 Sprachen, für Deutsch fine-tunebar | MIT; Modellwahl im Spike (§8 A.1) |
 | **On-Device-LLM via OS** | **`flutter_local_ai`** | Nutzt native OS-Modelle: **Apple Foundation Models** (iOS 26+), **Gemini Nano** über **Android AICore / ML Kit GenAI**, **Windows AI Foundry** | Null Modell-Download; nur auf fähigen Geräten verfügbar |
 | **On-Device-LLM gebündelt (Fallback)** | **`flutter_gemma`** | Läuft kleine LLMs lokal: **Gemma 3 270M/1B**, **Qwen3 0.6B**, **Qwen 2.5**, **Phi-4 Mini**, **SmolLM 135M**; inkl. Embeddings + On-Device-RAG | Modell-Lizenzen prüfen (Gemma-Terms, Qwen); Desktop braucht `.litertlm`-Format |
 | **Embeddings (Sortierung)** | **`intfloat/multilingual-e5-small`** (ONNX int8, ~113 MB, 94 Sprachen) **oder** **EmbeddingGemma** via `flutter_gemma` | Text → Vektor für Kategorie-Zuordnung | e5: **MIT, kommerziell frei** |
@@ -82,7 +82,7 @@ Reden  →  Transkribieren  →  Bereinigen + Segmentieren  →  Sortieren  → 
 - **In-transit / E2EE:** Inhalte werden client-seitig mit libsodium verschlüsselt, *bevor* PowerSync sie synchronisiert. Der Sync-Server (gehostet oder self-hosted) sieht ausschließlich Chiffrat → Zero-Knowledge.
 - **Kein Egress in der Verarbeitung:** Transkription und KI laufen on-device. Keine Cloud-LLM-Calls, keine Telemetrie in den ML-Bibliotheken.
 - **Self-Host-Option:** Wer maximale Kontrolle will, hostet den PowerSync-Dienst (Docker) selbst und/oder kann die KI auf einen eigenen Endpoint (z. B. Ollama) zeigen lassen.
-- **Schlüssel-Wiederherstellung:** Recovery-Key-Flow beim Setup (Muster wie Bitwarden/Apple). Zweitgerät-Kopplung per QR-Code. Klare Aufklärung: Passphrase verloren = Daten per Design unwiederbringlich.
+- **Schlüssel-Wiederherstellung (Phase 2):** Recovery-Key-Flow und Zweitgerät-Kopplung per QR-Code. In Phase 1 generiert die App einen zufälligen DB-Schlüssel (flutter_secure_storage) ohne Recovery-Flow — kein Passphrasen-Dialog, kein Backup-Key. Der Nutzer wird beim Onboarding klar darüber informiert.
 - **Original behalten:** Rohtranskript wird mitgespeichert und ist per Toggle einsehbar (Transparenz-Prinzip).
 
 ---
@@ -92,7 +92,7 @@ Reden  →  Transkribieren  →  Bereinigen + Segmentieren  →  Sortieren  → 
 - **Datengetrieben, nicht hartkodiert.** Kategorien und Farben sind konfigurierbare Daten, kein fester Code. Die Farbzuordnung macht die App-Logik, nicht die KI — so bleibt sie nachvollziehbar.
 - **Beispiel-Startschema (v1):** mentale Gesundheit (rosa), Beruf/Arbeit (blau), Familie (grün), Beziehungen (violett), Körper/Gesundheit (türkis), Finanzen (gelb), Alltag/Sonstiges (grau).
 - **Mehrdeutige Aussagen:** Bei knappem Confidence-Wert (Top-2-Kategorien nah beieinander) wird dem Nutzer die Zuordnung kurz zur Bestätigung vorgelegt, statt zu raten.
-- **Zu klären (§8):** ob eine Aussage mehreren Kategorien zugeordnet werden darf (Multi-Label).
+- **Entschieden: Single-Label** für Phase 1 (eine Aussage, eine Kategorie). Das Schema ist auf ein `statement_categories`-Join-Table erweiterbar, ohne bestehende Daten zu brechen.
 
 ---
 
@@ -104,7 +104,7 @@ Reden  →  Transkribieren  →  Bereinigen + Segmentieren  →  Sortieren  → 
 | **Performance** | Inferenz auf schwachem Handy langsam/heiß | „Nur sortieren" erlaubt **sehr kleine Modelle**; Cleanup-LLM hat engen Job; Embeddings sind winzig |
 | **Speicher / App-Größe** | Gebündeltes Modell = großer Download | OS-Modelle (0 MB) bevorzugen; Embedding int8 nur ~113 MB; Audio nach Transkription optional verwerfen |
 | **Akku/Hitze** | täglicher Verbrauch | kleine Modelle, Verarbeitung im Vordergrund, nicht im Hintergrund-Dauerlauf |
-| **E2EE-Schlüssel-UX** | Passphrase vergessen → Totalverlust | Recovery-Key beim Setup erzwingen; QR-Kopplung idiotensicher |
+| **E2EE-Schlüssel-UX** | Passphrase vergessen → Totalverlust | Phase 1: kein Recovery, beim Onboarding klar kommunizieren. Phase 2: Recovery-Key beim Setup; QR-Kopplung idiotensicher. |
 | **Geräte-Inkonsistenz** | iPhone sortiert anders als Android | Wenn Konsistenz > Eleganz: überall dasselbe eigene Kleinmodell |
 | **Zielgruppen-Sprache** | freies, „zusammengewürfeltes" Reden ist für Transkription/Modell schwer | Deutsch-Transkriptions-Spike + faithfulness-Test des Cleanup-Prompts (§ unten) |
 
@@ -116,14 +116,14 @@ Reden  →  Transkribieren  →  Bereinigen + Segmentieren  →  Sortieren  → 
 
 ### A) Technische Spikes (Machbarkeit de-risken — kleine Wegwerf-Prototypen)
 
-1. **Deutsch-Transkriptions-Spike:** `whisper_kit` vs. `sherpa-onnx` (fine-tuned Deutsch) an *echtem, frei gesprochenem* Genuschel auf einem Mittelklasse-Handy. Messen: Wortfehlerrate, Latenz, Akku. → Entscheidung Transkriptions-Tool + Modellgröße.
+1. **Deutsch-Transkriptions-Spike:** `sherpa_onnx` (cross-platform, ggf. deutsch-fine-tuned Modell) und `flutter_whisper_kit` (iOS/macOS, Apple WhisperKit) an *echtem, frei gesprochenem* Genuschel auf einem Mittelklasse-Handy. Messen: Wortfehlerrate, Latenz, Akku. → `sherpa_onnx` als Primär-Implementierung; `flutter_whisper_kit` als optionaler iOS/macOS-Pfad; Modellgröße festlegen.
 2. **Cleanup-/Segmentierungs-Spike:** Das „nur bereinigen, segmentieren, nicht interpretieren"-Prompt auf (a) `flutter_local_ai` (Gemini Nano / Apple FM) und (b) einem gebündelten Kleinmodell (Gemma 3 1B / Qwen3 0.6B via `flutter_gemma`). Prüfen: Bleibt der Wortlaut treu? Wird sinnvoll segmentiert? → Entscheidung Cleanup-Modell.
 3. **Sortier-Spike:** `multilingual-e5-small` (Zero-Shot-Ähnlichkeit) vs. EmbeddingGemma vs. Kleinmodell-Klassifikation an einem hand-gelabelten Satz deutscher Tagebuch-Aussagen. Messen: Treffergenauigkeit. → Entscheidung Embeddings vs. LLM für Schritt 4.
 4. **Geräte-Matrix:** Min-Spezifikation festlegen; End-to-End-Latenz/Speicher auf einem schwachen Android, einem mittleren iPhone und dem PC messen.
 
 ### B) Festzulegende Entscheidungen
 
-- **Kategorien-Schema v1** (Set + Farben) und ob Multi-Label erlaubt ist.
+- **Kategorien-Schema v1** (Set + Farben). Multi-Label: entschieden — Single-Label für Phase 1.
 - **Audio-Aufbewahrung:** behalten oder nach Transkription verwerfen? (Speicherbudget)
 - **Mindest-Geräteanforderung** + Fallback-Strategie (OS-Modell vs. gebündelt).
 - **Schlüssel- & Recovery-UX** im Detail (Recovery-Key, Zweitgerät-Kopplung).
@@ -161,9 +161,12 @@ Reden  →  Transkribieren  →  Bereinigen + Segmentieren  →  Sortieren  → 
 - **Modellwahl** (Transkription, Cleanup, Embeddings) ist bis zu den Spikes (§8 A) offen.
 - **Deutsch-Qualität bei freiem Reden** ist das größte inhaltliche Risiko und wird in Phase 0 zuerst getestet.
 - **Geräte-Inkonsistenz** zwischen OS-Modellen muss gegen App-Größe abgewogen werden.
+- **`flutter_local_ai`-Einschränkungen (bekannte Risiken):**
+  - *Windows (AI Foundry):* Strukturierter JSON-Output wird nicht unterstützt → Cleanup-Prompt fällt auf Windows *immer* auf `flutter_gemma` zurück.
+  - *Android:* Gemini Nano über AICore ist auf entsperrtem Bootloader (Entwickler-Gerät) nicht verfügbar. Spike 2 zwingend auf einem Consumer-Android (Bootloader gesperrt) durchführen.
 
 ---
 
 ## Verifikationsnotiz
 
-Die genannten Tools wurden im Mai 2026 gegen aktuelle Quellen (pub.dev, GitHub, Hersteller-Docs) geprüft: `flutter_gemma`, `flutter_local_ai`, `whisper_kit`/`sherpa-onnx`, `intfloat/multilingual-e5-small` (ONNX/MIT), PowerSync-Flutter-SDK mit eingebauter SQLCipher-Verschlüsselung und self-hostbarem Dienst, sowie `edge-veda` als Referenz. **Caveat:** Das On-Device-KI- und Local-First-Ökosystem bewegt sich monatlich; Versions-/Verfügbarkeitsangaben (insb. OS-Modell-Geräteanforderungen wie iOS 26+ und Android AICore) sind eine Momentaufnahme und vor Projektstart erneut zu prüfen.
+Die genannten Tools wurden im Juni 2026 gegen aktuelle Quellen (pub.dev, GitHub, Hersteller-Docs) geprüft und korrigiert: `flutter_gemma`, `flutter_local_ai`, **`sherpa_onnx`** (ersetzt `whisper_kit` als Cross-Platform-STT), `flutter_whisper_kit` (iOS/macOS-Beschleunigung), PowerSync v2 mit `EncryptionOptions` (ersetzt `PowerSyncSQLCipherOpenFactory`), `intfloat/multilingual-e5-small` (ONNX/MIT) bzw. EmbeddingGemma via `flutter_gemma`, sowie `edge-veda` als Referenz. **Caveat:** Das On-Device-KI- und Local-First-Ökosystem bewegt sich monatlich; Versions-/Verfügbarkeitsangaben (insb. OS-Modell-Geräteanforderungen wie iOS 26+ und Android AICore) sind eine Momentaufnahme und vor Projektstart erneut zu prüfen.

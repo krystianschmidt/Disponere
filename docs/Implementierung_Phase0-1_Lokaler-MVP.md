@@ -3,7 +3,7 @@
 > **Scope dieses Dokuments:** Vollständig und detailliert für **Phase 0** (Arbeitsumgebung + Spikes) und **Phase 1** (lokaler MVP auf *einem* Gerät, vollständig offline und verschlüsselt). Am Ende läuft die komplette Kette **reden → transkribieren → bereinigen → sortieren → farbige Timeline** auf deinem Gerät.
 > **Bewusst nicht hier:** Sync, Multi-Device, E2EE-über-Netz, Accounts, Billing → das ist Phase 2/3 und bekommt einen eigenen Leitfaden. Das Fundament hier ist aber **sync-fähig** angelegt, damit Phase 2 additiv bleibt.
 >
-> **Wichtiger Hinweis zu Code-Beispielen:** Die Snippets zeigen Struktur und Idiom. Exakte API-Signaturen der Pakete (`whisper_kit`, `flutter_gemma`, `flutter_local_ai`, `powersync`) bitte gegen das jeweilige README/pub.dev prüfen — die Versionen bewegen sich monatlich. Wo du eine Version siehst, nimm die neueste stabile.
+> **Wichtiger Hinweis zu Code-Beispielen:** Die Snippets zeigen Struktur und Idiom. Exakte API-Signaturen der Pakete (`sherpa_onnx`, `flutter_gemma`, `flutter_local_ai`, `powersync`) bitte gegen das jeweilige README/pub.dev prüfen — die Versionen bewegen sich monatlich. Wo du eine Version siehst, nimm die neueste stabile.
 
 ---
 
@@ -53,24 +53,31 @@
 **Bevor du das richtige Projekt baust:** drei kleine Wegwerf-Prototypen, um die offenen Modell-Entscheidungen zu klären. Jeweils ein minimales `flutter create`-Wegwerfprojekt reicht. Ergebnis = drei festgelegte Entscheidungen, die du dann in Phase 1 einbaust.
 
 ### Spike 1 — Deutsch-Transkription
-- **Frage:** Welches STT-Tool/Modell transkribiert freies, vernuscheltes Deutsch brauchbar — und wie schnell auf einem echten Handy?
-- **Test:** `whisper_kit` mit Whisper `base`/`small` (multilingual) gegen `sherpa-onnx` (ggf. mit deutsch-fine-tuned Modell). Sprich 3–4 echte, unstrukturierte Monologe ein (mit „ähm", Fehlstarts).
+- **Frage:** Welches STT-Modell transkribiert freies, vernuscheltes Deutsch brauchbar — und wie schnell auf einem echten Handy?
+- **Test:** `sherpa_onnx` (cross-platform, ggf. deutsch-fine-tuned Modell, z. B. `whisper-small.de`) gegen `flutter_whisper_kit` (iOS/macOS, Apple WhisperKit). Sprich 3–4 echte, unstrukturierte Monologe ein (mit „ähm", Fehlstarts).
 - **Messen:** grobe Wortfehlerrate (Transkript vs. das, was du gesagt hast), Latenz pro Minute Audio, Akku/Hitze.
-- **Entscheidung:** Tool + Modellgröße. Faustregel: lieber `small` mit ordentlichem Deutsch als `tiny` mit Matsch.
+- **Entscheidung:** Modellgröße festlegen. `sherpa_onnx` als Primär-Implementierung (alle Plattformen); `flutter_whisper_kit` als optionaler iOS/macOS-Pfad hinter demselben `TranscriptionService`-Interface. Faustregel: lieber `small` mit ordentlichem Deutsch als `tiny` mit Matsch.
 
 ### Spike 2 — Cleanup + Segmentierung
 - **Frage:** Kann ein kleines LLM den Rohtext bereinigen und in Aussagen zerlegen, **ohne** den Sinn zu verändern (Prinzip „nicht interpretieren")?
 - **Test:** Das Cleanup-Prompt (siehe Teil 6) auf (a) `flutter_local_ai` (Gemini Nano / Apple Foundation Models) und (b) einem gebündelten Kleinmodell via `flutter_gemma` (z. B. Gemma 3 1B oder Qwen3 0.6B).
 - **Messen:** Bleibt der Wortlaut treu? Wird sinnvoll und nicht zu fein/grob segmentiert? Wird nichts erfunden oder weggelassen?
 - **Entscheidung:** Cleanup-Modell (und ob native OS-KI als Primärweg taugt).
+- **Bekannte Einschränkungen:** `flutter_local_ai` unterstützt auf Windows (AI Foundry) keinen strukturierten JSON-Output — der Cleanup-Prompt fällt auf Windows *immer* auf `flutter_gemma` zurück. Auf Android: Gemini Nano ist auf entsperrtem Bootloader (Entwickler-Gerät) nicht verfügbar — Spike zwingend auf Consumer-Android testen.
 
-### Spike 3 — Sortierung
+### Spike 3 — Sortierung ✅
 - **Frage:** Reichen Embeddings für die Kategoriezuordnung?
-- **Test:** ~30–50 von Hand gelabelte deutsche Beispielaussagen. `multilingual-e5-small` (Zero-Shot via Kategorie-Beschreibungen) bzw. EmbeddingGemma. Cosine-Ähnlichkeit → Top-Kategorie.
+- **Test:** ~30–50 von Hand gelabelte deutsche Beispielaussagen. `multilingual-e5-small` (Zero-Shot via Kategorie-Beschreibungen). Cosine-Ähnlichkeit → Top-Kategorie.
 - **Messen:** Trefferquote; wie oft sind Top-1 und Top-2 knapp (→ diese Fälle gehen später an den Nutzer).
-- **Entscheidung:** Embeddings-Modell + Confidence-Schwelle für „nachfragen".
+- **Entscheidung (getroffen):** **intfloat/multilingual-e5-small (ONNX int8)** über das `onnxruntime`-Paket — **nicht** EmbeddingGemma (dessen LiteRT-Prebuilt braucht Android 12+). Confidence-Schwelle 0.05 für „nachfragen".
+- **Ergebnis auf S9 (Android 10):** 6/10 roh, ~29 ms/Embedding, **alle Fehler durch niedriges Δ markiert**. Spike bestanden; Roh-Genauigkeit in Phase 1 über bessere Kategorie-Beschreibungen heben. Begründung + native `libonnxruntime.so`-Auflösung: [Spike-Ergebnisse_Phase0.md](Spike-Ergebnisse_Phase0.md).
 
-> **Ergebnis von Teil 1:** drei festgelegte Modelle/Tools. Die trägst du in Phase 1 ein. Die Wegwerfprojekte kannst du löschen.
+### Spike 4 — Geräte-Matrix & RAM-Budget
+- **Frage:** Wie viel RAM und Latenz braucht die komplette Pipeline auf dem schwächsten Zielgerät?
+- **Test:** Komplette Pipeline (Transkription + Cleanup + Embedding) auf (a) schwachem Android (3 GB RAM, Mittelklasse 2021–22), (b) mittlerem iPhone, (c) Desktop. Messen: Peak-RAM während Inferenz, End-to-End-Latenz (Aufnahme-Ende bis erste Timeline-Karte sichtbar), Gerätewärme nach 3 Durchläufen.
+- **Entscheidung:** Mindest-Gerätespezifikation + welcher Modus (OS-Modell vs. gebündelt) auf welchem Segment greift.
+
+> **Ergebnis von Teil 1:** vier festgelegte Modelle/Tools + Mindest-Gerätespezifikation. Die trägst du in Phase 1 ein. Die Wegwerfprojekte kannst du löschen.
 
 ---
 
@@ -100,7 +107,7 @@ lib/
       classifier.dart
       journal_repository.dart
   data/
-    transcription/              # whisper_kit-Implementierung
+    transcription/              # sherpa_onnx (+ flutter_whisper_kit iOS/macOS)
     cleanup/                    # flutter_local_ai + flutter_gemma
     classifier/                 # Embedding-Klassifikator
     repository/                 # PowerSync/SQLite-Implementierung
@@ -140,9 +147,13 @@ dependencies:
   record: ^5.1.2                 # Audioaufnahme
   permission_handler: ^11.3.1    # Mikrofon-Berechtigung
 
-  whisper_kit: ^LATEST           # On-Device-STT  (aus Spike 1 bestätigen)
-  flutter_local_ai: ^LATEST      # native OS-LLM  (primär)
-  flutter_gemma: ^LATEST         # gebündeltes LLM + Embeddings (Fallback)
+  sherpa_onnx: ^1.13.3           # On-Device-STT (Spike 1) — bündelt libonnxruntime.so 1.24.3
+  # flutter_whisper_kit: ^LATEST # iOS/macOS optional hinter TranscriptionService
+  flutter_gemma: ^1.1.1          # Cleanup-LLM (Qwen 2.5 0.5B, Spike 2)
+  flutter_gemma_mediapipe: ^1.0.2
+
+  onnxruntime: ^1.4.1            # Embedding-Inferenz (e5-small, Spike 3)
+  dart_sentencepiece_tokenizer: ^1.3.2  # XLM-R tokenizer.json für e5
 
   uuid: ^4.4.0
   path_provider: ^2.1.4
@@ -151,10 +162,15 @@ dependencies:
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: ^6.0.0
 ```
 
-> Halte `flutter_local_ai` und `flutter_gemma` parallel: erstes als Primärweg auf fähigen Geräten, zweites als Fallback. Welches greift, entscheidet zur Laufzeit ein `isAvailable()`-Check (Teil 6).
+> **Hinweis Spike 3:** Klassifikation läuft über `onnxruntime` (e5-small), nicht
+> über `flutter_gemma_embeddings`/EmbeddingGemma — dessen LiteRT-Prebuilt verlangt
+> Android 12+. Zur Koexistenz von sherpa- und onnxruntime-`libonnxruntime.so` siehe
+> [Spike-Ergebnisse_Phase0.md](Spike-Ergebnisse_Phase0.md). Die ursprünglich
+> geplante `flutter_local_ai`-Primärschiene wurde in Spike 2 zugunsten von
+> `flutter_gemma`/Qwen zurückgestellt.
 
 ---
 
@@ -233,9 +249,10 @@ CREATE INDEX idx_statements_category ON statements(category_id);
 
 ### Schlüssel-Ableitung (Phase 1)
 
-- Nutzer legt beim ersten Start eine **Passphrase** fest.
-- Daraus wird ein DB-Schlüssel abgeleitet. In Phase 1 genügt: zufälligen DB-Schlüssel generieren, mit einem aus der Passphrase abgeleiteten Schlüssel „verpacken" (wrappen) und das Wrapped-Key in `flutter_secure_storage` ablegen (Keychain/Keystore).
-- **Nichts** im Klartext speichern. Passphrase vergessen = Daten weg (klar kommunizieren).
+- Die App generiert beim ersten Start einen **zufälligen 32-Byte-DB-Schlüssel** und legt ihn direkt in `flutter_secure_storage` (Keychain/Keystore) ab — kein Passphrasen-Dialog, kein Recovery-Key.
+- **Argon2id ist Phase 2:** Erst wenn Sync und E2EE hinzukommen, wird aus einer Nutzer-Passphrase ein Schlüssel via Argon2id abgeleitet. Erst dann wird auch der Recovery-Key-Flow benötigt.
+- **Beim Onboarding klar kommunizieren:** „Gerät verloren ohne Backup = Daten weg." In Phase 1 gibt es keinen Wiederherstellungsweg — das ist explizit so.
+- **Nichts** im Klartext speichern.
 
 ```dart
 // core/db/database.dart  (repräsentativ — API gegen powersync-README prüfen)
@@ -248,8 +265,12 @@ final schema = Schema([
 Future<PowerSyncDatabase> openEncryptedDb(String sqlcipherKey) async {
   final dir = await getApplicationDocumentsDirectory();
   final path = p.join(dir.path, 'tagebuch.db');
-  final factory = PowerSyncSQLCipherOpenFactory(path: path, key: sqlcipherKey);
-  final db = PowerSyncDatabase.withFactory(factory, schema: schema);
+  // PowerSync v2: EncryptionOptions im Haupt-Package (kein powersync_sqlcipher mehr).
+  final db = PowerSyncDatabase(
+    schema: schema,
+    path: path,
+    encryptionOptions: EncryptionOptions(encryptionKey: sqlcipherKey),
+  );
   await db.initialize();
   // KEIN db.connect(...) in Phase 1 — bewusst offline.
   return db;
@@ -278,18 +299,21 @@ final filePath = await recorder.stop();
 ```
 WAV ist für Whisper am unkompliziertesten. Für die Live-„hört zu"-Anzeige kannst du den Amplituden-Stream des `record`-Pakets nutzen.
 
-### Transkription (`whisper_kit`)
+### Transkription (`sherpa_onnx`)
 ```dart
-// data/transcription/whisper_transcription_service.dart
-class WhisperTranscriptionService implements TranscriptionService {
+// data/transcription/sherpa_transcription_service.dart
+class SherpaTranscriptionService implements TranscriptionService {
   @override
   Future<String> transcribe(String audioPath) async {
-    final result = await whisper.transcribe(
+    // Exakte API gegen sherpa_onnx-README prüfen; Modell aus Spike 1
+    final result = await SherpaOnnxOfflineRecognizer.transcribeFile(
       audioPath: audioPath, language: 'de',
     );
-    return result.text; // Rohtranskript
+    return result.text;
   }
 }
+// iOS/macOS: WhisperKitTranscriptionService (flutter_whisper_kit) hinter
+// demselben Interface für Apple-Hardware-Beschleunigung
 ```
 - Modell aus **Spike 1** (Größe/Variante) bündeln oder beim ersten Start herunterladen (über WLAN, mit klarer UI).
 - Das Rohtranskript wird **immer** gespeichert (`recordings.raw_transcript`).
@@ -351,6 +375,13 @@ if (statements.isEmpty) { /* Fallback: ganzes Transkript als 1 Aussage */ }
 3. Cosine-Ähnlichkeit Aussage↔jede Kategorie → höchste = Zuordnung.
 4. **Confidence = Abstand Top-1 zu Top-2.** Klein → unsicher → Nutzer fragen (oder LLM-Stichentscheid, da ohnehin geladen).
 
+> **Umgesetzte Wahl (Spike 3):** `embed()` = **multilingual-e5-small (ONNX int8)** via
+> `onnxruntime` + `dart_sentencepiece_tokenizer` (XLM-R `tokenizer.json`). Pipeline:
+> tokenisieren → ONNX → **Mean-Pooling mit Maske** → **L2-Norm**. e5-Präfixe:
+> Aussage `query: …`, Kategorie `passage: …`. Lauffähige Referenz:
+> [`lib/features/spikes/spike3_embed.dart`](../lib/features/spikes/spike3_embed.dart).
+> Bei L2-normalisierten Vektoren ist Cosine = Dot-Produkt.
+
 ```dart
 // domain/services/classifier.dart
 abstract class Classifier {
@@ -370,7 +401,7 @@ class EmbeddingClassifier implements Classifier {
 
   @override
   Future<ClassificationResult> classify(String text, List<Category> cats) async {
-    final v = await embed(text);                 // flutter_gemma / e5-small
+    final v = await embed(text);                 // e5-small via onnxruntime
     final scored = cats.map((c) =>
       (c.id, _cosine(v, _prototypes[c.id]!))).toList()
       ..sort((a, b) => b.$2.compareTo(a.$2));
@@ -422,7 +453,7 @@ Stream<PipelineEvent> runPipeline(String audioPath) async* {
 ## Teil 9 — UI (das Transparenz-Kernfeature)
 
 ### Screens
-1. **Setup/Onboarding** — Passphrase festlegen, Recovery-Hinweis, DB öffnen.
+1. **Setup/Onboarding** — Willkommen-Screen, Privacy-Hinweis (alles lokal), Hinweis „kein Recovery in Phase 1". DB-Schlüssel wird automatisch generiert (kein Passphrasen-Dialog).
 2. **Aufnahme** — großer „Reden"-Button, Live-Status („höre zu… / sortiere…"), optional Mikro-Pegel. Genau das Bild aus deiner Werbeidee: reden, ohne auf den Bildschirm starren zu müssen.
 3. **Live-Sortierung** — während/nach der Aufnahme erscheinen die Aussagen einzeln und wandern sichtbar in ihre **farbige** Kategorie. Das ist dein Alleinstellungsmerkmal — investiere hier in die Animation/Nachvollziehbarkeit.
 4. **Timeline** — Tagebuch nach Datum, farblich nach Lebensbereich, filterbar pro Kategorie.
