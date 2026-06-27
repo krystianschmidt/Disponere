@@ -1,0 +1,7 @@
+# PC-Test-Werkzeuge (scratchpad) — echte Modelle lokal testen ohne Geraet.
+#   pip install -r scratchpad/requirements.txt
+# Zusaetzlich: Ollama laeuft + `ollama pull qwen2.5:1.5b` (fuer Cleanup/Summary).
+# e5-Modell (ONNX int8, ~266 MB) laedt e5_classifier.py beim 1. Lauf nach models/.
+onnxruntime>=1.23
+numpy>=2.0
+tokenizers>=0.23

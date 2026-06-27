@@ -25,7 +25,9 @@ Future<PowerSyncDatabase> openEncryptedDatabase() async {
     encryption: EncryptionOptions(key: key),
   );
   await db.initialize();
-  // Kein db.connect() in Phase 1 — bewusst offline
+  // Kein db.connect() in Phase 1 — bewusst offline.
+  // TODO(phase2): db.connect() für Multi-Device-Sync + app-seitige E2EE VOR dem
+  //   Sync (nur Chiffrat verlässt das Gerät). Siehe docs/Implementierung_Phase2.
   return db;
 }
 

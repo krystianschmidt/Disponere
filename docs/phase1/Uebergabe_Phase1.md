@@ -1,12 +1,20 @@
 # Übergabeprotokoll — Start Phase 1 (Lokaler MVP)
 
-> **Für die neue Claude-Session:** Lies zuerst [CLAUDE.md](../CLAUDE.md) (wird
+> **Für die neue Claude-Session:** Lies zuerst [CLAUDE.md](../../CLAUDE.md) (wird
 > ohnehin automatisch geladen), dann dieses Protokoll und
-> [Spike-Ergebnisse_Phase0.md](Spike-Ergebnisse_Phase0.md). Danach kannst du
+> [Spike-Ergebnisse_Phase0.md](../konzept/Spike-Ergebnisse_Phase0.md). Danach kannst du
 > direkt mit „Aufgabe 1" unten anfangen. **Phase 0 ist abgeschlossen und
 > verifiziert** (alle Spikes laufen auf dem Galaxy S9 / Android 10).
 
 Stand: 2026-06-26 · `flutter analyze` sauber · Unit-Test grün.
+
+> **Aktualisierung (2026-07-03):** Dies ist der Snapshot zum **Start** von Phase 1.
+> Die Aufgaben 1–9 sind inzwischen umgesetzt; gearbeitet wird an Qualitäts-Härtung.
+> Einige Angaben unten sind überholt — aktuell gilt: **Whisper small** (nicht base),
+> **e5-base** (nicht e5-small), **Classifier-Marge 0.004**, **Summary extraktiv**
+> (kein LLM), Schrift **lokal gebündelt** (kein google_fonts), `record ^7.1.0`,
+> `sherpa_onnx ^1.10.30`, Deploy per `flutter run --release` (Debug OOMt). Lebender
+> Stand: [STATUS.md](STATUS.md).
 
 ---
 
@@ -35,7 +43,10 @@ zuerst verbessern.
   export PATH="$PATH:$HOME/fvm/default/bin:$HOME/flutter/bin"
   ```
 - Flutter 3.44.4 stable · Dart-SDK-Constraint `>=3.12.0`.
-- Testgerät: **Galaxy S9, `SM-G960F`, device-id `215b3ac234037ece`**, Android 10. Exynos (kein Qualcomm).
+- **Geräte-Floor seit 2026-06-27: Android 12+ Mittelklasse (~2021+, 6–8 GB RAM).**
+  Der alte S9 (`SM-G960F`, Android 10) liegt **unter** dem Floor und ist **nicht**
+  mehr das maßgebliche Testgerät — Whisper small / Qwen 1.5B laufen dort vmtl. nicht.
+  Auf einem Android-12+-Gerät verifizieren. Device-id via `adb devices -l` holen.
 - Paket-ID: `com.disponere.disponere`.
 - adb liegt unter `~/AppData/Local/Android/Sdk/platform-tools/adb.exe`.
 
@@ -44,8 +55,8 @@ flutter pub get
 flutter analyze
 flutter test
 flutter build apk --debug --target-platform android-arm64
-flutter install --debug -d 215b3ac234037ece
-# Logcat bei Crash: adb -s 215b3ac234037ece logcat -d | grep -iE "flutter|FATAL"
+flutter install --debug -d <device-id>   # device-id aus `adb devices -l`
+# Logcat bei Crash: adb -s <device-id> logcat -d | grep -iE "flutter|FATAL"
 ```
 
 > **Verifizieren heißt: auf dem Gerät fahren, nicht nur `flutter test`.** Build →
@@ -81,13 +92,18 @@ liegt jeweils im zugehörigen Spike:
 
 | Service-Stub | Referenz-Implementierung | Kernlogik |
 |---|---|---|
-| `data/transcription/sherpa_transcription_service.dart` | `spikes/spike1_stt.dart` | sherpa Whisper-tiny: Modell laden/entpacken → `OfflineRecognizer` → Text |
-| `data/cleanup/gemma_cleanup_service.dart` | `spikes/spike2_llm.dart` | Qwen via flutter_gemma → JSON `{"statements":[…]}`. Prompt liegt schon in `kCleanupPromptTemplate` |
+| `data/transcription/sherpa_transcription_service.dart` | `spikes/spike1_stt.dart` | sherpa Whisper **base**: Modell laden/entpacken → `OfflineRecognizer` → Text |
+| `data/cleanup/gemma_cleanup_service.dart` | `spikes/spike2_llm.dart` | Qwen 1.5B via flutter_gemma → JSON `{cleaned, summary, segments}` (eine Aufnahme = ein Paket, NICHT pro Satz). Prompt in `kCleanupPromptTemplate` |
 | `data/classifier/embedding_classifier.dart` | `spikes/spike3_embed.dart` | e5-small/ONNX → Mean-Pool → L2 → Cosine. `warmUp()` bettet `Category.description` als Prototypen ein |
 
 Dazu: **UI an die Pipeline verdrahten** (Capture-Flow → `pipelineProvider.run(...)`,
-Journal-Timeline aus `repository.watchStatements(...)`, Kategorie-Korrektur über
-`repository.updateStatementCategory(...)`).
+Journal-Timeline aus `repository.watchJournalEntries(...)` (**eine Karte pro
+Aufnahme**), Kategorie-Korrektur über `repository.updateStatementCategory(...)`).
+
+> **Stand (2026-06-27):** Aufgaben 1–7 umgesetzt; Datenmodell ist
+> **recording-zentriert** (eine Aufnahme = ein Eintrag-Paket: `cleaned_text` +
+> `summary` auf dem Recording, Statements nur als Kategorie-Marks). UX-Referenz:
+> [`Stimme.dc.html`](../../Stimme.dc.html). Geräte-Floor: Android 12+ (Z Fold 2 / SM-F916B).
 
 ---
 
@@ -110,9 +126,10 @@ Journal-Timeline aus `repository.watchStatements(...)`, Kategorie-Korrektur übe
    Pipeline-Events (`PipelineStage`/`PipelineStatementReady`/`PipelineError`/`PipelineDone`)
    live im `ProcessingScreen`/`ResultScreen` anzeigen.
 6. **Kategorien seeden:** beim ersten Start `repository.seedDefaultCategories('local')`.
-7. **Journal-Timeline:** `repository.watchStatements()` → farbige Karten
-   (Kategorie-Farbe aus `Category.colorValue`). **Live-Sortier-Animation** ist das
-   Alleinstellungsmerkmal — hier in Nachvollziehbarkeit investieren.
+7. **Journal-Timeline:** `repository.watchJournalEntries()` → **eine Karte pro
+   Aufnahme** (nicht pro Satz), mit mehreren Kategorie-Punkten (Farbe aus
+   `Category.colorValue`). Ergebnis-/Detailansicht: 3 Tabs Zusammenfassung /
+   Bereinigt / Roh wie in [`Stimme.dc.html`](../../Stimme.dc.html).
 8. **Korrektur-UX:** niedrige Confidence (`< JournalPipeline.lowConfidenceThreshold`)
    markieren → Nutzer kann Kategorie ändern (`updateStatementCategory(..., userConfirmed: true)`).
 9. **Rohtranskript** pro Recording per Toggle einsehbar (Faithfulness).
@@ -127,7 +144,7 @@ Journal-Timeline aus `repository.watchStatements(...)`, Kategorie-Korrektur übe
   `android/app/src/main/jniLibs/arm64-v8a/` liegt (gewinnt den Merge) +
   `pickFirst` in `android/app/build.gradle.kts`. **Beim Hinzufügen weiterer ABIs
   (armeabi-v7a, x86_64) die sherpa-Lib dort ebenfalls hinkopieren**, sonst crasht
-  STT beim Start. Details: [Spike-Ergebnisse_Phase0.md](Spike-Ergebnisse_Phase0.md).
+  STT beim Start. Details: [Spike-Ergebnisse_Phase0.md](../konzept/Spike-Ergebnisse_Phase0.md).
 - **Nicht zu EmbeddingGemma/LiteRT zurück.** Dessen `libLiteRtLm.so` braucht
   Android 12+ (minSdk 31, `_Unwind_Resume@LIBC_R`) → crasht auf dem S9. Mehr
   Embedding-Qualität bei Bedarf über **größeres e5 (base/large) als ONNX** holen
@@ -145,7 +162,7 @@ Journal-Timeline aus `repository.watchStatements(...)`, Kategorie-Korrektur übe
 
 ## 7. Harte Architektur-Regeln (tragend)
 
-Voll in [CLAUDE.md](../CLAUDE.md); die wichtigsten beim Coden:
+Voll in [CLAUDE.md](../../CLAUDE.md); die wichtigsten beim Coden:
 - **Nur on-device**, nie unverschlüsselt speichern (SQLCipher immer an).
 - **KI ordnet nur** — Cleanup säubert/segmentiert, Embeddings klassifizieren;
   keine Interpretation, keine Meinungen, kein Raten.
@@ -171,11 +188,11 @@ Voll in [CLAUDE.md](../CLAUDE.md); die wichtigsten beim Coden:
 
 ## 9. Doku-Landkarte
 
-- [CLAUDE.md](../CLAUDE.md) — Tech-Stack, harte Regeln, Phasenplan (auto-geladen)
-- [docs/Spike-Ergebnisse_Phase0.md](Spike-Ergebnisse_Phase0.md) — **warum** der Stack so ist (e5-Pivot, native libs, Qualität vs. Geräte)
+- [CLAUDE.md](../../CLAUDE.md) — Tech-Stack, harte Regeln, Phasenplan (auto-geladen)
+- [docs/Spike-Ergebnisse_Phase0.md](../konzept/Spike-Ergebnisse_Phase0.md) — **warum** der Stack so ist (e5-Pivot, native libs, Qualität vs. Geräte)
 - [docs/Implementierung_Phase0-1_Lokaler-MVP.md](Implementierung_Phase0-1_Lokaler-MVP.md) — Leitfaden mit Datenmodell, Pipeline-Code, UI-Screens, Teil 7 (Sortierung)
 - [docs/Konzept_KI-Sprachtagebuch_Plan.md](Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Datenschutz, Kategorien
-- [README.md](../README.md) — Überblick + Schnellstart
+- [README.md](../../README.md) — Überblick + Schnellstart
 
 ---
 

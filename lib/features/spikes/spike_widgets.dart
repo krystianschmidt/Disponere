@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:disponere/core/theme/app_palette.dart';
 
 import '../../core/theme/app_colors.dart';
 
@@ -11,22 +12,23 @@ class SpikeHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(title,
-          style: const TextStyle(
-              fontSize: 20, fontWeight: FontWeight.w600, color: AppColors.text)),
+          style: TextStyle(
+              fontSize: 20, fontWeight: FontWeight.w600, color: context.colors.text)),
       const SizedBox(height: 4),
       Text(subtitle,
-          style: const TextStyle(fontSize: 13, color: AppColors.textMut)),
+          style: TextStyle(fontSize: 13, color: context.colors.textMut)),
     ]);
   }
 }
 
 class SpikeInfoBanner extends StatelessWidget {
-  const SpikeInfoBanner({super.key, required this.text, this.color = AppColors.accent});
+  const SpikeInfoBanner({super.key, required this.text, this.color});
   final String text;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final color = this.color ?? context.colors.accent;
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
@@ -57,8 +59,8 @@ class SpikeCard extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.border),
+        color: context.colors.surface,
+        border: Border.all(color: context.colors.border),
         borderRadius: BorderRadius.circular(16),
       ),
       child: child,
@@ -80,17 +82,17 @@ class SpikePrimaryButton extends StatelessWidget {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
-          color: AppColors.text,
+          color: context.colors.text,
           borderRadius: BorderRadius.circular(12),
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (icon != null) ...[
-            Icon(icon, size: 18, color: AppColors.onAccent),
+            Icon(icon, size: 18, color: context.colors.onAccent),
             const SizedBox(width: 8),
           ],
           Text(label,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
-                  color: AppColors.onAccent)),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
+                  color: context.colors.onAccent)),
         ]),
       ),
     );
@@ -116,12 +118,12 @@ class SpikeDangerButton extends StatelessWidget {
         ),
         child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
           if (icon != null) ...[
-            Icon(icon, size: 18, color: AppColors.text),
+            Icon(icon, size: 18, color: context.colors.text),
             const SizedBox(width: 8),
           ],
           Text(label,
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
-                  color: AppColors.text)),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
+                  color: context.colors.text)),
         ]),
       ),
     );
@@ -138,12 +140,12 @@ class SpikeStatusBox extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.inset,
-        border: Border.all(color: AppColors.border2),
+        color: context.colors.inset,
+        border: Border.all(color: context.colors.border2),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(text,
-          style: const TextStyle(fontSize: 12, color: AppColors.textMut,
+          style: TextStyle(fontSize: 12, color: context.colors.textMut,
               fontFamily: 'monospace')),
     );
   }

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:disponere/core/theme/app_palette.dart';
 
-import '../../core/theme/app_colors.dart';
 import 'spike1_stt.dart';
 import 'spike2_llm.dart';
 import 'spike3_embed.dart';
@@ -32,23 +32,23 @@ class _SpikesShellState extends State<SpikesShell>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: context.colors.bg,
       appBar: AppBar(
-        backgroundColor: AppColors.bg,
+        backgroundColor: context.colors.bg,
         leading: IconButton(
-          icon: const Icon(Icons.close_rounded, color: AppColors.textMut),
+          icon: Icon(Icons.close_rounded, color: context.colors.textMut),
           onPressed: () => Navigator.of(context).pop(),
         ),
-        title: const Text('Spike-Tests',
+        title: Text('Spike-Tests',
             style: TextStyle(
-                fontSize: 18, fontWeight: FontWeight.w600, color: AppColors.text)),
+                fontSize: 18, fontWeight: FontWeight.w600, color: context.colors.text)),
         bottom: TabBar(
           controller: _tabs,
-          indicatorColor: AppColors.accent,
-          labelColor: AppColors.accent,
-          unselectedLabelColor: AppColors.textDim,
-          labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-          dividerColor: AppColors.border,
+          indicatorColor: context.colors.accent,
+          labelColor: context.colors.accent,
+          unselectedLabelColor: context.colors.textDim,
+          labelStyle: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+          dividerColor: context.colors.border,
           tabs: const [
             Tab(text: 'STT'),
             Tab(text: 'LLM'),

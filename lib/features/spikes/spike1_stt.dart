@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:disponere/core/theme/app_palette.dart';
 
 import 'package:archive/archive_io.dart';
 import 'package:flutter/foundation.dart';
@@ -374,43 +375,43 @@ class _ModelCard extends StatelessWidget {
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Icon(isReady ? Icons.check_circle_rounded : Icons.download_rounded,
-              size: 18, color: isReady ? AppColors.offlineGreen : AppColors.accent),
+              size: 18, color: isReady ? AppColors.offlineGreen : context.colors.accent),
           const SizedBox(width: 8),
           Text(isReady ? 'Modell bereit' : 'Modell herunterladen',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text)),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text)),
           if (isReady) ...[
             const Spacer(),
             GestureDetector(
               onTap: onReset,
-              child: const Text('zurücksetzen',
-                  style: TextStyle(fontSize: 11, color: AppColors.textDim,
+              child: Text('zurücksetzen',
+                  style: TextStyle(fontSize: 11, color: context.colors.textDim,
                       decoration: TextDecoration.underline)),
             ),
           ],
         ]),
         const SizedBox(height: 4),
-        const Text('Quelle: github.com/k2-fsa/sherpa-onnx · Release asr-models',
-            style: TextStyle(fontSize: 11, color: AppColors.textDim)),
+        Text('Quelle: github.com/k2-fsa/sherpa-onnx · Release asr-models',
+            style: TextStyle(fontSize: 11, color: context.colors.textDim)),
         if (state == _S1State.downloading) ...[
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
                 value: progress > 0 ? progress : null,
-                backgroundColor: AppColors.border, color: AppColors.accent, minHeight: 6),
+                backgroundColor: context.colors.border, color: context.colors.accent, minHeight: 6),
           ),
           const SizedBox(height: 6),
-          Text(status, style: const TextStyle(fontSize: 11, color: AppColors.textMut)),
+          Text(status, style: TextStyle(fontSize: 11, color: context.colors.textMut)),
         ],
         if (state == _S1State.extracting) ...[
           const SizedBox(height: 12),
-          const LinearProgressIndicator(backgroundColor: AppColors.border, color: AppColors.accent),
+          LinearProgressIndicator(backgroundColor: context.colors.border, color: context.colors.accent),
           const SizedBox(height: 6),
-          Text(status, style: const TextStyle(fontSize: 11, color: AppColors.textMut)),
+          Text(status, style: TextStyle(fontSize: 11, color: context.colors.textMut)),
         ],
         if (isReady && status.isNotEmpty) ...[
           const SizedBox(height: 8),
-          Text(status, style: const TextStyle(fontSize: 10, color: AppColors.textDim, fontFamily: 'monospace')),
+          Text(status, style: TextStyle(fontSize: 10, color: context.colors.textDim, fontFamily: 'monospace')),
         ],
         if (state == _S1State.idle) ...[
           const SizedBox(height: 14),
@@ -431,22 +432,22 @@ class _RecordCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Aufnahme',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text)),
+        Text('Aufnahme',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text)),
         const SizedBox(height: 6),
-        const Text('Auf Deutsch sprechen. Normales Tempo, Alltagssätze.',
-            style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.textMut)),
+        Text('Auf Deutsch sprechen. Normales Tempo, Alltagssätze.',
+            style: TextStyle(fontSize: 13, height: 1.5, color: context.colors.textMut)),
         const SizedBox(height: 14),
         if (state == _S1State.ready)
           SpikePrimaryButton(label: 'Aufnahme starten', icon: Icons.mic_rounded, onTap: onStart),
         if (state == _S1State.recording)
           SpikeDangerButton(label: 'Stoppen & Transkribieren', icon: Icons.stop_rounded, onTap: onStop),
         if (state == _S1State.transcribing)
-          const Row(children: [
+          Row(children: [
             SizedBox(width: 18, height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.accent)),
-            SizedBox(width: 12),
-            Text('Transkribiere …', style: TextStyle(fontSize: 14, color: AppColors.textMut)),
+                child: CircularProgressIndicator(strokeWidth: 2, color: context.colors.accent)),
+            const SizedBox(width: 12),
+            Text('Transkribiere …', style: TextStyle(fontSize: 14, color: context.colors.textMut)),
           ]),
       ]),
     );
@@ -463,18 +464,18 @@ class _ResultCard extends StatelessWidget {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Text('Transkript',
-              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text)),
+          Text('Transkript',
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text)),
           const Spacer(),
           if (duration != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: AppColors.greenSurf, border: Border.all(color: AppColors.greenBorder),
+                color: context.colors.greenSurf, border: Border.all(color: context.colors.greenBorder),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text('${duration!.inMilliseconds} ms',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
                       color: AppColors.offlineGreen)),
             ),
         ]),
@@ -483,13 +484,13 @@ class _ResultCard extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
-            color: AppColors.inset, border: Border.all(color: AppColors.border),
+            color: context.colors.inset, border: Border.all(color: context.colors.border),
             borderRadius: BorderRadius.circular(12),
           ),
           child: SelectableText(
             transcript.isEmpty ? '(kein Text erkannt)' : transcript,
             style: TextStyle(fontSize: 15, height: 1.6,
-              color: transcript.isEmpty ? AppColors.textFaint : AppColors.textSoft,
+              color: transcript.isEmpty ? context.colors.textFaint : context.colors.textSoft,
               fontStyle: transcript.isEmpty ? FontStyle.italic : FontStyle.normal),
           ),
         ),
@@ -503,8 +504,8 @@ class _ChecklistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Was notieren?',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text)),
+        Text('Was notieren?',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text)),
         const SizedBox(height: 12),
         ...[
           'Text lesbar und sinnvoll?',
@@ -515,9 +516,9 @@ class _ChecklistCard extends StatelessWidget {
         ].map((t) => Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('□  ', style: TextStyle(color: AppColors.textDim, fontSize: 14)),
+            Text('□  ', style: TextStyle(color: context.colors.textDim, fontSize: 14)),
             Expanded(child: Text(t,
-                style: const TextStyle(fontSize: 13, height: 1.4, color: AppColors.text2))),
+                style: TextStyle(fontSize: 13, height: 1.4, color: context.colors.text2))),
           ]),
         )),
       ]),

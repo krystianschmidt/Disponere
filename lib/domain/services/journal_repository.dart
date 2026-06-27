@@ -1,7 +1,9 @@
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
+import 'package:disponere/domain/models/journal_entry.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/domain/models/task.dart';
 
 abstract interface class JournalRepository {
   // Recordings
@@ -9,18 +11,42 @@ abstract interface class JournalRepository {
   Future<Result<Recording>> getRecording(String id);
   Stream<List<Recording>> watchRecordings({String? userId});
 
+  /// Timeline-Stream: eine Aufnahme = ein Eintrag, mit ihren Kategorien.
+  Stream<List<JournalEntry>> watchJournalEntries({String? userId});
+
   // Statements
   Future<Result<void>> saveStatement(Statement statement);
   Future<Result<List<Statement>>> getStatementsForRecording(String recordingId);
+  /// Ändert Kategorie (und Unterkategorie) einer Textstelle. Ein Kategoriewechsel
+  /// setzt die Unterkategorie neu — `subcategory: null` = ohne Unterkategorie.
   Future<Result<void>> updateStatementCategory(
     String statementId,
     String categoryId, {
     required bool userConfirmed,
+    String? subcategory,
   });
   Stream<List<Statement>> watchStatements({String? categoryId, String? userId});
+
+  /// Entfernt EINE Kategorie-Zuordnung (Statement) — Bearbeiten-Modus:
+  /// „Zuordnung entfernen". Der Eintrag selbst bleibt unberührt; die Textstelle
+  /// verliert nur Farbe/Tag.
+  Future<Result<void>> deleteStatement(String id);
+
+  // Delete
+  Future<Result<void>> deleteRecording(String id);
 
   // Categories
   Future<Result<void>> saveCategory(Category category);
   Future<Result<List<Category>>> getCategories({String? userId});
   Future<Result<void>> seedDefaultCategories(String userId);
+
+  /// Löscht eine Kategorie und hängt ihre Statements auf [reassignToId] um
+  /// (kein Datenverlust — die Textstellen behalten eine gültige Kategorie).
+  Future<Result<void>> deleteCategory(String id, {required String reassignToId});
+
+  // Tasks (Phase 2)
+  Future<Result<void>> saveTask(Task task);
+  Stream<List<Task>> watchTasks({String? userId});
+  Future<Result<void>> setTaskDone(String id, {required bool done});
+  Future<Result<void>> deleteTask(String id);
 }

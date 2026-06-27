@@ -1,8 +1,12 @@
+import 'dart:convert';
+
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
+import 'package:disponere/domain/models/journal_entry.dart';
 import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/domain/models/task.dart';
 import 'package:disponere/domain/services/journal_repository.dart';
 import 'package:powersync/powersync.dart';
 import 'package:uuid/uuid.dart';
@@ -19,12 +23,16 @@ class PowerSyncJournalRepository implements JournalRepository {
     try {
       await _db.execute(
         'INSERT OR REPLACE INTO recordings '
-        '(id, user_id, created_at, updated_at, audio_path, raw_transcript, status) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?)',
+        '(id, user_id, created_at, updated_at, audio_path, raw_transcript, '
+        'cleaned_text, summary, status) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           r.id, r.userId,
           r.createdAt.toIso8601String(), r.updatedAt.toIso8601String(),
-          r.audioPath, r.rawTranscript, r.status.name,
+          r.audioPath, r.rawTranscript,
+          r.cleanedText,
+          jsonEncode(r.summary.map((b) => b.toJson()).toList()),
+          r.status.name,
         ],
       );
       return const Ok(null);
@@ -54,15 +62,44 @@ class PowerSyncJournalRepository implements JournalRepository {
       ).map((r) => r.map(_recordingFromRow).toList());
 
   @override
+  Stream<List<JournalEntry>> watchJournalEntries({String? userId}) {
+    // Eine Aufnahme = ein Eintrag. group_concat sammelt die Kategorien ihrer
+    // klassifizierten Phrasen für die farbigen Punkte. Re-emittet bei Änderung
+    // an recordings ODER statements (PowerSync verfolgt beide Tabellen).
+    final where = userId != null ? ' WHERE r.user_id = ?' : '';
+    final sql = 'SELECT r.*, '
+        '(SELECT group_concat(DISTINCT s.category_id) FROM statements s '
+        'WHERE s.recording_id = r.id) AS category_ids, '
+        // TODO(phase2): Unterkategorie-Namen werden per Komma zusammengefasst und
+        //   app-seitig an ',' gesplittet — ein Komma IM Namen bräche den Filter.
+        //   SQLite erlaubt bei group_concat(DISTINCT …) keinen eigenen Trenner;
+        //   Ausweg wäre ein Aggregat über eine Join-Query oder Komma-Verbot im Editor.
+        '(SELECT group_concat(DISTINCT s.subcategory) FROM statements s '
+        'WHERE s.recording_id = r.id AND s.subcategory IS NOT NULL) AS subcats '
+        'FROM recordings r$where ORDER BY r.created_at DESC';
+    return _db.watch(sql, parameters: userId != null ? [userId] : []).map(
+      (rows) => rows.map((row) {
+        final ids = (row['category_ids'] as String?)?.split(',') ?? const [];
+        final subs = (row['subcats'] as String?)?.split(',') ?? const [];
+        return JournalEntry(
+          recording: _recordingFromRow(row),
+          categoryIds: ids.where((s) => s.isNotEmpty).toList(),
+          subcategories: subs.where((s) => s.isNotEmpty).toList(),
+        );
+      }).toList(),
+    );
+  }
+
+  @override
   Future<Result<void>> saveStatement(Statement s) async {
     try {
       await _db.execute(
         'INSERT OR REPLACE INTO statements '
-        '(id, recording_id, user_id, text, category_id, confidence, '
+        '(id, recording_id, user_id, text, category_id, subcategory, confidence, '
         'user_confirmed, order_index, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
-          s.id, s.recordingId, s.userId, s.text, s.categoryId,
+          s.id, s.recordingId, s.userId, s.text, s.categoryId, s.subcategory,
           s.confidence, s.userConfirmed ? 1 : 0, s.orderIndex,
           s.createdAt.toIso8601String(), s.updatedAt.toIso8601String(),
         ],
@@ -91,11 +128,14 @@ class PowerSyncJournalRepository implements JournalRepository {
     String statementId,
     String categoryId, {
     required bool userConfirmed,
+    String? subcategory,
   }) async {
     try {
+      // Kategoriewechsel setzt die Unterkategorie neu (null = ohne) — die alte
+      // gehörte zur alten Kategorie und wäre sonst inkonsistent.
       await _db.execute(
-        'UPDATE statements SET category_id = ?, user_confirmed = ?, updated_at = ? WHERE id = ?',
-        [categoryId, userConfirmed ? 1 : 0, DateTime.now().toIso8601String(), statementId],
+        'UPDATE statements SET category_id = ?, subcategory = ?, user_confirmed = ?, updated_at = ? WHERE id = ?',
+        [categoryId, subcategory, userConfirmed ? 1 : 0, DateTime.now().toIso8601String(), statementId],
       );
       return const Ok(null);
     } catch (e, st) {
@@ -117,13 +157,39 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
+  Future<Result<void>> deleteStatement(String id) async {
+    try {
+      await _db.execute('DELETE FROM statements WHERE id = ?', [id]);
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  @override
+  Future<Result<void>> deleteRecording(String id) async {
+    try {
+      // Atomar: ein Abbruch zwischen den beiden Writes würde sonst verwaiste
+      // Statements (ohne Recording) hinterlassen.
+      await _db.writeTransaction((tx) async {
+        await tx.execute('DELETE FROM statements WHERE recording_id = ?', [id]);
+        await tx.execute('DELETE FROM recordings WHERE id = ?', [id]);
+      });
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  @override
   Future<Result<void>> saveCategory(Category c) async {
     try {
       await _db.execute(
         'INSERT OR REPLACE INTO categories '
-        '(id, user_id, name, color_value, description, sort_order, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?)',
-        [c.id, c.userId, c.name, c.colorValue, c.description, c.sortOrder, DateTime.now().toIso8601String()],
+        '(id, user_id, name, color_value, description, sort_order, subcategories, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [c.id, c.userId, c.name, c.colorValue, c.description, c.sortOrder,
+         jsonEncode(c.subcategories), DateTime.now().toIso8601String()],
       );
       return const Ok(null);
     } catch (e, st) {
@@ -147,27 +213,144 @@ class PowerSyncJournalRepository implements JournalRepository {
   @override
   Future<Result<void>> seedDefaultCategories(String userId) async {
     try {
+      // Nur beim ERSTEN Start seeden: sind schon Kategorien da, nichts anfassen —
+      // sonst würde der Nutzer-Edit (Name/Farbe im Bearbeiten-Screen) bei jedem
+      // Start überschrieben. Idempotent (2. Aufruf = No-op).
       final existing = await _db.getAll(
         'SELECT id FROM categories WHERE user_id = ? LIMIT 1', [userId],
       );
-      if (existing.isNotEmpty) return const Ok(null);
-
-      for (var i = 0; i < defaultCategories.length; i++) {
-        final cat = defaultCategories[i];
-        await saveCategory(Category(
-          id: _uuid.v4(),
-          userId: userId,
-          name: cat.name,
-          colorValue: cat.color,
-          description: cat.description,
-          sortOrder: i,
-        ));
+      if (existing.isNotEmpty) {
+        // Beschreibungen (= Classifier-Prototypen) sind in Phase 1 App-Config
+        // und im UI NICHT editierbar → beim Start auf den aktuellen Code-Stand
+        // ziehen. Ohne diesen Refresh erreicht Prototyp-Tuning Bestands-
+        // Installationen nie (seed-once; Geräte-Befund 2026-07-06). Nutzer-Edits
+        // (Name/Farbe) bleiben unangetastet; Zuordnung über die stabile
+        // sort_order der Defaults (0..6); gelöschte Defaults bleiben gelöscht.
+        for (var i = 0; i < defaultCategories.length; i++) {
+          await _db.execute(
+            'UPDATE categories SET description = ?, updated_at = ? '
+            'WHERE user_id = ? AND sort_order = ? AND description != ?',
+            [
+              defaultCategories[i].description,
+              DateTime.now().toIso8601String(),
+              userId,
+              i,
+              defaultCategories[i].description,
+            ],
+          );
+        }
+        return const Ok(null);
       }
+
+      // Atomar: bräche das Seeding nach z.B. 3 von 7 Kategorien ab, sähe der
+      // nächste Start „schon Kategorien da" (seed-once) und die restlichen
+      // Kategorien würden NIE angelegt.
+      await _db.writeTransaction((tx) async {
+        for (var i = 0; i < defaultCategories.length; i++) {
+          final cat = defaultCategories[i];
+          await tx.execute(
+            'INSERT OR REPLACE INTO categories '
+            '(id, user_id, name, color_value, description, sort_order, subcategories, updated_at) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+            [
+              _uuid.v4(), userId, cat.name, cat.color, cat.description, i,
+              '[]', DateTime.now().toIso8601String(),
+            ],
+          );
+        }
+      });
       return const Ok(null);
     } catch (e, st) {
       return Err(e, stackTrace: st);
     }
   }
+
+  @override
+  Future<Result<void>> deleteCategory(String id, {required String reassignToId}) async {
+    try {
+      // Atomar: Umhängen + Löschen gehören zusammen — sonst könnten Statements
+      // kurzzeitig (oder nach Abbruch dauerhaft) auf eine gelöschte Kategorie zeigen.
+      await _db.writeTransaction((tx) async {
+        final ts = DateTime.now().toIso8601String();
+        await tx.execute(
+          'UPDATE statements SET category_id = ?, subcategory = NULL, updated_at = ? WHERE category_id = ?',
+          [reassignToId, ts, id],
+        );
+        // Aufgaben der gelöschten Kategorie → „Ohne Kategorie" (kein Datenverlust;
+        // sie referenzieren sonst eine tote Kategorie-ID).
+        await tx.execute(
+          'UPDATE tasks SET category_id = NULL, subcategory = NULL, updated_at = ? WHERE category_id = ?',
+          [ts, id],
+        );
+        await tx.execute('DELETE FROM categories WHERE id = ?', [id]);
+      });
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  // ---- Tasks (Phase 2) ----
+
+  @override
+  Future<Result<void>> saveTask(Task t) async {
+    try {
+      await _db.execute(
+        'INSERT OR REPLACE INTO tasks '
+        '(id, user_id, text, done, recording_id, category_id, subcategory, created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          t.id, t.userId, t.text, t.done ? 1 : 0, t.recordingId,
+          t.categoryId, t.subcategory,
+          t.createdAt.toIso8601String(), t.updatedAt.toIso8601String(),
+        ],
+      );
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  @override
+  Stream<List<Task>> watchTasks({String? userId}) => _db.watch(
+        'SELECT * FROM tasks${userId != null ? ' WHERE user_id = ?' : ''} ORDER BY created_at DESC',
+        parameters: userId != null ? [userId] : [],
+      ).map((rows) => rows.map(_taskFromRow).toList());
+
+  @override
+  Future<Result<void>> setTaskDone(String id, {required bool done}) async {
+    try {
+      await _db.execute(
+        'UPDATE tasks SET done = ?, updated_at = ? WHERE id = ?',
+        [done ? 1 : 0, DateTime.now().toIso8601String(), id],
+      );
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  @override
+  Future<Result<void>> deleteTask(String id) async {
+    try {
+      await _db.execute('DELETE FROM tasks WHERE id = ?', [id]);
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  static Task _taskFromRow(Map<String, dynamic> row) => Task(
+        id: row['id'] as String,
+        userId: row['user_id'] as String,
+        text: row['text'] as String,
+        done: (row['done'] as int? ?? 0) == 1,
+        recordingId: row['recording_id'] as String?,
+        categoryId: row['category_id'] as String?,
+        subcategory: row['subcategory'] as String?,
+        createdAt: DateTime.parse(row['created_at'] as String),
+        updatedAt: DateTime.parse(row['updated_at'] as String),
+      );
 
   // ---- row mappers ----
 
@@ -179,8 +362,25 @@ class PowerSyncJournalRepository implements JournalRepository {
       updatedAt: DateTime.parse(row['updated_at'] as String),
       audioPath: row['audio_path'] as String?,
       rawTranscript: row['raw_transcript'] as String,
-      status: ProcessingStatus.values.byName(row['status'] as String),
+      cleanedText: row['cleaned_text'] as String?,
+      summary: _summaryFromJson(row['summary'] as String?),
+      // Robust statt byName(): ein unbekannter Status-String (z.B. aus einer
+      // neueren App-Version nach Downgrade) darf das Laden nicht crashen.
+      status: ProcessingStatus.values.asNameMap()[row['status'] as String] ??
+          ProcessingStatus.done,
     );
+  }
+
+  static List<SummaryBullet> _summaryFromJson(String? raw) {
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list
+          .map((e) => SummaryBullet.fromJson(e as Map<String, dynamic>))
+          .toList();
+    } catch (_) {
+      return const [];
+    }
   }
 
   static Statement _statementFromRow(Map<String, dynamic> row) {
@@ -190,6 +390,7 @@ class PowerSyncJournalRepository implements JournalRepository {
       userId: row['user_id'] as String,
       text: row['text'] as String,
       categoryId: row['category_id'] as String,
+      subcategory: row['subcategory'] as String?,
       confidence: (row['confidence'] as num).toDouble(),
       userConfirmed: (row['user_confirmed'] as int) == 1,
       orderIndex: row['order_index'] as int,
@@ -206,6 +407,20 @@ class PowerSyncJournalRepository implements JournalRepository {
       colorValue: row['color_value'] as int,
       description: row['description'] as String,
       sortOrder: row['sort_order'] as int,
+      subcategories: _decodeSubcategories(row['subcategories']),
     );
+  }
+
+  // Unterkategorien-JSON → Liste. Null (Alt-Zeile ohne Spalte), leer oder
+  // kaputtes JSON ergeben eine leere Liste (best-effort, kein Crash beim Laden).
+  static List<String> _decodeSubcategories(Object? raw) {
+    if (raw is! String || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        return decoded.map((e) => e.toString()).toList();
+      }
+    } catch (_) {/* kaputtes JSON → leer */}
+    return const [];
   }
 }

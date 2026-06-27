@@ -1,8 +1,14 @@
+import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/theme/app_palette.dart';
+import 'package:disponere/core/diagnostics.dart';
+import 'package:disponere/domain/models/category.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
 import '../capture/recording_screen.dart';
 import '../capture/typing_screen.dart';
+import '../journal/journal_screen.dart';
 import '../spikes/spikes_shell.dart';
 
 class HomeScreen extends StatefulWidget {
@@ -18,6 +24,11 @@ class _HomeScreenState extends State<HomeScreen>
   late final Animation<double> _pulseScale;
   late final Animation<double> _pulseOpacity;
   bool _fanOpen = false;
+  // „Auf Kategorie beschränken": nur diese Kategorie wird bei der nächsten
+  // Aufnahme berücksichtigt (null = alle Kategorien).
+  Category? _restrict;
+  // Optionale Unterkategorie der Beschränkung (nur mit gesetzter Kategorie).
+  String? _restrictSub;
 
   @override
   void initState() {
@@ -60,18 +71,56 @@ class _HomeScreenState extends State<HomeScreen>
   void _startRecording() {
     if (_fanOpen) { setState(() => _fanOpen = false); return; }
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const RecordingScreen()),
+      MaterialPageRoute<void>(
+          builder: (_) =>
+              RecordingScreen(restrictCategory: _restrict, restrictSubcategory: _restrictSub)),
     );
+  }
+
+  Future<void> _openRestrictPicker(List<Category> cats) async {
+    final choice = await showModalBottomSheet<_RestrictChoice>(
+      context: context,
+      backgroundColor: context.colors.inset,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) => _RestrictPickerSheet(categories: cats, selectedId: _restrict?.id),
+    );
+    if (choice == null) return; // Sheet weggewischt → unverändert
+    setState(() {
+      _restrict = choice.category;
+      _restrictSub = choice.subcategory;
+    });
   }
 
   void _startTyping() {
     setState(() => _fanOpen = false);
     Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const TypingScreen()),
+      MaterialPageRoute<void>(
+          builder: (_) =>
+              TypingScreen(restrictCategory: _restrict, restrictSubcategory: _restrictSub)),
     );
   }
 
+  // Dokument-Scan (OCR) ist Phase 2 — vorerst Platzhalter, damit der Fan schon
+  // wie im Design zwei Aktionen zeigt.
+  // TODO(phase2): OCR-Dokumentscan umsetzen (Kamera + on-device Texterkennung,
+  //   Mockup: Scannen-Screen mit Sucher/Auslöser).
+  void _startScan() {
+    setState(() => _fanOpen = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Dokument scannen folgt in einem späteren Update.')),
+    );
+  }
+
+  // Versteckter Dev-Zugang zu den Phase-0-Spikes (Long-Press aufs Offline-Badge)
+  // — nur bei aktiven Diagnose-Logs (kVerboseLog), damit ein Produktions-Build
+  // (--dart-define=DISPONERE_VERBOSE=false) keinen Zugriff auf die Spike-Screens
+  // hat. Die Spike-Implementierungen bleiben als verifizierte Referenz im Code
+  // (sherpa/e5-Kommentare verweisen darauf).
+  // TODO(phase3): Spikes vor dem Store-Release komplett entfernen (lib/features/spikes/).
   void _openSpikes() {
+    if (!kVerboseLog) return;
     Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => const SpikesShell()),
     );
@@ -80,7 +129,7 @@ class _HomeScreenState extends State<HomeScreen>
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: context.colors.bg,
       body: SafeArea(
         child: GestureDetector(
           onTap: _fanOpen ? () => setState(() => _fanOpen = false) : null,
@@ -100,15 +149,50 @@ class _HomeScreenState extends State<HomeScreen>
                   },
                   onLongPress: () => setState(() => _fanOpen = true),
                   onTyping: _startTyping,
+                  onScan: _startScan,
                   onFanClose: () => setState(() => _fanOpen = false),
                 )),
-                _CategoryFilter(),
+                Consumer(builder: (context, ref, _) {
+                  final cats = ref.watch(categoriesListProvider).valueOrNull ??
+                      const <Category>[];
+                  return _RestrictBar(
+                    selected: _restrict,
+                    subcategory: _restrictSub,
+                    onOpen: cats.isEmpty ? null : () => _openRestrictPicker(cats),
+                    onClear: () => setState(() {
+                      _restrict = null;
+                      _restrictSub = null;
+                    }),
+                  );
+                }),
                 const SizedBox(height: 20),
-                _LastEntry(),
+                _RecentEntries(),
+                const SizedBox(height: 10),
+                const _BuildBadge(),
               ],
             ),
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Kleine Build-Kennung am unteren Rand der Startseite — damit man sofort sieht,
+/// ob die neue Version wirklich auf dem Gerät ist. Zeigt [kBuildLabel]
+/// (Tag-Nummer + injizierter Build-Zeitstempel). Der Zeitstempel ist in die
+/// Binärdatei einkompiliert (siehe [kBuildTime]): erscheint hier ein alter Wert,
+/// ist der Build alt — eine reine UI-Änderung kann ihn nicht vortäuschen.
+class _BuildBadge extends StatelessWidget {
+  const _BuildBadge();
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Text(
+        'Build $kBuildLabel',
+        style: TextStyle(
+            fontSize: 10.5, color: context.colors.textFaint, letterSpacing: 0.2),
       ),
     );
   }
@@ -134,12 +218,12 @@ class _Header extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(greeting,
-                    style: const TextStyle(
+                    style: TextStyle(
                         fontSize: 26, fontWeight: FontWeight.w600,
-                        letterSpacing: -0.3, color: AppColors.text)),
+                        letterSpacing: -0.3, color: context.colors.text)),
                 const SizedBox(height: 3),
                 Text(today,
-                    style: const TextStyle(fontSize: 14, color: AppColors.textMut)),
+                    style: TextStyle(fontSize: 14, color: context.colors.textMut)),
               ],
             ),
           ),
@@ -162,8 +246,8 @@ class _OfflineBadge extends StatelessWidget {
       child: Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
-        color: AppColors.surface,
-        border: Border.all(color: AppColors.border2),
+        color: context.colors.surface,
+        border: Border.all(color: context.colors.border2),
         borderRadius: BorderRadius.circular(999),
       ),
       child: Row(
@@ -171,16 +255,16 @@ class _OfflineBadge extends StatelessWidget {
         children: [
           Container(
             width: 7, height: 7,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               color: AppColors.offlineGreen,
               shape: BoxShape.circle,
             ),
           ),
           const SizedBox(width: 6),
-          const Text('Lokal · Offline',
+          Text('Lokal · Offline',
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w600,
-                  color: AppColors.textMut, letterSpacing: 0.2)),
+                  color: context.colors.textMut, letterSpacing: 0.2)),
         ],
       ),
       ),
@@ -196,6 +280,7 @@ class _MicArea extends StatelessWidget {
     required this.onMicDown,
     required this.onLongPress,
     required this.onTyping,
+    required this.onScan,
     required this.onFanClose,
   });
 
@@ -205,28 +290,24 @@ class _MicArea extends StatelessWidget {
   final VoidCallback onMicDown;
   final VoidCallback onLongPress;
   final VoidCallback onTyping;
+  final VoidCallback onScan;
   final VoidCallback onFanClose;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
+    return SizedBox.expand(
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+        // Breiter/höher als die Mic-Taste, damit die aufgeklappten Satelliten
+        // (Tippen · Scannen) INNERHALB der Box liegen — sonst kämen sie zwar
+        // ins Bild, würden aber keine Taps empfangen (Hit-Test endet an der Box).
         SizedBox(
-          width: 200, height: 200,
+          width: 264, height: 210,
           child: Stack(
             alignment: Alignment.center,
+            clipBehavior: Clip.none, // nur fürs Malen des Puls-Rings
             children: [
-              // fan satellite: Tippen
-              if (fanOpen)
-                Positioned(
-                  left: 16, top: 10,
-                  child: _FanSatellite(
-                    icon: Icons.keyboard_rounded,
-                    label: 'Tippen',
-                    onTap: onTyping,
-                  ),
-                ),
               // pulse ring
               AnimatedBuilder(
                 animation: pulseScale,
@@ -236,8 +317,8 @@ class _MicArea extends StatelessWidget {
                     opacity: pulseOpacity.value,
                     child: Container(
                       width: 118, height: 118,
-                      decoration: const BoxDecoration(
-                        color: AppColors.accent,
+                      decoration: BoxDecoration(
+                        color: context.colors.accent,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -251,30 +332,51 @@ class _MicArea extends StatelessWidget {
                 child: Container(
                   width: 128, height: 128,
                   decoration: BoxDecoration(
-                    color: AppColors.surface,
+                    color: context.colors.surface,
                     shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.border3, width: 1.5),
+                    border: Border.all(color: context.colors.border3, width: 1.5),
                     boxShadow: const [
                       BoxShadow(
                         color: Color(0x99000000),
                         blurRadius: 30, offset: Offset(0, 8)),
                     ],
                   ),
-                  child: const Icon(Icons.mic_rounded,
-                      size: 42, color: AppColors.text),
+                  child: Icon(Icons.mic_rounded,
+                      size: 42, color: context.colors.text),
                 ),
               ),
+              // fan satellites: Tippen (links) · Scannen (rechts), wie im Design
+              // — flankierend über der Mic, innerhalb der Box (voll tappbar).
+              if (fanOpen) ...[
+                Positioned(
+                  top: 2, left: 4,
+                  child: _FanSatellite(
+                    icon: Icons.keyboard_rounded,
+                    label: 'Tippen',
+                    onTap: onTyping,
+                  ),
+                ),
+                Positioned(
+                  top: 2, right: 4,
+                  child: _FanSatellite(
+                    icon: Icons.document_scanner_outlined,
+                    label: 'Scannen',
+                    onTap: onScan,
+                  ),
+                ),
+              ],
             ],
           ),
         ),
         const SizedBox(height: 20),
-        const Text('Tippen, um aufzunehmen',
+        Text('Tippen, um aufzunehmen',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
-                color: AppColors.textMut)),
+                color: context.colors.textMut)),
         const SizedBox(height: 2),
-        const Text('Halten für Tippen',
-            style: TextStyle(fontSize: 12.5, color: AppColors.textDim)),
+        Text('Halten für Tippen · Scannen',
+            style: TextStyle(fontSize: 12.5, color: context.colors.textDim)),
       ],
+    ),
     );
   }
 }
@@ -298,39 +400,294 @@ class _FanSatellite extends StatelessWidget {
           child: Container(
             width: 62, height: 62,
             decoration: BoxDecoration(
-              color: AppColors.inset,
+              color: context.colors.inset,
               shape: BoxShape.circle,
-              border: Border.all(color: AppColors.border2),
+              border: Border.all(color: context.colors.border2),
               boxShadow: const [BoxShadow(color: Color(0xBF000000), blurRadius: 26, offset: Offset(0,10))],
             ),
-            child: Icon(icon, size: 25, color: AppColors.text2),
+            child: Icon(icon, size: 25, color: context.colors.text2),
           ),
         ),
         const SizedBox(height: 6),
-        Text(label, style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.textMut)),
+        Text(label, style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: context.colors.textMut)),
       ],
     );
   }
 }
 
-class _CategoryFilter extends StatelessWidget {
+/// Rückgabe des Beschränkungs-Pickers. Wrapper, um „keine Einschränkung gewählt"
+/// (`category == null`) von „Sheet weggewischt" (Ergebnis `null`) zu unterscheiden.
+class _RestrictChoice {
+  const _RestrictChoice(this.category, {this.subcategory});
+  final Category? category;
+  final String? subcategory; // optionale Unterkategorie (nur mit Kategorie)
+}
+
+/// Design-Mockup: restrictInactive (Umriss-Pill) ↔ restrictActive (farbige
+/// „Nur X"-Pill mit ×). Tippen öffnet den Picker; × hebt die Beschränkung auf.
+class _RestrictBar extends StatelessWidget {
+  const _RestrictBar({
+    required this.selected,
+    required this.onOpen,
+    required this.onClear,
+    this.subcategory,
+  });
+  final Category? selected;
+  final String? subcategory;
+  final VoidCallback? onOpen;
+  final VoidCallback onClear;
+
   @override
   Widget build(BuildContext context) {
+    final c = selected;
+    if (c == null) {
+      return Center(
+        child: GestureDetector(
+          onTap: onOpen,
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+            decoration: BoxDecoration(
+              border: Border.all(color: context.colors.border),
+              borderRadius: BorderRadius.circular(999),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.filter_list_rounded, size: 15, color: context.colors.textMut),
+                SizedBox(width: 7),
+                Text('Auf Kategorie beschränken',
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                        color: context.colors.textMut)),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+    final color = Color(c.colorValue);
     return Center(
+      child: GestureDetector(
+        onTap: onOpen,
+        child: Container(
+          padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
+          decoration: BoxDecoration(
+            color: color.withValues(alpha: 0.12),
+            border: Border.all(color: color.withValues(alpha: 0.35)),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+              const SizedBox(width: 8),
+              Text(subcategory == null ? 'Nur ${c.name}' : 'Nur ${c.name} › $subcategory',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+              const SizedBox(width: 4),
+              GestureDetector(
+                onTap: onClear,
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.all(2),
+                  child: Icon(Icons.close_rounded, size: 15, color: context.colors.textMut),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Bottom-Sheet zum Wählen der Beschränkung — farbige Kategorie-Pills + „ohne
+/// Einschränkung" (Design-Mockup: restrict picker).
+class _RestrictPickerSheet extends StatefulWidget {
+  const _RestrictPickerSheet({required this.categories, required this.selectedId});
+  final List<Category> categories;
+  final String? selectedId;
+
+  @override
+  State<_RestrictPickerSheet> createState() => _RestrictPickerSheetState();
+}
+
+class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
+  // Nicht-null → Schritt 2 (Unterkategorie der gewählten Kategorie).
+  Category? _subStep;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(22, 12, 22, 26),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Center(
+              child: Container(
+                width: 38, height: 4,
+                decoration: BoxDecoration(color: c.border3, borderRadius: BorderRadius.circular(2)),
+              ),
+            ),
+            const SizedBox(height: 16),
+            if (_subStep == null) ..._catStep(context) else ..._subStepView(context, _subStep!),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Schritt 1: Kategorie wählen (Chevron = hat Unterkategorien → Schritt 2).
+  List<Widget> _catStep(BuildContext context) {
+    final c = context.colors;
+    return [
+      Text('Aufnahme beschränken',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.text)),
+      const SizedBox(height: 3),
+      Text('Nur diese Kategorie wird beim Sprechen berücksichtigt.',
+          style: TextStyle(fontSize: 14, color: c.textMut)),
+      const SizedBox(height: 16),
+      Wrap(
+        spacing: 9,
+        runSpacing: 9,
+        children: [
+          for (final cat in widget.categories)
+            _RestrictOption(
+              category: cat,
+              selected: cat.id == widget.selectedId,
+              hasSubs: cat.subcategories.isNotEmpty,
+              onTap: () {
+                if (cat.subcategories.isNotEmpty) {
+                  setState(() => _subStep = cat);
+                } else {
+                  Navigator.of(context).pop(_RestrictChoice(cat));
+                }
+              },
+            ),
+        ],
+      ),
+      const SizedBox(height: 18),
+      GestureDetector(
+        onTap: () => Navigator.of(context).pop(const _RestrictChoice(null)),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          decoration: BoxDecoration(
+            border: Border.all(color: c.border),
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Text('Ohne Einschränkung (alle Kategorien)',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: c.text2)),
+        ),
+      ),
+    ];
+  }
+
+  // Schritt 2: optionale Unterkategorie der gewählten Kategorie.
+  List<Widget> _subStepView(BuildContext context, Category cat) {
+    final c = context.colors;
+    final color = Color(cat.colorValue);
+    return [
+      GestureDetector(
+        onTap: () => setState(() => _subStep = null),
+        behavior: HitTestBehavior.opaque,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(Icons.chevron_left_rounded, size: 20, color: c.textMut),
+            Text('Kategorien',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textMut)),
+          ]),
+        ),
+      ),
+      Text('${cat.name} › Unterkategorie',
+          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.text)),
+      const SizedBox(height: 4),
+      Text('Optional — auf eine Unterkategorie eingrenzen.',
+          style: TextStyle(fontSize: 13, color: c.textMut)),
+      const SizedBox(height: 16),
+      Wrap(
+        spacing: 9,
+        runSpacing: 9,
+        children: [
+          for (final s in cat.subcategories)
+            GestureDetector(
+              onTap: () => Navigator.of(context).pop(_RestrictChoice(cat, subcategory: s)),
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(15, 9, 15, 9),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  border: Border.all(color: color.withValues(alpha: 0.35)),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  Text('›', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
+                  const SizedBox(width: 6),
+                  Text(s, style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
+                ]),
+              ),
+            ),
+        ],
+      ),
+      const SizedBox(height: 18),
+      GestureDetector(
+        onTap: () => Navigator.of(context).pop(_RestrictChoice(cat)),
+        child: Container(
+          width: double.infinity,
+          padding: const EdgeInsets.symmetric(vertical: 13),
+          decoration: BoxDecoration(
+            border: Border.all(color: c.border),
+            borderRadius: BorderRadius.circular(13),
+          ),
+          child: Text('Ganze Kategorie (ohne Unterkategorie)',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: c.text2)),
+        ),
+      ),
+    ];
+  }
+}
+
+class _RestrictOption extends StatelessWidget {
+  const _RestrictOption({
+    required this.category,
+    required this.selected,
+    required this.onTap,
+    this.hasSubs = false,
+  });
+  final Category category;
+  final bool selected;
+  final bool hasSubs;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(category.colorValue);
+    return GestureDetector(
+      onTap: onTap,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        padding: const EdgeInsets.fromLTRB(15, 9, 15, 9),
         decoration: BoxDecoration(
-          border: Border.all(color: AppColors.border),
+          color: color.withValues(alpha: 0.12),
+          border: Border.all(color: color.withValues(alpha: selected ? 0.7 : 0.35)),
           borderRadius: BorderRadius.circular(999),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
-          children: const [
-            Icon(Icons.filter_list_rounded, size: 15, color: AppColors.textMut),
-            SizedBox(width: 7),
-            Text('Auf Kategorie beschränken',
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
-                    color: AppColors.textMut)),
+          children: [
+            Container(width: 9, height: 9, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            const SizedBox(width: 8),
+            Text(category.name,
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
+            if (selected) ...[
+              const SizedBox(width: 6),
+              Icon(Icons.check_rounded, size: 15, color: color),
+            ] else if (hasSubs) ...[
+              const SizedBox(width: 5),
+              Icon(Icons.chevron_right_rounded, size: 16, color: color.withValues(alpha: 0.7)),
+            ],
           ],
         ),
       ),
@@ -338,72 +695,53 @@ class _CategoryFilter extends StatelessWidget {
   }
 }
 
-class _LastEntry extends StatelessWidget {
+class _RecentEntries extends ConsumerWidget {
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final entriesAsync = ref.watch(journalEntriesProvider);
+    final cats = ref.watch(categoriesListProvider).valueOrNull ?? <Category>[];
+    final catMap = {for (final c in cats) c.id: c};
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text('ZULETZT',
+        Text('ZULETZT',
             style: TextStyle(
                 fontSize: 13, fontWeight: FontWeight.w600,
-                color: AppColors.textDim, letterSpacing: 0.5)),
+                color: context.colors.textDim, letterSpacing: 0.5)),
         const SizedBox(height: 11),
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
-          decoration: BoxDecoration(
-            color: AppColors.surface,
-            border: Border.all(color: AppColors.border),
-            borderRadius: BorderRadius.circular(18),
-          ),
-          child: Stack(
-            children: [
-              // left color bar
-              Positioned(left: -18, top: 0, bottom: 0,
-                child: Container(
-                  width: 3,
-                  decoration: const BoxDecoration(
-                    color: AppColors.catWork,
-                    borderRadius: BorderRadius.only(
-                      topLeft: Radius.circular(18),
-                      bottomLeft: Radius.circular(18),
-                    ),
-                  ),
-                ),
-              ),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Container(
-                        width: 8, height: 8,
-                        decoration: const BoxDecoration(
-                          color: AppColors.catWork, shape: BoxShape.circle),
-                      ),
-                      const SizedBox(width: 8),
-                      const Text('Beruf & Arbeit',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-                              color: AppColors.catWork)),
-                      const Spacer(),
-                      const Text('Noch keine Einträge',
-                          style: TextStyle(fontSize: 12, color: AppColors.textDim)),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  const Text(
-                    'Hier erscheint dein letzter Eintrag nach der ersten Aufnahme.',
-                    style: TextStyle(fontSize: 15, height: 1.5, color: AppColors.text2),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
-            ],
-          ),
+        entriesAsync.when(
+          loading: () => const _EmptyRecentCard(),
+          error: (e, st) => const _EmptyRecentCard(),
+          data: (entries) {
+            if (entries.isEmpty) return const _EmptyRecentCard();
+            // Design „ZULETZT": nur der jüngste Eintrag.
+            // Home „Zuletzt": bereinigter Text statt Stichpunkte (wie im Design).
+            return JournalEntryCard(entry: entries.first, catMap: catMap, showBullets: false);
+          },
         ),
       ],
+    );
+  }
+}
+
+class _EmptyRecentCard extends StatelessWidget {
+  const _EmptyRecentCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 16, 16, 16),
+      decoration: BoxDecoration(
+        color: context.colors.surface,
+        border: Border.all(color: context.colors.border),
+        borderRadius: BorderRadius.circular(18),
+      ),
+      child: Text(
+        'Hier erscheint dein letzter Eintrag nach der ersten Aufnahme.',
+        style: TextStyle(fontSize: 15, height: 1.5, color: context.colors.text2),
+      ),
     );
   }
 }

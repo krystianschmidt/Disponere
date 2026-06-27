@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:disponere/core/theme/app_palette.dart';
 import 'dart:math' as math;
 import 'dart:typed_data';
 
@@ -389,13 +390,13 @@ class _Spike3EmbedScreenState extends State<Spike3EmbedScreen> {
           if (_state == _S3State.running) ...[
             SpikeCard(
               child: Row(children: [
-                const SizedBox(width: 16, height: 16,
+                SizedBox(width: 16, height: 16,
                     child: CircularProgressIndicator(strokeWidth: 2,
-                        color: AppColors.accent)),
+                        color: context.colors.accent)),
                 const SizedBox(width: 12),
                 Expanded(
                   child: Text(_status,
-                      style: const TextStyle(fontSize: 13, color: AppColors.textMut)),
+                      style: TextStyle(fontSize: 13, color: context.colors.textMut)),
                 ),
               ]),
             ),
@@ -453,30 +454,30 @@ class _DownloadCard extends StatelessWidget {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Icon(Icons.download_rounded, size: 18, color: AppColors.accent),
+          Icon(Icons.download_rounded, size: 18, color: context.colors.accent),
           const SizedBox(width: 8),
-          const Expanded(
+          Expanded(
             child: Text('multilingual-e5-small (ONNX int8) · ~123 MB',
                 style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
-                    color: AppColors.text)),
+                    color: context.colors.text)),
           ),
         ]),
         const SizedBox(height: 4),
-        const Text('huggingface.co/intfloat/multilingual-e5-small · MIT, kein Token',
-            style: TextStyle(fontSize: 11, color: AppColors.textDim)),
+        Text('huggingface.co/intfloat/multilingual-e5-small · MIT, kein Token',
+            style: TextStyle(fontSize: 11, color: context.colors.textDim)),
         if (downloading) ...[
           const SizedBox(height: 12),
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: modelProgress > 0 ? modelProgress : null,
-              backgroundColor: AppColors.border,
-              color: AppColors.accent,
+              backgroundColor: context.colors.border,
+              color: context.colors.accent,
               minHeight: 6,
             ),
           ),
           const SizedBox(height: 6),
-          Text(status, style: const TextStyle(fontSize: 11, color: AppColors.textMut)),
+          Text(status, style: TextStyle(fontSize: 11, color: context.colors.textMut)),
         ] else ...[
           const SizedBox(height: 14),
           SpikePrimaryButton(
@@ -503,8 +504,8 @@ class _HitSummary extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: ok ? AppColors.greenSurf : AppColors.coralSurf,
-        border: Border.all(color: ok ? AppColors.greenBorder : AppColors.coralBorder),
+        color: ok ? context.colors.greenSurf : context.colors.coralSurf,
+        border: Border.all(color: ok ? context.colors.greenBorder : context.colors.coralBorder),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Row(children: [
@@ -520,7 +521,7 @@ class _HitSummary extends StatelessWidget {
             Text(
               '${ok ? 'Embeddings tragen für Phase 1' : 'Schwellen / Beschreibungen anpassen'}'
               '${duration != null ? ' · ${duration!.inMilliseconds} ms gesamt' : ''}',
-              style: const TextStyle(fontSize: 12, color: AppColors.textMut)),
+              style: TextStyle(fontSize: 12, color: context.colors.textMut)),
           ]),
         ),
       ]),
@@ -544,23 +545,23 @@ class _TestCaseRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final isCorrect = detected != null && detected == expected;
     final isPending = detected == null;
-    final expectedColor = _catColors[expected] ?? AppColors.textDim;
+    final expectedColor = _catColors[expected] ?? context.colors.textDim;
     final lowConf = confidence != null && confidence! < 0.05;
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.colors.surface,
         border: Border.all(
           color: isPending
-              ? AppColors.border
-              : isCorrect ? AppColors.greenBorder : AppColors.coralBorder,
+              ? context.colors.border
+              : isCorrect ? context.colors.greenBorder : context.colors.coralBorder,
         ),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(text,
-            style: const TextStyle(fontSize: 14, height: 1.4, color: AppColors.text)),
+            style: TextStyle(fontSize: 14, height: 1.4, color: context.colors.text)),
         const SizedBox(height: 10),
         Wrap(spacing: 8, runSpacing: 6, crossAxisAlignment: WrapCrossAlignment.center, children: [
           _CatBadge(label: expected, color: expectedColor, prefix: 'Soll'),
@@ -573,9 +574,9 @@ class _TestCaseRow extends StatelessWidget {
           if (confidence != null)
             _ConfBadge(gap: confidence!, low: lowConf),
           if (isPending)
-            const SizedBox(width: 12, height: 12,
+            SizedBox(width: 12, height: 12,
                 child: CircularProgressIndicator(strokeWidth: 1.5,
-                    color: AppColors.textDim)),
+                    color: context.colors.textDim)),
         ]),
       ]),
     );
@@ -610,11 +611,11 @@ class _ConfBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = low ? AppColors.coral : AppColors.textDim;
+    final color = low ? AppColors.coral : context.colors.textDim;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.inset,
+        color: context.colors.inset,
         border: Border.all(color: color.withValues(alpha: 0.4)),
         borderRadius: BorderRadius.circular(8),
       ),

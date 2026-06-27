@@ -4,6 +4,14 @@
 > **Bewusst nicht hier:** Sync, Multi-Device, E2EE-über-Netz, Accounts, Billing → das ist Phase 2/3 und bekommt einen eigenen Leitfaden. Das Fundament hier ist aber **sync-fähig** angelegt, damit Phase 2 additiv bleibt.
 >
 > **Wichtiger Hinweis zu Code-Beispielen:** Die Snippets zeigen Struktur und Idiom. Exakte API-Signaturen der Pakete (`sherpa_onnx`, `flutter_gemma`, `flutter_local_ai`, `powersync`) bitte gegen das jeweilige README/pub.dev prüfen — die Versionen bewegen sich monatlich. Wo du eine Version siehst, nimm die neueste stabile.
+>
+> **Aktualisierung (2026-07-03) — umgesetzte Werte weichen von diesem Leitfaden ab:**
+> STT **Whisper small** (nicht base/tiny), Embeddings **e5-base** (nicht e5-small;
+> small zu schwach, large gemessen schlechter), **Neutral-Marge 0.004** (Geräte-Sweep).
+> Die **Summary erzeugt die Pipeline extraktiv** aus den eingeordneten Sätzen — das LLM
+> liefert nur `cleaned` (Qwen 1.5B halluziniert Stichpunkte). Schrift **lokal gebündelt**
+> (kein google_fonts). Aktuelle Versionen: `record ^7.1.0`, `sherpa_onnx ^1.10.30`.
+> Lebender Stand: [STATUS.md](STATUS.md) · [../CLAUDE.md](../../CLAUDE.md).
 
 ---
 
@@ -70,7 +78,7 @@
 - **Test:** ~30–50 von Hand gelabelte deutsche Beispielaussagen. `multilingual-e5-small` (Zero-Shot via Kategorie-Beschreibungen). Cosine-Ähnlichkeit → Top-Kategorie.
 - **Messen:** Trefferquote; wie oft sind Top-1 und Top-2 knapp (→ diese Fälle gehen später an den Nutzer).
 - **Entscheidung (getroffen):** **intfloat/multilingual-e5-small (ONNX int8)** über das `onnxruntime`-Paket — **nicht** EmbeddingGemma (dessen LiteRT-Prebuilt braucht Android 12+). Confidence-Schwelle 0.05 für „nachfragen".
-- **Ergebnis auf S9 (Android 10):** 6/10 roh, ~29 ms/Embedding, **alle Fehler durch niedriges Δ markiert**. Spike bestanden; Roh-Genauigkeit in Phase 1 über bessere Kategorie-Beschreibungen heben. Begründung + native `libonnxruntime.so`-Auflösung: [Spike-Ergebnisse_Phase0.md](Spike-Ergebnisse_Phase0.md).
+- **Ergebnis auf S9 (Android 10):** 6/10 roh, ~29 ms/Embedding, **alle Fehler durch niedriges Δ markiert**. Spike bestanden; Roh-Genauigkeit in Phase 1 über bessere Kategorie-Beschreibungen heben. Begründung + native `libonnxruntime.so`-Auflösung: [Spike-Ergebnisse_Phase0.md](../konzept/Spike-Ergebnisse_Phase0.md).
 
 ### Spike 4 — Geräte-Matrix & RAM-Budget
 - **Frage:** Wie viel RAM und Latenz braucht die komplette Pipeline auf dem schwächsten Zielgerät?
@@ -144,15 +152,15 @@ dependencies:
   powersync: ^2.0.0              # enthält EncryptionOptions/SQLCipher
   flutter_secure_storage: ^9.2.2 # für den verpackten DB-Schlüssel
 
-  record: ^5.1.2                 # Audioaufnahme
+  record: ^7.1.0                 # Audioaufnahme
   permission_handler: ^11.3.1    # Mikrofon-Berechtigung
 
-  sherpa_onnx: ^1.13.3           # On-Device-STT (Spike 1) — bündelt libonnxruntime.so 1.24.3
+  sherpa_onnx: ^1.10.30          # On-Device-STT (Whisper small) — bündelt libonnxruntime.so
   # flutter_whisper_kit: ^LATEST # iOS/macOS optional hinter TranscriptionService
-  flutter_gemma: ^1.1.1          # Cleanup-LLM (Qwen 2.5 0.5B, Spike 2)
+  flutter_gemma: ^1.1.1          # Cleanup-LLM (Qwen 2.5 1.5B)
   flutter_gemma_mediapipe: ^1.0.2
 
-  onnxruntime: ^1.4.1            # Embedding-Inferenz (e5-small, Spike 3)
+  onnxruntime: ^1.4.1            # Embedding-Inferenz (e5-base, Spike 3)
   dart_sentencepiece_tokenizer: ^1.3.2  # XLM-R tokenizer.json für e5
 
   uuid: ^4.4.0
@@ -168,7 +176,7 @@ dev_dependencies:
 > **Hinweis Spike 3:** Klassifikation läuft über `onnxruntime` (e5-small), nicht
 > über `flutter_gemma_embeddings`/EmbeddingGemma — dessen LiteRT-Prebuilt verlangt
 > Android 12+. Zur Koexistenz von sherpa- und onnxruntime-`libonnxruntime.so` siehe
-> [Spike-Ergebnisse_Phase0.md](Spike-Ergebnisse_Phase0.md). Die ursprünglich
+> [Spike-Ergebnisse_Phase0.md](../konzept/Spike-Ergebnisse_Phase0.md). Die ursprünglich
 > geplante `flutter_local_ai`-Primärschiene wurde in Spike 2 zugunsten von
 > `flutter_gemma`/Qwen zurückgestellt.
 
@@ -230,8 +238,13 @@ CREATE TABLE categories (
 );
 CREATE TABLE recordings (
   id TEXT PRIMARY KEY, user_id TEXT, created_at TEXT, updated_at TEXT,
-  audio_path TEXT, raw_transcript TEXT, status TEXT
+  audio_path TEXT, raw_transcript TEXT,
+  cleaned_text TEXT,           -- zusammenhängender Fließtext (das Eintrags-Paket)
+  summary TEXT,                -- JSON: [{"text":"…","categoryId":"…"}] (Stichpunkte)
+  status TEXT
 );
+-- statements = Kategorie-MARKS (klassifizierte Phrasen EINER Aufnahme), KEINE
+-- eigenständigen Notizen: text = Phrase aus cleaned_text, plus Kategorie/Confidence.
 CREATE TABLE statements (
   id TEXT PRIMARY KEY, recording_id TEXT, user_id TEXT, text TEXT,
   category_id TEXT, confidence REAL, user_confirmed INTEGER,
@@ -320,13 +333,28 @@ class SherpaTranscriptionService implements TranscriptionService {
 
 ---
 
-## Teil 6 — Stufe 3: Cleanup & Segmentierung (kleines LLM)
+## Teil 6 — Stufe 3: Cleanup & Strukturierung (kleines LLM)
+
+> **Wichtig (Design-Modell):** Das Cleanup zerlegt die Aufnahme **nicht** in
+> mehrere Notizen. Es liefert für EINE Aufnahme: einen **zusammenhängenden
+> Fließtext** (`cleaned`, Füllwörter raus, bleibt ein Text), kurze **Stichpunkte**
+> (`summary`) und die thematischen **Segmente** (`segments`, Teilstrings von
+> `cleaned`), die der Classifier anschließend einzelnen Kategorien zuordnet —
+> für die Inline-Färbung und die Kategorie-Tags des Eintrags. Eine Aufnahme =
+> ein Eintrag-Paket. Referenz: [`Stimme.dc.html`](../../Stimme.dc.html) (3 Tabs:
+> Zusammenfassung / Bereinigt / Roh).
 
 ### Provider-Abstraktion mit Laufzeit-Fallback
 ```dart
 // domain/services/cleanup_service.dart
+class CleanupResult {
+  final String cleaned;          // zusammenhängender Fließtext
+  final List<String> summary;    // kurze Stichpunkte
+  final List<String> segments;   // thematische Phrasen aus cleaned (zum Klassifizieren)
+}
+
 abstract class CleanupService {
-  Future<List<String>> cleanAndSegment(String rawText);
+  Future<CleanupResult> clean(String rawText);
 }
 ```
 ```dart
@@ -342,15 +370,14 @@ Future<CleanupService> resolveCleanupService() async {
 ### Das Cleanup-Prompt (streng, „nur sortieren"-konform)
 
 > **Systemanweisung:**
-> Du bist ein reines Aufbereitungs-Werkzeug für gesprochene Tagebuch-Notizen. Deine **einzige** Aufgabe: den folgenden Rohtext (1) sprachlich säubern (Füllwörter, Wiederholungen, Versprecher entfernen, Satzzeichen und Groß-/Kleinschreibung korrigieren) und (2) in einzelne, in sich geschlossene Aussagen zerlegen.
+> Du bist ein reines Aufbereitungs-Werkzeug für gesprochene Tagebuch-Notizen. Du bewertest, deutest und interpretierst nicht, gibst keine Ratschläge, erfindest nichts.
 >
-> **Strikte Regeln:**
-> - Verändere den **Inhalt nicht**. Füge nichts hinzu, deute nichts, bewerte nichts, gib keine Ratschläge.
-> - Erfinde keine Informationen. Lass nichts inhaltlich weg.
-> - Bleib so nah wie möglich am ursprünglichen Wortlaut.
-> - Jede Aussage behandelt **ein** Thema. Trenne, wenn das Thema wechselt.
-> - Antworte **ausschließlich** mit JSON, ohne weiteren Text:
->   `{"statements": ["...", "..."]}`
+> Gib **ausschließlich** ein JSON-Objekt zurück mit genau diesen Feldern:
+> - `"cleaned"`: der gesäuberte, **zusammenhängende** Fließtext (Füllwörter/Wiederholungen/Versprecher raus, Satzzeichen/Groß-Klein korrigiert, nah am Wortlaut). **Nicht** in einzelne Notizen zerteilen — es bleibt **ein** Text.
+> - `"summary"`: 2–4 **sehr kurze Stichpunkte** (je ein knapper Halbsatz, kein ganzer Satz, keine Deutung).
+> - `"segments"`: thematische Phrasen, jeweils ein wörtlicher Ausschnitt **aus** `cleaned`; trenne, wenn das Thema wechselt.
+>
+> **Strikte Regeln:** Inhalt nicht verändern, nichts hinzufügen/weglassen. `cleaned` ist EIN Text. `summary` sind Stichpunkte, keine ganzen Sätze. `segments` sind wörtliche Ausschnitte aus `cleaned`. Nur das JSON-Objekt, kein weiterer Text.
 >
 > **Rohtext:** `{{TRANSKRIPT}}`
 
@@ -358,11 +385,14 @@ Future<CleanupService> resolveCleanupService() async {
 ```dart
 final raw = await llm.generate(prompt);
 final jsonStr = _extractJson(raw);          // ```json-Fences entfernen
-final parsed = jsonDecode(jsonStr);
-final statements = (parsed['statements'] as List).cast<String>();
-if (statements.isEmpty) { /* Fallback: ganzes Transkript als 1 Aussage */ }
+final parsed = jsonDecode(jsonStr) as Map;
+final cleaned  = (parsed['cleaned']  as String?)?.trim() ?? rawText; // Fallback: Roh
+final summary  = _stringList(parsed['summary']);
+final segments = _stringList(parsed['segments']);
+// Ohne Segmente: ganzen Text als eine Phrase klassifizieren.
+final segs = segments.isEmpty ? [cleaned] : segments;
 ```
-- Defensiv parsen (kleine Modelle liefern manchmal unsauberes JSON).
+- Defensiv parsen (kleine Modelle liefern manchmal unsauberes JSON); fehlt ein Feld, auf den Rohtext zurückfallen.
 - **Faithfulness-Sicherung:** Rohtranskript bleibt erhalten und ist per Toggle einsehbar.
 
 ---
@@ -371,15 +401,15 @@ if (statements.isEmpty) { /* Fallback: ganzes Transkript als 1 Aussage */ }
 
 ### Prinzip
 1. Jede Kategorie hat eine **Beschreibung** → einmal einbetten = „Prototyp-Vektor" der Kategorie.
-2. Jede Aussage einbetten.
-3. Cosine-Ähnlichkeit Aussage↔jede Kategorie → höchste = Zuordnung.
+2. Jedes **Segment** (und jeden **Stichpunkt**) einbetten.
+3. Cosine-Ähnlichkeit Segment↔jede Kategorie → höchste = Zuordnung. Segmente → Inline-Farben + Tags des Eintrags; Stichpunkte → Farbpunkt.
 4. **Confidence = Abstand Top-1 zu Top-2.** Klein → unsicher → Nutzer fragen (oder LLM-Stichentscheid, da ohnehin geladen).
 
 > **Umgesetzte Wahl (Spike 3):** `embed()` = **multilingual-e5-small (ONNX int8)** via
 > `onnxruntime` + `dart_sentencepiece_tokenizer` (XLM-R `tokenizer.json`). Pipeline:
 > tokenisieren → ONNX → **Mean-Pooling mit Maske** → **L2-Norm**. e5-Präfixe:
 > Aussage `query: …`, Kategorie `passage: …`. Lauffähige Referenz:
-> [`lib/features/spikes/spike3_embed.dart`](../lib/features/spikes/spike3_embed.dart).
+> [`lib/features/spikes/spike3_embed.dart`](../../lib/features/spikes/spike3_embed.dart).
 > Bei L2-normalisierten Vektoren ist Cosine = Dot-Produkt.
 
 ```dart
@@ -427,26 +457,40 @@ Stream<PipelineEvent> runPipeline(String audioPath) async* {
   yield PipelineEvent(Stage.transcribing);
   final raw = await transcription.transcribe(audioPath);
 
-  final recording = Recording(/* id, userId, rawTranscript: raw, ... */);
+  // Rohtranskript SOFORT sichern (Bewahre das Rohtranskript).
+  var recording = Recording(/* id, userId, rawTranscript: raw, status: cleaning */);
   await repo.saveRecording(recording);
 
   yield PipelineEvent(Stage.cleaning);
-  final segments = await cleanup.cleanAndSegment(raw);
+  final r = await cleanup.clean(raw); // {cleaned, summary, segments}
 
   yield PipelineEvent(Stage.classifying);
+  // Segmente klassifizieren → Kategorie-Marks (eine Aufnahme, EIN Paket).
   var i = 0;
-  for (final seg in segments) {
+  for (final seg in r.segments) {
     final res = await classifier.classify(seg, categories);
-    final stmt = Statement(/* ..., categoryId: res.categoryId,
+    final stmt = Statement(/* recordingId, text: seg, categoryId: res.categoryId,
                                confidence: res.confidence, orderIndex: i++ */);
     await repo.saveStatement(stmt);
-    yield PipelineEvent(Stage.classifying, statement: stmt); // LIVE in die UI
+    yield PipelineEvent(Stage.classifying, statement: stmt); // Live-Fortschritt
   }
+  // Stichpunkte einfärben (jeden Bullet der nächsten Kategorie zuordnen).
+  final summary = [for (final t in r.summary)
+    SummaryBullet(text: t, categoryId: (await classifier.classify(t, categories)).categoryId)];
+
+  // Recording mit Fließtext + Stichpunkten aktualisieren → das Eintrags-Paket.
+  recording = recording.copyWith(
+    cleanedText: r.cleaned, summary: summary, status: ProcessingStatus.done);
+  await repo.saveRecording(recording);
+
   yield PipelineEvent(Stage.done);
 }
 ```
-- Aussage **sofort speichern und emittieren**, sobald klassifiziert → die Timeline füllt sich sichtbar.
-- Fehler pro Stufe sauber behandeln (Stufe fehlgeschlagen ≠ ganze Aufnahme verloren; Rohtranskript ist schon gesichert).
+- **Eine Aufnahme = ein Eintrag.** Niemals pro Satz eine eigene Notiz speichern.
+  `cleaned_text` + `summary` liegen auf dem Recording; die Statements sind nur
+  Kategorie-Marks (Phrase + Kategorie) für Inline-Farben und Tags.
+- Fehler pro Stufe sauber behandeln (Stufe fehlgeschlagen ≠ ganze Aufnahme verloren;
+  Rohtranskript ist schon gesichert; bei Cleanup-Fehler `cleaned = raw` als Fallback).
 
 ---
 
@@ -454,11 +498,12 @@ Stream<PipelineEvent> runPipeline(String audioPath) async* {
 
 ### Screens
 1. **Setup/Onboarding** — Willkommen-Screen, Privacy-Hinweis (alles lokal), Hinweis „kein Recovery in Phase 1". DB-Schlüssel wird automatisch generiert (kein Passphrasen-Dialog).
-2. **Aufnahme** — großer „Reden"-Button, Live-Status („höre zu… / sortiere…"), optional Mikro-Pegel. Genau das Bild aus deiner Werbeidee: reden, ohne auf den Bildschirm starren zu müssen.
-3. **Live-Sortierung** — während/nach der Aufnahme erscheinen die Aussagen einzeln und wandern sichtbar in ihre **farbige** Kategorie. Das ist dein Alleinstellungsmerkmal — investiere hier in die Animation/Nachvollziehbarkeit.
-4. **Timeline** — Tagebuch nach Datum, farblich nach Lebensbereich, filterbar pro Kategorie.
-5. **Aussage-Detail** — Toggle **„Original anzeigen"** (Rohtranskript) + Aktion **„Kategorie ändern"** (Korrektur → `userConfirmed = true`, fließt in Personalisierung).
-6. **Kategorienverwaltung** — Name, Farbe, Beschreibung (die Beschreibung speist die Embedding-Prototypen).
+2. **Aufnahme** — großer „Reden"-Button, Live-Status, optional Mikro-Pegel. (Live-Transkript = Pseudo-Live/chunked Whisper, später.)
+3. **Verarbeitung** — Stufen-Anzeige (Transkribieren → Bereinigen → Sortieren), dann automatisch zum Ergebnis.
+4. **Ergebnis (Result)** — die Aufnahme als **ein Paket** mit 3 Tabs: **Zusammenfassung** (kurze Stichpunkte, farbig) · **Bereinigt** (zusammenhängender Fließtext, Kategorie-Phrasen farbig inline) · **Roh** (Rohtranskript). Plus Kategorie-Tags des Eintrags. Aktionen: Im Journal speichern / Verwerfen.
+5. **Timeline (Journal) + Home „Zuletzt"** — **eine Karte pro Aufnahme** (nicht pro Satz!), farbige Kategorie-Punkte, nach Datum gruppiert, filterbar.
+6. **Eintrag-Detail** — dieselben 3 Tabs; Aktion **„Kategorie ändern"** pro Mark (Korrektur → `userConfirmed = true`, fließt in Personalisierung). Rohtranskript ist der „Roh"-Tab.
+7. **Kategorienverwaltung** — Name, Farbe, Beschreibung (die Beschreibung speist die Embedding-Prototypen).
 
 ### Live-Anzeige an den Pipeline-Stream hängen
 ```dart

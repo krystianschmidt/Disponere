@@ -4,6 +4,11 @@
 *.pyc
 *.swp
 .DS_Store
+
+# PC-Test-Werkzeuge (scratchpad): heruntergeladene Modelle + Python-Cache
+scratchpad/models/
+scratchpad/__pycache__/
+*.onnx
 .atom/
 .build/
 .buildlog/
