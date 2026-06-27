@@ -2,6 +2,12 @@
 
 > **Status:** Planungsphase (vor der Implementierung). Dieses Dokument beschreibt *was* gebaut wird, *womit*, und *welche Schritte vor dem ersten Code* nötig sind. Es enthält bewusst **keine** Implementierungs-Schritte (kein Code, keine Funktionsdetails).
 > **Gewählte Strategie:** Plan A — Flutter, lokal-zuerst, mit sync-fähigem Fundament.
+>
+> **Aktualisierung (2026-07-03):** Planungsdoku aus der Vor-Implementierungsphase.
+> Umgesetzte Modelle weichen von den hier genannten Kandidaten ab: STT **Whisper
+> small**, Cleanup **Qwen 2.5 1.5B**, Embeddings **intfloat/multilingual-e5-base**
+> (ONNX int8; nicht e5-small — small zu schwach, large gemessen schlechter).
+> Aktueller Stand: [STATUS.md](STATUS.md) · Tech-Stack: [../CLAUDE.md](../../CLAUDE.md).
 
 ---
 
@@ -39,8 +45,8 @@ Reden  →  Transkribieren  →  Bereinigen + Segmentieren  →  Sortieren  → 
 |---|---|---|
 | **1. Aufnahme** | Freies Reden, Push-to-talk oder durchgehend | — |
 | **2. Transkription** | Audio → Rohtext (lokal) | Sprache zu Text, offline |
-| **3. Cleanup + Segmentierung** | Rohtext → saubere, in Einzelaussagen zerlegte Sätze (kleines LLM) | Enge, klar definierte Aufgabe → kleine Modelle reichen; macht die Sortierung präzise |
-| **4. Sortierung** | Jede Aussage → Kategorie + Farbe (Embeddings) | Misst Ähnlichkeit, interpretiert nicht; winzig, schnell, konsistent; liefert Confidence-Wert gratis |
+| **3. Cleanup + Strukturierung** | Rohtext → **ein zusammenhängender** bereinigter Fließtext + kurze Stichpunkte + thematische Segmente (kleines LLM). **Nicht** in mehrere Notizen splitten — eine Aufnahme bleibt ein Eintrag-Paket. | Enge, klar definierte Aufgabe → kleine Modelle reichen; macht die Sortierung präzise |
+| **4. Sortierung** | Jedes Segment → Kategorie + Farbe (Embeddings) → Inline-Färbung im Fließtext + Kategorie-Tags des Eintrags | Misst Ähnlichkeit, interpretiert nicht; winzig, schnell, konsistent; liefert Confidence-Wert gratis |
 | **5. Speicher** | Verschlüsselt lokal ablegen | Daten-Kronjuwel schützen |
 | **6. Anzeige** | Farbige Timeline, Live-Einordnung, Korrektur-Möglichkeit | Transparenz-Prinzip |
 

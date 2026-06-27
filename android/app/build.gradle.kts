@@ -15,11 +15,12 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.disponere.disponere"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        // Geräte-Floor = Android 12+ (API 31), entschieden 2026-06-27 (CLAUDE.md):
+        // die Modelle (Whisper small, Qwen 1.5B, e5-base) sind auf Mittelklasse
+        // ab ~2021 dimensioniert. minSdk erzwingt den Floor bei der Installation,
+        // statt auf schwächeren Geräten schlechte Qualität zu liefern.
+        minSdk = 31
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
@@ -27,9 +28,18 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // TODO(phase3): Eigene Release-Signing-Config vor dem Store-Release
+            //   (aktuell Debug-Keys, damit `flutter run --release` funktioniert).
             signingConfig = signingConfigs.getByName("debug")
+
+            // Minifizierung aus: MediaPipe (flutter_gemma) referenziert Klassen,
+            // die R8 als fehlend meldet (com.google.mediapipe.proto.*,
+            // auto.value.Memoized) und lädt vieles per Reflection/JNI — R8 würde
+            // den Build brechen bzw. zur Laufzeit gebrauchte Klassen strippen.
+            // Für Phase-1-Testbuilds bewusst aus; für einen Store-Build (Phase 3)
+            // mit passenden ProGuard-Keep-Regeln wieder einschalten.
+            isMinifyEnabled = false
+            isShrinkResources = false
         }
     }
 

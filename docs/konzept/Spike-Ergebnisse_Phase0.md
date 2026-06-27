@@ -8,8 +8,26 @@ aussieht, wie er aussieht, liest das hier.
 Referenzgerät aller Messungen: **Samsung Galaxy S9 (SM-G960F, Exynos 9810,
 Android 10 / API 29)** — bewusst ein schwaches, älteres Gerät.
 
-Die ausführbaren Spikes leben in [`lib/features/spikes/`](../lib/features/spikes/)
+Die ausführbaren Spikes leben in [`lib/features/spikes/`](../../lib/features/spikes/)
 und dienen Phase 1 als Referenz-Implementierung.
+
+> **Update (2026-06-27) — was sich seit Phase 0 geändert hat:** Der Geräte-Floor
+> wurde auf **Android 12+** angehoben (der S9 war der De-Risk-Boden, nicht das
+> Markt-Minimum). Damit skalieren die Modelle hoch: Whisper statt tiny,
+> **Qwen 2.5 1.5B** statt 0.5B. Eine Aufnahme bleibt **ein Eintrag-Paket**
+> (Fließtext + Stichpunkte), die Segmente sind nur Klassifikations-Input.
+>
+> **Update (2026-07-03) — Phase-1-Härtung am echten Gerät (Z Fold 2):**
+> STT jetzt **Whisper small** (base war zu ungenau). Classifier **e5-base** statt
+> e5-small (small zu schwach; e5-large gemessen schlechter), **Neutral-Marge 0.004**
+> (Geräte-Sweep: 87,5 % Treffer / 100 % Neutral-Ablehnung). Die **Summary erzeugt
+> NICHT das LLM**, sondern die Pipeline **extraktiv** aus den eingeordneten Sätzen
+> (Qwen 1.5B halluziniert Stichpunkte). Schrift **lokal gebündelt** (kein
+> google_fonts/Netz). Cleanup-Prompt **strikt wörtlich** (gegen Faktverzerrung).
+> Lebender Stand: [STATUS.md](STATUS.md).
+>
+> Die folgenden Spike-Ergebnisse sind die **historische Momentaufnahme auf dem S9**;
+> sie bleiben als Begründung erhalten.
 
 ---
 
@@ -130,15 +148,15 @@ sherpas `libsherpa-onnx-c-api.so` hat eine **harte, versionierte** Abhängigkeit
 Absturz in `main()` bei `sherpa.initBindings()`.
 
 **Lösung (umgesetzt):** sherpas **1.24.3**-`libonnxruntime.so` liegt in
-[`android/app/src/main/jniLibs/arm64-v8a/`](../android/app/src/main/jniLibs/) —
+[`android/app/src/main/jniLibs/arm64-v8a/`](../../android/app/src/main/jniLibs/) —
 App-`jniLibs` gewinnen den Merge. Zusätzlich in
-[`android/app/build.gradle.kts`](../android/app/build.gradle.kts):
+[`android/app/build.gradle.kts`](../../android/app/build.gradle.kts):
 `packaging { jniLibs.pickFirsts.add("**/libonnxruntime.so") }`.
 Das **onnxruntime-Paket** nutzt diese 1.24.3-Lib problemlos mit, weil es
 `OrtGetApiBase` per Namen (`dlsym`) sucht und ORT abwärtskompatibel ist.
 
 Außerdem: das `onnxruntime`-Plugin kompiliert gegen SDK 33, seine AndroidX-Deps
-verlangen aber ≥ 34. Deshalb in [`android/build.gradle.kts`](../android/build.gradle.kts)
+verlangen aber ≥ 34. Deshalb in [`android/build.gradle.kts`](../../android/build.gradle.kts)
 ein `subprojects`-Hook, der Android-Library-Subprojekte unter 34 auf compileSdk 36
 anhebt.
 

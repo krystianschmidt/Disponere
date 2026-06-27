@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:disponere/core/theme/app_palette.dart';
 
 import '../../core/theme/app_colors.dart';
 import 'spike_widgets.dart';
@@ -105,8 +106,8 @@ class _DeviceInfo extends StatelessWidget {
   Widget build(BuildContext context) {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Testgerät',
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.text)),
+        Text('Testgerät',
+            style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text)),
         const SizedBox(height: 12),
         _DeviceField(label: 'Gerät', hint: 'z.B. Samsung Galaxy S22', ctrl: nameController,
             onChanged: (_) => onChanged(nameController.text, ramController.text, osController.text)),
@@ -141,29 +142,29 @@ class _DeviceField extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       Text(label,
-          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
-              color: AppColors.textDim, letterSpacing: 0.5)),
+          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
+              color: context.colors.textDim, letterSpacing: 0.5)),
       const SizedBox(height: 4),
       TextField(
         controller: ctrl,
         onChanged: onChanged,
-        style: const TextStyle(fontSize: 14, color: AppColors.text),
+        style: TextStyle(fontSize: 14, color: context.colors.text),
         decoration: InputDecoration(
           hintText: hint,
-          hintStyle: const TextStyle(color: AppColors.textFaint, fontSize: 14),
+          hintStyle: TextStyle(color: context.colors.textFaint, fontSize: 14),
           filled: true,
-          fillColor: AppColors.inset,
+          fillColor: context.colors.inset,
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: AppColors.border2),
+            borderSide: BorderSide(color: context.colors.border2),
           ),
           enabledBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: AppColors.border2),
+            borderSide: BorderSide(color: context.colors.border2),
           ),
           focusedBorder: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: AppColors.border3),
+            borderSide: BorderSide(color: context.colors.border3),
           ),
           contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
           isDense: true,
@@ -187,7 +188,7 @@ class _SummaryBar extends StatelessWidget {
       const SizedBox(width: 8),
       _Badge('$failed fehlgeschlagen', AppColors.coral),
       const SizedBox(width: 8),
-      _Badge('$open offen', AppColors.textDim),
+      _Badge('$open offen', context.colors.textDim),
     ]);
   }
 }
@@ -231,27 +232,27 @@ class _CheckRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final borderColor = switch (state) {
-      _CheckState.pass => AppColors.greenBorder,
-      _CheckState.fail => AppColors.coralBorder,
-      _CheckState.open => AppColors.border,
+      _CheckState.pass => context.colors.greenBorder,
+      _CheckState.fail => context.colors.coralBorder,
+      _CheckState.open => context.colors.border,
     };
 
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.surface,
+        color: context.colors.surface,
         border: Border.all(color: borderColor),
         borderRadius: BorderRadius.circular(14),
       ),
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
           Expanded(child: Text(label,
-              style: const TextStyle(fontSize: 14, color: AppColors.text))),
+              style: TextStyle(fontSize: 14, color: context.colors.text))),
           const SizedBox(width: 8),
           if (state != _CheckState.open)
             GestureDetector(
               onTap: onReset,
-              child: const Icon(Icons.refresh_rounded, size: 16, color: AppColors.textDim),
+              child: Icon(Icons.refresh_rounded, size: 16, color: context.colors.textDim),
             ),
         ]),
         const SizedBox(height: 10),
@@ -274,14 +275,14 @@ class _CheckRow extends StatelessWidget {
           const SizedBox(height: 8),
           TextField(
             controller: noteCtrl,
-            style: const TextStyle(fontSize: 13, color: AppColors.text2),
-            decoration: const InputDecoration(
+            style: TextStyle(fontSize: 13, color: context.colors.text2),
+            decoration: InputDecoration(
               hintText: 'Fehlerbeschreibung …',
-              hintStyle: TextStyle(color: AppColors.textFaint, fontSize: 13),
+              hintStyle: TextStyle(color: context.colors.textFaint, fontSize: 13),
               filled: true,
-              fillColor: AppColors.inset,
-              border: OutlineInputBorder(borderSide: BorderSide(color: AppColors.border2)),
-              enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: AppColors.border2)),
+              fillColor: context.colors.inset,
+              border: OutlineInputBorder(borderSide: BorderSide(color: context.colors.border2)),
+              enabledBorder: OutlineInputBorder(borderSide: BorderSide(color: context.colors.border2)),
               contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               isDense: true,
             ),
@@ -313,13 +314,13 @@ class _CheckBtn extends StatelessWidget {
         decoration: BoxDecoration(
           color: active ? color.withValues(alpha: 0.15) : Colors.transparent,
           border: Border.all(
-            color: active ? color : AppColors.border2, width: active ? 1.5 : 1),
+            color: active ? color : context.colors.border2, width: active ? 1.5 : 1),
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(label,
             style: TextStyle(
                 fontSize: 12, fontWeight: FontWeight.w600,
-                color: active ? color : AppColors.textDim)),
+                color: active ? color : context.colors.textDim)),
       ),
     );
   }
@@ -330,22 +331,22 @@ class _RamGuide extends StatelessWidget {
   Widget build(BuildContext context) {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('RAM messen — wie?',
-            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.text)),
+        Text('RAM messen — wie?',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.text)),
         const SizedBox(height: 10),
-        const Text('Android:',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMut)),
+        Text('Android:',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.colors.textMut)),
         const SizedBox(height: 4),
         _Code('adb shell dumpsys meminfo com.disponere.disponere | grep "TOTAL"'),
         const SizedBox(height: 10),
-        const Text('iOS:',
-            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: AppColors.textMut)),
+        Text('iOS:',
+            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: context.colors.textMut)),
         const SizedBox(height: 4),
-        const Text('Xcode → Debug Navigator → Memory (während App läuft)',
-            style: TextStyle(fontSize: 12, color: AppColors.text2)),
+        Text('Xcode → Debug Navigator → Memory (während App läuft)',
+            style: TextStyle(fontSize: 12, color: context.colors.text2)),
         const SizedBox(height: 10),
-        const Text('Mindestanforderung Phase 1: unter 1.8 GB RAM-Peak',
-            style: TextStyle(fontSize: 12, color: AppColors.textMut, fontStyle: FontStyle.italic)),
+        Text('Mindestanforderung Phase 1: unter 1.8 GB RAM-Peak',
+            style: TextStyle(fontSize: 12, color: context.colors.textMut, fontStyle: FontStyle.italic)),
       ]),
     );
   }
@@ -361,12 +362,12 @@ class _Code extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.deep,
+        color: context.colors.deep,
         borderRadius: BorderRadius.circular(8),
       ),
       child: Text(text,
-          style: const TextStyle(
-              fontSize: 11, color: AppColors.accent, fontFamily: 'monospace')),
+          style: TextStyle(
+              fontSize: 11, color: context.colors.accent, fontFamily: 'monospace')),
     );
   }
 }

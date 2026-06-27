@@ -1,7 +1,7 @@
 name: disponere
 description: KI-Sprachtagebuch — lokal, verschlüsselt, on-device.
 publish_to: 'none'
-version: 0.1.0+1
+version: 0.1.1+2
 
 environment:
   sdk: '>=3.12.0 <4.0.0'
@@ -19,8 +19,9 @@ dependencies:
   flutter_secure_storage: ^9.2.2
 
   # Audio-Aufnahme — record 7.x hat konsistentes record_linux 2.x / platform_interface 2.x
+  # (Mikrofon-Berechtigung fragt record.hasPermission() selbst ab — kein
+  # permission_handler nötig; war eine tote Dependency, entfernt 2026-07-06.)
   record: ^7.1.0
-  permission_handler: ^11.3.1
 
   # UUIDs & Utils
   uuid: ^4.4.0
@@ -28,12 +29,10 @@ dependencies:
   path: ^1.9.0
   collection: ^1.18.0
 
-  # UI
-  google_fonts: ^6.2.1
-
-  # STT on-device: sherpa_onnx (Spike 1)
+  # STT on-device: sherpa_onnx (Whisper small)
   sherpa_onnx: ^1.10.30
-  # Entpacken von .tar.bz2 Modell-Archiven (Spike 1)
+  # NUR noch vom Phase-0-Spike 1 genutzt (tar.bz2-Entpacken) — die echte App
+  # streamt Modell-Einzeldateien. Fliegt mit den Spikes raus (TODO(phase3)).
   archive: ^3.6.0
   flutter_gemma: ^1.1.1
   flutter_gemma_mediapipe: ^1.0.2
@@ -41,21 +40,16 @@ dependencies:
   # Embeddings für Spike 3 (Klassifikation via Cosine-Ähnlichkeit).
   # NICHT flutter_gemma_embeddings/LiteRT: dessen libLiteRtLm.so braucht Android 12+
   # (API 31, _Unwind_Resume@LIBC_R) — fällt auf älteren Geräten (z.B. S9/Android 10) aus.
-  # Stattdessen multilingual-e5-small (ONNX int8, MIT, mehrsprachig) über onnxruntime —
+  # Stattdessen multilingual-e5-base (ONNX int8, MIT, mehrsprachig) über onnxruntime —
   # libonnxruntime.so läuft bereits via sherpa auf allen Zielgeräten.
+  # (Phase-0-Spike nutzte e5-small; in Phase 1 auf e5-base hochskaliert.)
   onnxruntime: ^1.4.1
   dart_sentencepiece_tokenizer: ^1.3.2
 
-  # ---- Nach Spike 1 entscheiden ----
-  # flutter_whisper_kit: ^LATEST   # iOS/macOS Beschleunigung falls Spike 1 es rechtfertigt
-
-  # ---- Nach Spike 2 einkommentieren ----
-  # On-Device-LLM: native OS-Modell (Primär) + gebündeltes LLM (Fallback)
-  # flutter_local_ai: ^LATEST
-  # flutter_gemma: ^LATEST    # auch Embeddings für Spike 3
-
 dev_dependencies:
   flutter_test:
+    sdk: flutter
+  integration_test:
     sdk: flutter
   flutter_lints: ^6.0.0
 
@@ -68,3 +62,11 @@ hooks:
 
 flutter:
   uses-material-design: true
+
+  # Lokal gebündelte Schrift (OFL) — KEIN Laufzeit-Download. Ersetzt google_fonts,
+  # das die Schrift sonst von fonts.gstatic.com holen würde (verstößt gegen die
+  # On-Device-/Offline-Regel und crasht offline). Variable Font, wght-Achse.
+  fonts:
+    - family: HankenGrotesk
+      fonts:
+        - asset: assets/fonts/HankenGrotesk.ttf

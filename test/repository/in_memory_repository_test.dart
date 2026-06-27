@@ -1,0 +1,229 @@
+// Contract-Tests für das In-Memory-Repository. Es erfüllt dasselbe Interface
+// wie das echte PowerSync-Repo; diese Tests fixieren das erwartete Verhalten
+// (Watch-Streams, Kategorie-Aggregation pro Eintrag, Korrektur, Seeding).
+
+import 'package:disponere/core/result.dart';
+import 'package:disponere/domain/models/processing_status.dart';
+import 'package:disponere/domain/models/recording.dart';
+import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/domain/models/task.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/in_memory_repository.dart';
+import '../support/test_data.dart';
+
+Recording _rec(String id, {DateTime? at}) => Recording(
+      id: id,
+      userId: 'local',
+      createdAt: at ?? DateTime(2026, 6, 28, 12),
+      updatedAt: at ?? DateTime(2026, 6, 28, 12),
+      rawTranscript: 'roh $id',
+      status: ProcessingStatus.done,
+    );
+
+Statement _stmt(String id, String recId, String catId) => Statement(
+      id: id,
+      recordingId: recId,
+      userId: 'local',
+      text: 'text $id',
+      categoryId: catId,
+      confidence: 0.2,
+      userConfirmed: false,
+      orderIndex: 0,
+      createdAt: DateTime(2026, 6, 28, 12),
+      updatedAt: DateTime(2026, 6, 28, 12),
+    );
+
+void main() {
+  late InMemoryJournalRepository repo;
+
+  setUp(() => repo = InMemoryJournalRepository());
+  tearDown(() => repo.dispose());
+
+  test('saveRecording / getRecording roundtrip', () async {
+    await repo.saveRecording(_rec('r1'));
+    final res = await repo.getRecording('r1');
+    expect(res.isOk, isTrue);
+    expect(res.value.rawTranscript, 'roh r1');
+  });
+
+  test('getRecording auf Unbekanntes liefert Err', () async {
+    expect((await repo.getRecording('nope')).isErr, isTrue);
+  });
+
+  test('watchRecordings emittiert initial und bei Änderung', () async {
+    final emissions = <int>[];
+    final sub = repo.watchRecordings(userId: 'local').listen((r) {
+      emissions.add(r.length);
+    });
+    await Future<void>.delayed(Duration.zero); // initiale Emission (leer)
+    await repo.saveRecording(_rec('r1'));
+    await Future<void>.delayed(Duration.zero);
+    await sub.cancel();
+    expect(emissions, [0, 1]);
+  });
+
+  test('watchJournalEntries aggregiert Kategorien je Aufnahme', () async {
+    final beruf = categoryIdByName('Arbeit');
+    final familie = categoryIdByName('Familie');
+    await repo.saveRecording(_rec('r1'));
+    await repo.saveStatement(_stmt('s1', 'r1', beruf));
+    await repo.saveStatement(_stmt('s2', 'r1', familie));
+    await repo.saveStatement(_stmt('s3', 'r1', beruf)); // Duplikat → distinct
+
+    final entries = await repo.watchJournalEntries(userId: 'local').first;
+    expect(entries, hasLength(1));
+    expect(entries.single.categoryIds.toSet(), {beruf, familie});
+  });
+
+  test('updateStatementCategory ändert Kategorie + Bestätigung', () async {
+    final beruf = categoryIdByName('Arbeit');
+    final familie = categoryIdByName('Familie');
+    await repo.saveStatement(_stmt('s1', 'r1', beruf));
+
+    final res = await repo.updateStatementCategory('s1', familie,
+        userConfirmed: true);
+    expect(res.isOk, isTrue);
+
+    final stmt = repo.statementsFor('r1').single;
+    expect(stmt.categoryId, familie);
+    expect(stmt.userConfirmed, isTrue);
+  });
+
+  test('updateStatementCategory setzt und entfernt die Unterkategorie', () async {
+    final beruf = categoryIdByName('Arbeit');
+    final familie = categoryIdByName('Familie');
+    await repo.saveStatement(_stmt('s1', 'r1', beruf));
+
+    // Unterkategorie setzen.
+    await repo.updateStatementCategory('s1', beruf,
+        userConfirmed: true, subcategory: 'Hauptjob');
+    expect(repo.statementsFor('r1').single.subcategory, 'Hauptjob');
+
+    // Kategoriewechsel ohne subcategory → alte (jetzt fremde) Unterkategorie fällt weg.
+    await repo.updateStatementCategory('s1', familie, userConfirmed: true);
+    final s = repo.statementsFor('r1').single;
+    expect(s.categoryId, familie);
+    expect(s.subcategory, isNull);
+  });
+
+  test('deleteStatement entfernt genau eine Zuordnung', () async {
+    await repo.saveRecording(_rec('r1'));
+    await repo.saveStatement(_stmt('s1', 'r1', 'cat-a'));
+    await repo.saveStatement(_stmt('s2', 'r1', 'cat-b'));
+
+    expect((await repo.deleteStatement('s1')).isOk, isTrue);
+    expect(repo.statementsFor('r1').map((s) => s.id), ['s2']);
+    // Unbekannte ID → Err (kein stilles Nichtstun).
+    expect((await repo.deleteStatement('s1')).isErr, isTrue);
+  });
+
+  test('deleteRecording entfernt Recording + zugehörige Statements', () async {
+    await repo.saveRecording(_rec('r1'));
+    await repo.saveStatement(_stmt('s1', 'r1', categoryIdByName('Familie')));
+
+    await repo.deleteRecording('r1');
+
+    expect(repo.recordings, isEmpty);
+    expect(repo.statementsFor('r1'), isEmpty);
+  });
+
+  test('seedDefaultCategories legt 7 Kategorien an und ist idempotent',
+      () async {
+    await repo.seedDefaultCategories('local');
+    final first = (await repo.getCategories(userId: 'local')).value;
+    expect(first, hasLength(7));
+    final firstIds = first.map((c) => c.id).toList();
+
+    // Zweiter Seed: gleiche IDs (kein Verlust der Verknüpfungen).
+    await repo.seedDefaultCategories('local');
+    final second = (await repo.getCategories(userId: 'local')).value;
+    expect(second.map((c) => c.id).toList(), firstIds);
+  });
+
+  test('seedDefaultCategories überschreibt Nutzer-Edits beim Neustart nicht',
+      () async {
+    await repo.seedDefaultCategories('local');
+    final arbeit = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.name == 'Arbeit');
+    // Nutzer benennt um + färbt neu.
+    await repo.saveCategory(arbeit.copyWith(name: 'Job', colorValue: 0xFFCF6A5C));
+
+    // „Neustart": erneut seeden — darf den Edit NICHT überschreiben.
+    await repo.seedDefaultCategories('local');
+    final after = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.id == arbeit.id);
+    expect(after.name, 'Job');
+    expect(after.colorValue, 0xFFCF6A5C);
+    expect((await repo.getCategories(userId: 'local')).value, hasLength(7));
+  });
+
+  test('seedDefaultCategories zieht veraltete Beschreibungen (Prototypen) nach',
+      () async {
+    // Beschreibungen sind App-Config (Classifier-Prototyp), im UI nicht
+    // editierbar — Prototyp-Tuning im Code muss Bestands-Installationen
+    // erreichen, sonst klassifiziert ein App-Update nie besser (2026-07-06).
+    await repo.seedDefaultCategories('local');
+    final arbeit = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.name == 'Arbeit');
+    // Simuliert eine Alt-Installation: veralteter Prototyp + Nutzer-Rename.
+    await repo.saveCategory(
+        arbeit.copyWith(name: 'Job', description: 'alter Prototyp v1'));
+
+    // „App-Update + Neustart": erneut seeden.
+    await repo.seedDefaultCategories('local');
+    final after = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.id == arbeit.id);
+    expect(after.description, arbeit.description,
+        reason: 'Beschreibung muss auf den Code-Stand aktualisiert werden');
+    expect(after.name, 'Job', reason: 'Nutzer-Rename bleibt erhalten');
+  });
+
+  test('injizierter Fehler liefert Err ohne zu speichern', () async {
+    final failing = InMemoryJournalRepository(failMethods: {'saveRecording'});
+    addTearDown(failing.dispose);
+    expect((await failing.saveRecording(_rec('r1'))).isErr, isTrue);
+    expect(failing.recordings, isEmpty);
+  });
+
+  test('deleteCategory hängt Statements auf die Ersatz-Kategorie um', () async {
+    await repo.seedDefaultCategories('local');
+    final cats = (await repo.getCategories(userId: 'local')).value;
+    final arbeit = cats.firstWhere((c) => c.name == 'Arbeit');
+    final alltag = cats.firstWhere((c) => c.name == 'Alltag');
+    await repo.saveRecording(_rec('r1'));
+    await repo.saveStatement(_stmt('s1', 'r1', arbeit.id));
+
+    final res = await repo.deleteCategory(arbeit.id, reassignToId: alltag.id);
+    expect(res.isOk, isTrue);
+
+    final after = (await repo.getCategories(userId: 'local')).value;
+    expect(after.any((c) => c.id == arbeit.id), isFalse); // Kategorie weg
+    expect(after, hasLength(6));
+    expect(repo.statements.single.categoryId, alltag.id); // Statement umgehängt
+  });
+
+  test('Tasks: speichern, abhaken, löschen', () async {
+    final now = DateTime(2026, 7, 5);
+    await repo.saveTask(_task('t1', 'Zahnarzt anrufen', now));
+    await repo.saveTask(_task('t2', 'Einkaufen', now));
+    expect(repo.tasks, hasLength(2));
+
+    await repo.setTaskDone('t1', done: true);
+    final watched = await repo.watchTasks(userId: 'local').first;
+    expect(watched.firstWhere((t) => t.id == 't1').done, isTrue);
+    expect(watched.firstWhere((t) => t.id == 't2').done, isFalse);
+
+    await repo.deleteTask('t2');
+    expect(repo.tasks.map((t) => t.id).toList(), ['t1']);
+  });
+
+  test('setTaskDone auf unbekannte Aufgabe liefert Err', () async {
+    expect((await repo.setTaskDone('nope', done: true)).isErr, isTrue);
+  });
+}
+
+Task _task(String id, String text, DateTime now) => Task(
+      id: id, userId: 'local', text: text, done: false,
+      createdAt: now, updatedAt: now,
+    );

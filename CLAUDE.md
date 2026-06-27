@@ -12,12 +12,12 @@ Disponere ist ein Flutter-App, bei der Nutzer frei sprechen statt schreiben: Aud
 | State Management | flutter_riverpod | ^2.5.1 |
 | Lokale DB + Verschlüsselung | powersync (enthält SQLCipher AES-256) | ^2.0.0 |
 | Schlüsselspeicher | flutter_secure_storage | ^9.2.2 |
-| Audio-Aufnahme | record | ^5.1.2 |
+| Audio-Aufnahme | record | ^7.1.0 |
 | Berechtigungen | permission_handler | ^11.3.1 |
-| STT on-device | **sherpa_onnx** · Whisper tiny (Spike 1 ✓) | ^1.13.3 |
-| Cleanup-LLM | **flutter_gemma** (MediaPipe) · Qwen 2.5 0.5B Instruct (Spike 2 ✓) | ^1.1.1 |
+| STT on-device | **sherpa_onnx** · Whisper **small** (~358 MB; base/tiny waren zu ungenau) | ^1.10.30 |
+| Cleanup-LLM | **flutter_gemma** (MediaPipe) · Qwen 2.5 **1.5B** Instruct, `.task` **ekv1280** (ekv4096 crasht nativ) | ^1.1.1 |
 | Embedding-Runtime | **onnxruntime** + dart_sentencepiece_tokenizer (Spike 3 ✓) | ^1.4.1 / ^1.3.2 |
-| Embedding-Modell | **intfloat/multilingual-e5-small** ONNX int8 (~118 MB, MIT, kein Token) | Spike 3 ✓ |
+| Embedding-Modell | **intfloat/multilingual-e5-base** ONNX int8 (~266 MB, MIT) · Centroid-Prototypen + Neutral-Referenz (Marge **0.004** → 87,5 % Treffer / 100 % Neutral-Ablehnung, Geräte-Sweep). e5-large gemessen **schlechter** (73 % vs 80 %), e5-small zu schwach | Test-gegated |
 | UUIDs | uuid | ^4.4.0 |
 | Phase 2+: E2EE | libsodium (sodium_libs), Argon2id | — |
 | Phase 2+: Sync | PowerSync `connect()` | bereits im SDK |
@@ -29,12 +29,17 @@ Disponere ist ein Flutter-App, bei der Nutzer frei sprechen statt schreiben: Aud
 - **Verarbeite ausschließlich on-device.** Keine Cloud-LLM-Aufrufe, keine Audio- oder Transkript-Übertragung.
 - **Speichere niemals unverschlüsselt.** SQLCipher ist immer aktiv; Klartext darf nicht auf die Platte.
 - **Lass die KI nur sortieren.** Das LLM bereinigt und segmentiert. Embeddings klassifizieren. Weder fügt Code Meinungen hinzu, noch lässt er das Modell interpretieren oder raten.
+- **Eine Aufnahme = ein Eintrag-Paket.** Niemals pro Satz eine eigene Notiz speichern. Das Cleanup liefert EINEN zusammenhängenden Fließtext (`cleaned_text`); die kurzen Stichpunkte (`summary`) verdichtet ein LLM-Schritt (`CleanupService.summarize`) aus den Kernaussagen des **bereinigten Textes** — eingeordnete Segmente bevorzugt (sie tragen Kategorie/Farbe), nicht eingeordnete füllen auf; die Zusammenfassung hängt **nicht** am Klassifikations-Erfolg ([Pipeline-Kontrakt](docs/konzept/Pipeline-Kontrakt.md) Stufe 4, entschieden 2026-07-06 nach Geräte-Test). 1:1 (Bullet i ↔ Segment i, Kategorie/Farbe bleiben), **mit Deutsch-/Anzahl-/Echo-Guard und wörtlichem Fallback** (falsche Anzahl/Übersetzung/Prompt-Echo/Fehler → die Pipeline nimmt den wörtlichen Satz). Die KI verdichtet also nur Vorhandenes, sie erfindet nichts. *(Historie: früher rein extraktiv, weil Qwen frei halluzinierte — die geführte 1:1-Verdichtung + Guards heben diese Einschränkung auf, entschieden 2026-07-04.)* Die Segmentierung dient nur dazu, Phrasen zu klassifizieren (Inline-Farben + Kategorie-Tags des Eintrags). Timeline/Home zeigen **eine Karte pro Aufnahme** mit mehreren Kategorie-Punkten. Quelle/Referenz: [Stimme.dc.html](Stimme.dc.html) (interaktives Design-Mockup) — die 3 Tabs Zusammenfassung (Stichpunkte) / Bereinigt (Fließtext, farbig) / Roh.
 - **Halte die Domain-Interfaces abstrakt.** `TranscriptionService`, `CleanupService`, `Classifier` und `JournalRepository` leben in `domain/services/`; Implementierungen in `data/`. Niemals direkt in Features verdrahten.
 - **Lege das Datenmodell sync-fähig an — von Tag 1.** UUID v4 als PK (kein Auto-Increment), `updated_at` überall, `user_id` auf allen Entitäten (Phase-1-Default ist `local`).
 - **Bewahre das Rohtranskript.** `recordings.raw_transcript` wird immer zuerst gespeichert, bevor LLM oder Classifier laufen. Ein späterer Fehler darf es nicht löschen.
 - **Fail per Stufe, nicht global.** Schlägt Cleanup oder Classify fehl, bleibt das bereits gespeicherte Rohtranskript erhalten; die Pipeline meldet den Fehler ohne Datenverlust.
 - **Verbinde PowerSync nicht in Phase 1.** `db.connect()` bleibt weg; Sync ist in Phase 2 ein reiner Anbau.
 - **Keine Auto-Increment-IDs.** Sie brechen den späteren Sync.
+- **Geräte-Floor = Mittelklasse ab ~2021 (Android 12+, ~6–8 GB RAM).** Entschieden 2026-06-27. Der S9 (2018, Android 10) war der Phase-0-De-Risk-Boden, **nicht** das Markt-Minimum — er liegt jetzt **unter** dem Floor. Modelle werden auf diesen Floor dimensioniert (Whisper small, Qwen 1.5B), nicht auf das schwächste denkbare Gerät. Schwächere Geräte später über Confidential Cloud (Phase 4), nicht durch Qualitätsabsenkung für alle. Testgerät muss Android 12+ sein.
+- **Live-Transkript = Pseudo-Live (chunked Whisper).** Whisper läuft während der Aufnahme in Intervallen auf Audio-Chunks für eine verzögerte Vorschau (1–3 s Lag); dasselbe Modell liefert beim Stopp die maßgebliche `raw_transcript`. Kein zweites STT-Modell, bleibt mehrsprachig. Echtes Streaming-STT (z. B. Kroko) wurde wegen Pro-Sprache-Bindung + CC-BY-SA verworfen. **Umsetzungsstand: auf Phase 2 verschoben (2026-07-04).** Die maßgebliche `raw_transcript` beim Stopp funktioniert; die Chunk-Live-Vorschau (Platzhalter „Hört zu …") ist nur am Gerät baubar/prüfbar und kommt in Phase 2. Die Aufnahme-Wellenform reagiert bereits auf den echten Mikrofon-Pegel, Pause/Fortsetzen funktioniert.
+- **Markiere Unfertiges mit `// TODO`.** Jede bewusst offene Stelle — Platzhalter, Stub, verkürzte Phase-1-Logik, aus dem [Design-Mockup](Stimme.dc.html) vorgezogene, aber noch nicht funktionale UI — bekommt im Code ein `// TODO(phaseN): kurze Info, was noch zu tun ist`. So bleibt sichtbar, was noch vervollständigt werden muss; keine stille Lücke. **Design-Fidelity-Prinzip:** Fehlende Mockup-Elemente werden lieber als klar erkennbarer Platzhalter (mit TODO) gezeigt als weggelassen — aber ein Platzhalter darf nie so tun, als funktioniere er (z. B. kein „beschränken"-Chip, der nicht beschränkt). Vor jedem Commit lohnt ein `rg "TODO\("` als Rest-Liste.
+- **Build IMMER mit injiziertem Zeitstempel bauen.** Der APK-Build läuft mit `flutter build apk --release "--dart-define=DISPONERE_BUILD_TIME=$(Get-Date -Format 'yyyy-MM-dd HH:mm')"`. Der Wert landet als `kBuildTime` einkompiliert im Binary, erscheint auf der Startseite (`_BuildBadge`) und im Startup-Log (`logBuildTag`). Zweck: Das Gerät zeigt provably den ECHTEN Build — ein alter Zeitstempel bedeutet alter Build (eine reine UI-Änderung kann ihn ohne Rebuild nicht fälschen). Ohne den Define ist der Fallback `dev`. Zusätzlich bei relevanten Änderungen `kBuildTag` (Etikett in [lib/core/diagnostics.dart](lib/core/diagnostics.dart)) hochzählen und **nach jedem Build die Nummer melden**, damit der Nutzer abgleichen kann.
 
 ---
 
@@ -42,24 +47,52 @@ Disponere ist ein Flutter-App, bei der Nutzer frei sprechen statt schreiben: Aud
 
 | Phase | Ziel | Status |
 |---|---|---|
-| **Phase 0 — Vorbereitung** | Vier Modell-Spikes (alle ✓ auf S9/Android 10), Entscheidungen getroffen (sherpa_onnx, Qwen, **e5-small/ONNX**, Single-Label, Auto-Key), Flutter-Gerüst steht | **✅ abgeschlossen** |
-| **Phase 1 — Lokaler MVP** | Vollständige Kette reden → transkribieren → bereinigen → sortieren → farbige Timeline, on-device, verschlüsselt, kein Sync | **← wir sind hier** |
-| **Phase 2 — Multi-Device + E2EE** | PowerSync-Sync, libsodium-E2EE vor Sync, Schlüssel-/Recovery-UX, Gerätekopplung per QR | — |
+| **Phase 0 — Vorbereitung** | Vier Modell-Spikes (alle ✓ auf S9/Android 10), Entscheidungen getroffen (sherpa_onnx, Qwen, **e5/ONNX** — Spike mit e5-small, in Phase 1 auf e5-base hochskaliert, Single-Label, Auto-Key), Flutter-Gerüst steht | **✅ abgeschlossen** |
+| **Phase 1 — Lokaler MVP** | Vollständige Kette reden → transkribieren → bereinigen → sortieren → farbige Timeline, on-device, verschlüsselt, kein Sync | **✅ abgeschlossen & abgenommen** (2026-07-08, [Qualitätsprüfung](docs/phase1/Qualitaetspruefung_Phase1.md) am Gerät bestanden; Snapshot: [Übergabe Phase 2](docs/phase2/Uebergabe_Phase2.md)) |
+| **Phase 2 — Multi-Device + E2EE** | PowerSync-Sync, libsodium-E2EE vor Sync, Schlüssel-/Recovery-UX, Gerätekopplung per QR. **Plus voller Edit-Modus** (Text editieren, Wort-/Phrasen-Markierung pro Kategorie, Kategorie-Korrektur, Markdown-Ansicht/Export, Aufgaben-Tab) und **Live-Transkript** (Pseudo-Live, chunked Whisper) — beide aus Phase 1 herausgehalten. | **← wir sind hier.** Geräte-Unabhängiges ist vorgezogen & fertig: **Edit-Modus** (Text/Wort-Markierung/Kategorie-Korrektur/Regen-Summary), **Aufgaben-Tab**, **Kategorien+Unterkategorien**. **Offen:** Sync (`connect`), E2EE, Recovery/QR, Markdown-Export, Live-Transkript, Mehrsprachigkeit. Stand & Reihenfolge: [Übergabe Phase 2](docs/phase2/Uebergabe_Phase2.md) |
 | **Phase 3 — Self-Host + Store** | Dockerisierter self-hosted PowerSync, Accounts/Auth, Billing, App-Store-Listings | — |
 | **Phase 4 — Confidential Cloud** | Server-KI in attestierter Enklave für schwache Geräte (optional, nach Marktvalidierung) | — |
 
-Definition of Done Phase 1: reden → sortierte, farbige Timeline auf einem Gerät, Rohtranskript einsehbar, Kategorien korrigierbar, alles verschlüsselt offline.
+Definition of Done Phase 1: reden → sortierte, farbige Timeline auf einem Gerät, Rohtranskript einsehbar, alles verschlüsselt offline. **Kategorie-Korrektur wandert in den Phase-2-Bearbeiten-Modus** (entschieden 2026-07-04) — in Phase 1 gibt es nur Anzeige/Hervorhebung (Tag antippen → Stellen pulsieren), kein Ändern. „Auf Kategorie beschränken" (Aufnahme auf eine Kategorie festlegen) ist als Ersatz-Steuerung in Phase 1 vorhanden.
 
-> **Phase-0-Notiz:** Klassifikation läuft über Embeddings (e5-small/ONNX), **nicht**
-> EmbeddingGemma/LiteRT — dessen Prebuilt verlangt Android 12+ und fällt auf
-> älteren Geräten aus. Begründung, Spike-Ergebnisse und die native
-> `libonnxruntime.so`-Auflösung: siehe [docs/Spike-Ergebnisse_Phase0.md](docs/Spike-Ergebnisse_Phase0.md).
+> **Phase-0-Notiz:** Klassifikation läuft über Embeddings (**e5-base**/ONNX), **nicht**
+> EmbeddingGemma/LiteRT — dessen Prebuilt verlangte Android 12+. Seit der Floor auf
+> Android 12+ angehoben ist (2026-06-27), schließt das EmbeddingGemma nicht mehr per
+> OS-Floor aus; **e5 bleibt trotzdem** (MIT, läuft auf allen Geräten inkl. sub-Floor
+> fürs Tiering, Spike-Fehler waren Beschreibungs-, kein Modellproblem). Der Phase-0-Spike
+> nutzte e5-small; in Phase 1 auf **e5-base** hochskaliert (small zu schwach, large
+> gemessen schlechter). Begründung, Spike-Ergebnisse und die native
+> `libonnxruntime.so`-Auflösung: siehe [docs/konzept/Spike-Ergebnisse_Phase0.md](docs/konzept/Spike-Ergebnisse_Phase0.md).
 
 ---
 
 ## Detail-Dokumentation
 
-- [docs/Konzept_KI-Sprachtagebuch_Plan.md](docs/Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Architektur, Betriebsmodi, Datenschutzkonzept, Kategorien, Risiken, offene Entscheidungen
-- [docs/Implementierung_Phase0-1_Lokaler-MVP.md](docs/Implementierung_Phase0-1_Lokaler-MVP.md) — Vollständiger Implementierungs-Leitfaden für Phase 0 & 1: Spike-Anleitung, Ordnerstruktur, Datenmodell, DB-Setup, Pipeline-Code, UI-Screens, Tests, Definition of Done
-- [docs/Spike-Ergebnisse_Phase0.md](docs/Spike-Ergebnisse_Phase0.md) — Entscheidungsprotokoll der vier Spikes: Ergebnisse, der EmbeddingGemma→e5-Pivot (Android-12-Floor) und die native `libonnxruntime.so`-Auflösung
-- [docs/Uebergabe_Phase1.md](docs/Uebergabe_Phase1.md) — **Übergabeprotokoll für den Start von Phase 1**: was steht, was fehlt, Aufgaben in Reihenfolge, Stolperfallen, Verifizieren. Einstieg für eine frische Session
+Übersicht & Ordnerstruktur: [docs/README.md](docs/README.md). Kurz: `docs/STATUS.md` (Arbeitsstand),
+`docs/konzept/` (Warum), `docs/phase1/` & `docs/phase2/` (Umsetzung), `docs/design/` (UI).
+
+- [docs/STATUS.md](docs/STATUS.md) — **lebender Arbeitsstand**: aktueller Fokus, die 9 Phase-1-Aufgaben mit Status, bekannte Lücken, nächster Schritt. Der schnelle „wo stehen wir gerade"-Blick; wird pro Session fortgeschrieben
+- [docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md](docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Architektur, Betriebsmodi, Datenschutzkonzept, Kategorien, Risiken, offene Entscheidungen
+- [docs/konzept/Pipeline-Kontrakt.md](docs/konzept/Pipeline-Kontrakt.md) — **Pipeline-Kontrakt**: Zielbild pro Stufe (Aufnahme → Transkription → Cleanup → Klassifizierung → Zusammenfassung), was erlaubt/verboten ist. Der Prüfmaßstab bei Qualitätsproblemen; bei Pipeline-Arbeit zuerst lesen
+- [docs/phase1/Implementierung_Phase0-1_Lokaler-MVP.md](docs/phase1/Implementierung_Phase0-1_Lokaler-MVP.md) — Vollständiger Implementierungs-Leitfaden für Phase 0 & 1: Spike-Anleitung, Ordnerstruktur, Datenmodell, DB-Setup, Pipeline-Code, UI-Screens, Tests, Definition of Done
+- [docs/phase2/Implementierung_Phase2_MultiDevice-E2EE.md](docs/phase2/Implementierung_Phase2_MultiDevice-E2EE.md) — **Implementierungsplan Phase 2**: Multi-Device-Sync (PowerSync `connect`), app-seitige E2EE vor Sync (Schlüssel-Hierarchie DB-Key/DEK/KEK, Argon2id/libsodium), Recovery-UX, QR-Gerätekopplung, voller Edit-Modus. Arbeitspakete, Datenmodell-Änderungen, Stolperfallen, DoD
+- [docs/phase2/Mehrsprachigkeit_Plan.md](docs/phase2/Mehrsprachigkeit_Plan.md) — **Mehrsprachen-Umbauplan** (Phase 2/3): alle Modelle sind mehrsprachig, Deutsch sitzt an ~7 Config-/Daten-Stellen (Whisper-Flag, Prompts, e5-Prototypen, Aufgaben-Regex, Füllwörter). Umbau = `language`-Achse (Settings-Sprachauswahl + `recordings.language`) + diese Stellen sprach-abhängig; Aufgaben-Regex ist der Knackpunkt (→ ggf. LLM-Task-Schritt). Kein Modell-Retraining
+- [docs/konzept/Spike-Ergebnisse_Phase0.md](docs/konzept/Spike-Ergebnisse_Phase0.md) — Entscheidungsprotokoll der vier Spikes: Ergebnisse, der EmbeddingGemma→e5-Pivot (Android-12-Floor) und die native `libonnxruntime.so`-Auflösung
+- [docs/phase1/Uebergabe_Phase1.md](docs/phase1/Uebergabe_Phase1.md) — **Übergabeprotokoll für den Start von Phase 1**: was steht, was fehlt, Aufgaben in Reihenfolge, Stolperfallen, Verifizieren. Einstieg für eine frische Session
+- [docs/phase1/Test-am-Geraet_Guide.md](docs/phase1/Test-am-Geraet_Guide.md) — **Step-by-Step: App aufs Android-Gerät bringen und eine Aufnahme durchtesten**. Die Test-Ringe (Unit → Ollama-Prompt-Werkbank → Classifier real → End-to-End), `adb`/`flutter run`, Logs mitlesen, Troubleshooting
+- [docs/phase1/Qualitaetspruefung_Phase1.md](docs/phase1/Qualitaetspruefung_Phase1.md) — **Abnahme-Plan Phase 1**: die ausgiebige Geräte-Qualitätsprüfung vor Phasen-Abschluss (Gold-Set-Lauf, End-to-End-Aufnahmen, Abnahmekriterien/DoD-Checkliste, bekannte offene Punkte, Sign-off)
+- [docs/design/Design-Parity.md](docs/design/Design-Parity.md) — **Design-Abgleich**: Screen-für-Screen Mockup ([Stimme.dc.html](Stimme.dc.html)) vs. App — umgesetzt/Abweichung/fehlt (mit Grund) + Refactor-Kandidaten. Bei UI-Arbeit fortschreiben
+
+---
+
+## Doku aktuell halten
+
+Damit der Stand nicht wegdriftet, gibt es feste Auslöser, wann welche Doku nachgezogen wird — nicht nach Bauchgefühl:
+
+| Auslöser | Datei nachziehen |
+|---|---|
+| Aufgabe fertig / Arbeitsstand geändert | [docs/STATUS.md](docs/STATUS.md) — Status, `Letztes Update`-Datum, „Nächster Schritt" |
+| Architektur- oder Modell-Entscheidung getroffen | dieses `CLAUDE.md` (Tech-Stack / harte Regeln) + ggf. [docs/konzept/Spike-Ergebnisse_Phase0.md](docs/konzept/Spike-Ergebnisse_Phase0.md) |
+| Phase abgeschlossen | neues `docs/phase<N+1>/Uebergabe_Phase<N+1>.md` (Übergabe-Snapshot) |
+
+**Recap-Kontrollpunkt:** Sagt der Nutzer „Recap" oder „Wo stehen wir?", liest Claude `docs/STATUS.md` + `git status`/`git log`, fasst aktuellen Stand und offene TODOs zusammen und meldet, ob laut Tabelle oben ein Doku-Update fällig ist. So gibt es einen bewussten, wiederholbaren Punkt, an dem man Stand prüft und die Doku bündig nachzieht.

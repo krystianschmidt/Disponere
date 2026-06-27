@@ -12,19 +12,21 @@ vollständig on-device; Daten verlassen das Gerät ausschließlich als Chiffrat.
 
 ## Status
 
-**Phase 0 (Vorbereitung) abgeschlossen.** Alle vier Modell-Spikes laufen auf dem
-Referenzgerät (Galaxy S9, Android 10):
+**Phase 1 (Lokaler MVP) ✅ abgeschlossen & am Gerät abgenommen** (2026-07-08). Die
+durchgehende Kette reden → farbige Timeline läuft on-device, verschlüsselt, offline.
+**Phase 2** (Multi-Device + E2EE + voller Edit-Modus) hat begonnen; das Geräte-
+Unabhängige (Edit-Modus, Aufgaben-Tab, Kategorien) steht bereits.
 
-| Stufe | Technik | Spike | Ergebnis |
-|---|---|---|---|
-| STT | sherpa_onnx · Whisper tiny | 1 | ✅ ~4.5 s / kurze Aufnahme |
-| Cleanup/Segmentierung | flutter_gemma · Qwen 2.5 0.5B | 2 | ✅ valides JSON |
-| Sortierung | onnxruntime · **multilingual-e5-small (ONNX int8)** | 3 | ✅ ~29 ms/Embedding, Confidence-Gating greift |
-| Geräte-Matrix | — | 4 | ✅ ganze Kette auf Android 10 |
+Aktueller On-Device-Stack (dimensioniert auf Mittelklasse ab ~2021, Android 12+):
 
-Details und die getroffenen Entscheidungen: **[docs/Spike-Ergebnisse_Phase0.md](docs/Spike-Ergebnisse_Phase0.md)**.
+| Stufe | Technik | Ergebnis |
+|---|---|---|
+| STT | sherpa_onnx · **Whisper small** (~358 MB) | maßgebliche `raw_transcript` beim Stopp, mehrsprachig-fähig |
+| Cleanup/Segmentierung | flutter_gemma · **Qwen 2.5 1.5B** Instruct | strikt wörtlich, Guards gegen Erfindung/Übersetzung |
+| Sortierung | onnxruntime · **multilingual-e5-base (ONNX int8, ~266 MB)** | Centroid-Prototypen + Neutral-Referenz, Gold 63/65 |
 
-Als Nächstes: **Phase 1 — Lokaler MVP** (durchgehende Kette reden → farbige Timeline).
+Entscheidungen & Spike-Historie: **[docs/konzept/Spike-Ergebnisse_Phase0.md](docs/konzept/Spike-Ergebnisse_Phase0.md)**.
+Wo wir gerade stehen: **[docs/STATUS.md](docs/STATUS.md)** · Phase-2-Einstieg: **[docs/phase2/Uebergabe_Phase2.md](docs/phase2/Uebergabe_Phase2.md)**.
 
 ---
 
@@ -35,12 +37,18 @@ flutter pub get
 flutter run            # Android-Gerät/Emulator anschließen
 ```
 
-Beim ersten Start lädt jeder Spike sein Modell selbst herunter (STT-, LLM- bzw.
-Embedding-Modell) und legt es lokal ab. Das ist gewollt — die Modelle sind zu
-groß fürs APK.
+Beim ersten Start lädt die App die drei Modelle selbst herunter (Whisper small,
+Qwen 1.5B, e5-base) und legt sie lokal ab — WLAN + Zeit einplanen. Das ist gewollt;
+die Modelle sind zu groß fürs APK.
 
-Das aktuelle UI ist die **Spike-Werkbank** (Tabs STT · LLM · Embed · Gerät), mit
-der die Phase-0-Bausteine einzeln getestet werden.
+Release-Build (am Gerät wird im Release getestet, mit einkompiliertem Build-Zeitstempel):
+
+```bash
+flutter build apk --release "--dart-define=DISPONERE_BUILD_TIME=$(Get-Date -Format 'yyyy-MM-dd HH:mm')"
+```
+
+Die App zeigt die volle MVP-Oberfläche (Aufnehmen · Journal · Aufgaben · Einstellungen).
+Die alte Phase-0-Spike-Werkbank liegt noch unter `lib/features/spikes/`.
 
 ### Voraussetzungen
 - Flutter ≥ 3.44 (stable)
@@ -87,12 +95,16 @@ lib/
 ├── domain/
 │   ├── models/               # Recording, Statement, Category, ProcessingStatus
 │   └── services/             # abstrakte Interfaces (Transcription, Cleanup, Classifier, Repository)
-├── data/                     # Implementierungen der Interfaces (Phase-1-Stubs + Repository)
+├── data/                     # Implementierungen (sherpa/gemma/e5) + PowerSync-Repository
+├── core/text/                # deterministische Textlogik (Aufgaben-Extraktion, Satz-Split, Wort-Marks)
 ├── pipeline/pipeline.dart    # Stufen-Orchestrierung
 └── features/
-    ├── spikes/               # Phase-0-Werkbank (1 STT, 2 LLM, 3 Embed, 4 Gerät)
-    └── …                     # capture/home/journal/shell (Phase-1-Gerüst)
-docs/                         # Konzept, Implementierungs-Leitfaden, Spike-Ergebnisse
+    ├── capture/              # Aufnahme → Processing → Ergebnis
+    ├── journal/              # Timeline + Detail (3 Tabs, Edit-Modus)
+    ├── tasks/                # Aufgaben-Tab (nach Kategorie)
+    ├── shell/                # Bottom-Nav (Aufnehmen · Journal · Aufgaben · Einstellungen)
+    └── spikes/               # Phase-0-Werkbank (Alt, für Einzeltests)
+docs/                         # konzept/ · phase1/ · phase2/ · design/ (Übersicht: docs/README.md)
 ```
 
 ---
@@ -109,7 +121,12 @@ docs/                         # Konzept, Implementierungs-Leitfaden, Spike-Ergeb
 
 ## Dokumentation
 
-- [CLAUDE.md](CLAUDE.md) — Tech-Stack, Architektur-Regeln, Phasenplan
-- [docs/Konzept_KI-Sprachtagebuch_Plan.md](docs/Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Datenschutzkonzept, Kategorien
-- [docs/Implementierung_Phase0-1_Lokaler-MVP.md](docs/Implementierung_Phase0-1_Lokaler-MVP.md) — Implementierungs-Leitfaden Phase 0 & 1
-- [docs/Spike-Ergebnisse_Phase0.md](docs/Spike-Ergebnisse_Phase0.md) — Entscheidungsprotokoll der Spikes (inkl. EmbeddingGemma→e5-Pivot)
+Vollständige Übersicht: **[docs/README.md](docs/README.md)**. Einstiege:
+
+- [CLAUDE.md](CLAUDE.md) — Tech-Stack, harte Architektur-Regeln, Phasenplan
+- [docs/STATUS.md](docs/STATUS.md) — lebender Arbeitsstand (zuerst lesen)
+- [docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md](docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Datenschutzkonzept, Kategorien
+- [docs/konzept/Pipeline-Kontrakt.md](docs/konzept/Pipeline-Kontrakt.md) — Zielbild pro Pipeline-Stufe (Prüfmaßstab bei Qualitätsfragen)
+- [docs/phase1/Implementierung_Phase0-1_Lokaler-MVP.md](docs/phase1/Implementierung_Phase0-1_Lokaler-MVP.md) — Implementierungs-Leitfaden Phase 0 & 1
+- [docs/phase2/Uebergabe_Phase2.md](docs/phase2/Uebergabe_Phase2.md) — Phase-2-Einstieg (Stand, offene Pakete, Erkenntnisse)
+- [docs/konzept/Spike-Ergebnisse_Phase0.md](docs/konzept/Spike-Ergebnisse_Phase0.md) — Entscheidungsprotokoll der Spikes (inkl. EmbeddingGemma→e5-Pivot)

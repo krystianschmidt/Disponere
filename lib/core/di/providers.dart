@@ -1,8 +1,12 @@
 import 'package:disponere/core/db/database.dart';
+import 'package:disponere/core/result.dart';
 import 'package:disponere/data/classifier/embedding_classifier.dart';
 import 'package:disponere/data/cleanup/gemma_cleanup_service.dart';
 import 'package:disponere/data/repository/powersync_journal_repository.dart';
 import 'package:disponere/data/transcription/sherpa_transcription_service.dart';
+import 'package:disponere/domain/models/category.dart';
+import 'package:disponere/domain/models/journal_entry.dart';
+import 'package:disponere/domain/models/task.dart';
 import 'package:disponere/domain/services/classifier.dart';
 import 'package:disponere/domain/services/cleanup_service.dart';
 import 'package:disponere/domain/services/journal_repository.dart';
@@ -39,4 +43,24 @@ final pipelineProvider = Provider<JournalPipeline>((ref) {
     classifier: ref.watch(classifierProvider),
     repository: ref.watch(repositoryProvider),
   );
+});
+
+/// Timeline-Stream: eine Aufnahme = ein Eintrag (mit Kategorien).
+final journalEntriesProvider =
+    StreamProvider.autoDispose<List<JournalEntry>>((ref) {
+  final repo = ref.watch(repositoryProvider);
+  return repo.watchJournalEntries(userId: 'local');
+});
+
+final categoriesListProvider = FutureProvider<List<Category>>((ref) async {
+  final repo = ref.watch(repositoryProvider);
+  final result = await repo.getCategories(userId: 'local');
+  if (result.isErr) return <Category>[];
+  return result.value;
+});
+
+/// Aufgaben-Stream (Phase 2).
+final tasksProvider = StreamProvider.autoDispose<List<Task>>((ref) {
+  final repo = ref.watch(repositoryProvider);
+  return repo.watchTasks(userId: 'local');
 });

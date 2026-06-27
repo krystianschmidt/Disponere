@@ -1,8 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:disponere/core/theme/app_palette.dart';
 
-import '../../core/theme/app_colors.dart';
 import '../home/home_screen.dart';
 import '../journal/journal_screen.dart';
+import '../settings/settings_screen.dart';
 import '../tasks/tasks_screen.dart';
 
 class ShellScreen extends StatefulWidget {
@@ -17,19 +18,30 @@ class _ShellScreenState extends State<ShellScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      backgroundColor: AppColors.bg,
-      body: IndexedStack(
-        index: _index,
-        children: const [
-          HomeScreen(),
-          JournalScreen(),
-          TasksScreen(),
-        ],
-      ),
-      bottomNavigationBar: _NavBar(
-        currentIndex: _index,
-        onTap: (i) => setState(() => _index = i),
+    // Android-Zurück: aus Journal/Aufgaben/Einstellungen (Tab 1–3) NICHT die App
+    // schließen, sondern zurück auf „Aufnehmen" (Tab 0). Nur auf Tab 0 darf der
+    // Pop durchgehen (App verlassen). canPop=false fängt den Back-Gesture ab, der
+    // Callback schaltet dann den Tab um. (Geräte-Befund 2026-07-08.)
+    return PopScope(
+      canPop: _index == 0,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _index != 0) setState(() => _index = 0);
+      },
+      child: Scaffold(
+        backgroundColor: context.colors.bg,
+        body: IndexedStack(
+          index: _index,
+          children: const [
+            HomeScreen(),
+            JournalScreen(),
+            TasksScreen(),
+            SettingsScreen(),
+          ],
+        ),
+        bottomNavigationBar: _NavBar(
+          currentIndex: _index,
+          onTap: (i) => setState(() => _index = i),
+        ),
       ),
     );
   }
@@ -44,31 +56,36 @@ class _NavBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      decoration: const BoxDecoration(
-        color: AppColors.bg,
-        border: Border(top: BorderSide(color: AppColors.border)),
+      decoration: BoxDecoration(
+        color: context.colors.bg,
+        border: Border(top: BorderSide(color: context.colors.border)),
       ),
       child: NavigationBar(
-        backgroundColor: AppColors.bg,
-        indicatorColor: AppColors.accent.withValues(alpha: 0.15),
+        backgroundColor: context.colors.bg,
+        indicatorColor: context.colors.accent.withValues(alpha: 0.15),
         selectedIndex: currentIndex,
         onDestinationSelected: onTap,
         labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        destinations: const [
+        destinations: [
           NavigationDestination(
-            icon: Icon(Icons.mic_none_rounded, color: AppColors.textDim),
-            selectedIcon: Icon(Icons.mic_rounded, color: AppColors.accent),
+            icon: Icon(Icons.mic_none_rounded, color: context.colors.textDim),
+            selectedIcon: Icon(Icons.mic_rounded, color: context.colors.accent),
             label: 'Aufnehmen',
           ),
           NavigationDestination(
-            icon: Icon(Icons.auto_stories_outlined, color: AppColors.textDim),
-            selectedIcon: Icon(Icons.auto_stories, color: AppColors.accent),
+            icon: Icon(Icons.auto_stories_outlined, color: context.colors.textDim),
+            selectedIcon: Icon(Icons.auto_stories, color: context.colors.accent),
             label: 'Journal',
           ),
           NavigationDestination(
-            icon: Icon(Icons.check_circle_outline_rounded, color: AppColors.textDim),
-            selectedIcon: Icon(Icons.check_circle_rounded, color: AppColors.accent),
+            icon: Icon(Icons.check_circle_outline_rounded, color: context.colors.textDim),
+            selectedIcon: Icon(Icons.check_circle_rounded, color: context.colors.accent),
             label: 'Aufgaben',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.tune_rounded, color: context.colors.textDim),
+            selectedIcon: Icon(Icons.tune_rounded, color: context.colors.accent),
+            label: 'Einstellungen',
           ),
         ],
       ),

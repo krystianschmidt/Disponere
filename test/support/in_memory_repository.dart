@@ -1,0 +1,269 @@
+// In-Memory-JournalRepository — erfüllt dasselbe Interface wie das echte
+// PowerSync-Repo, aber komplett im RAM. Damit braucht der Pipeline-Test KEINE
+// native SQLite/SQLCipher (die im `flutter test` auf dem Host ohnehin
+// stolpert). Verschlüsselung wird hier bewusst ausgeklammert — die DB-Crypto
+// wird separat auf dem Gerät verifiziert (siehe Doku / powersync_repository_test).
+
+import 'dart:async';
+
+import 'package:disponere/core/result.dart';
+import 'package:disponere/domain/models/category.dart';
+import 'package:disponere/domain/models/journal_entry.dart';
+import 'package:disponere/domain/models/recording.dart';
+import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/domain/models/task.dart';
+import 'package:disponere/domain/services/journal_repository.dart';
+
+class InMemoryJournalRepository implements JournalRepository {
+  final Map<String, Recording> _recordings = {};
+  final Map<String, Statement> _statements = {};
+  final Map<String, Category> _categories = {};
+  final Map<String, Task> _tasks = {};
+
+  // Stößt alle watch()-Streams zur Neuberechnung an.
+  final StreamController<void> _changes = StreamController<void>.broadcast();
+
+  /// Optionale Fehler-Injektion: Methoden in diesem Set liefern `Err`.
+  /// z. B. {'saveRecording'} testet einen Persistenz-Fehler.
+  final Set<String> failMethods;
+
+  InMemoryJournalRepository({this.failMethods = const {}});
+
+  Err<T> _fail<T>(String method) =>
+      Err(StateError('InMemoryJournalRepository.$method failed (injected)'));
+
+  void dispose() => _changes.close();
+
+  // Lese-Helfer für Assertions in Tests.
+  List<Recording> get recordings => _recordings.values.toList();
+  List<Statement> get statements => _statements.values.toList();
+  List<Task> get tasks => _tasks.values.toList();
+  List<Statement> statementsFor(String recordingId) => _statements.values
+      .where((s) => s.recordingId == recordingId)
+      .toList()
+    ..sort((a, b) => a.orderIndex.compareTo(b.orderIndex));
+
+  // ── Recordings ──────────────────────────────────────────────────────────
+
+  @override
+  Future<Result<void>> saveRecording(Recording recording) async {
+    if (failMethods.contains('saveRecording')) return _fail('saveRecording');
+    _recordings[recording.id] = recording;
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<Recording>> getRecording(String id) async {
+    final r = _recordings[id];
+    if (r == null) return Err(StateError('Recording $id not found'));
+    return Ok(r);
+  }
+
+  @override
+  Stream<List<Recording>> watchRecordings({String? userId}) async* {
+    yield _recordingSnapshot(userId);
+    yield* _changes.stream.map((_) => _recordingSnapshot(userId));
+  }
+
+  List<Recording> _recordingSnapshot(String? userId) {
+    final list = _recordings.values
+        .where((r) => userId == null || r.userId == userId)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return list;
+  }
+
+  @override
+  Stream<List<JournalEntry>> watchJournalEntries({String? userId}) async* {
+    yield _journalSnapshot(userId);
+    yield* _changes.stream.map((_) => _journalSnapshot(userId));
+  }
+
+  List<JournalEntry> _journalSnapshot(String? userId) {
+    return _recordingSnapshot(userId).map((r) {
+      final stmts = statementsFor(r.id);
+      final ids = stmts.map((s) => s.categoryId).toSet().toList();
+      final subs = stmts.map((s) => s.subcategory).whereType<String>().toSet().toList();
+      return JournalEntry(recording: r, categoryIds: ids, subcategories: subs);
+    }).toList();
+  }
+
+  // ── Statements ──────────────────────────────────────────────────────────
+
+  @override
+  Future<Result<void>> saveStatement(Statement statement) async {
+    if (failMethods.contains('saveStatement')) return _fail('saveStatement');
+    _statements[statement.id] = statement;
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<List<Statement>>> getStatementsForRecording(
+      String recordingId) async {
+    return Ok(statementsFor(recordingId));
+  }
+
+  @override
+  Future<Result<void>> updateStatementCategory(
+    String statementId,
+    String categoryId, {
+    required bool userConfirmed,
+    String? subcategory,
+  }) async {
+    final s = _statements[statementId];
+    if (s == null) return Err(StateError('Statement $statementId not found'));
+    _statements[statementId] = s.copyWith(
+      categoryId: categoryId,
+      subcategory: subcategory, // Kategoriewechsel setzt die Unterkategorie neu
+      userConfirmed: userConfirmed,
+      updatedAt: DateTime.now(),
+    );
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void>> deleteStatement(String id) async {
+    if (failMethods.contains('deleteStatement')) return _fail('deleteStatement');
+    if (_statements.remove(id) == null) {
+      return Err(StateError('Statement $id not found'));
+    }
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Stream<List<Statement>> watchStatements({String? categoryId, String? userId}) async* {
+    List<Statement> snap() => _statements.values
+        .where((s) => categoryId == null || s.categoryId == categoryId)
+        .where((s) => userId == null || s.userId == userId)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    yield snap();
+    yield* _changes.stream.map((_) => snap());
+  }
+
+  // ── Delete ──────────────────────────────────────────────────────────────
+
+  @override
+  Future<Result<void>> deleteRecording(String id) async {
+    _recordings.remove(id);
+    _statements.removeWhere((_, s) => s.recordingId == id);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  // ── Categories ──────────────────────────────────────────────────────────
+
+  @override
+  Future<Result<void>> saveCategory(Category category) async {
+    _categories[category.id] = category;
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<List<Category>>> getCategories({String? userId}) async {
+    final list = _categories.values
+        .where((c) => userId == null || c.userId == userId)
+        .toList()
+      ..sort((a, b) => a.sortOrder.compareTo(b.sortOrder));
+    return Ok(list);
+  }
+
+  // ── Tasks ─────────────────────────────────────────────────────────────────
+
+  @override
+  Future<Result<void>> saveTask(Task task) async {
+    if (failMethods.contains('saveTask')) return _fail('saveTask');
+    _tasks[task.id] = task;
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Stream<List<Task>> watchTasks({String? userId}) async* {
+    List<Task> snap() => _tasks.values
+        .where((t) => userId == null || t.userId == userId)
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    yield snap();
+    yield* _changes.stream.map((_) => snap());
+  }
+
+  @override
+  Future<Result<void>> setTaskDone(String id, {required bool done}) async {
+    final t = _tasks[id];
+    if (t == null) return Err(StateError('Task $id not found'));
+    _tasks[id] = t.copyWith(done: done, updatedAt: DateTime.now());
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void>> deleteTask(String id) async {
+    _tasks.remove(id);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void>> deleteCategory(String id, {required String reassignToId}) async {
+    if (!_categories.containsKey(id)) {
+      return Err(StateError('Category $id not found'));
+    }
+    for (final s in _statements.values.where((s) => s.categoryId == id).toList()) {
+      _statements[s.id] = s.copyWith(
+          categoryId: reassignToId, subcategory: null, updatedAt: DateTime.now());
+    }
+    // Aufgaben der gelöschten Kategorie → „Ohne Kategorie".
+    for (final t in _tasks.values.where((t) => t.categoryId == id).toList()) {
+      _tasks[t.id] = Task(
+        id: t.id, userId: t.userId, text: t.text, done: t.done,
+        recordingId: t.recordingId, categoryId: null, subcategory: null,
+        createdAt: t.createdAt, updatedAt: DateTime.now(),
+      );
+    }
+    _categories.remove(id);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void>> seedDefaultCategories(String userId) async {
+    // Seed-once (wie das echte Repo): schon Kategorien da → nur die
+    // Beschreibungen (Classifier-Prototypen = App-Config, im UI nicht
+    // editierbar) auf den aktuellen Code-Stand ziehen; Name/Farbe (Nutzer-
+    // Edits) bleiben. Zuordnung über sort_order — wie PowersyncJournalRepository.
+    if (_categories.values.any((c) => c.userId == userId)) {
+      for (var i = 0; i < defaultCategories.length; i++) {
+        final match = _categories.values
+            .where((c) => c.userId == userId && c.sortOrder == i)
+            .firstOrNull;
+        if (match != null &&
+            match.description != defaultCategories[i].description) {
+          _categories[match.id] =
+              match.copyWith(description: defaultCategories[i].description);
+        }
+      }
+      _changes.add(null);
+      return const Ok(null);
+    }
+    for (var i = 0; i < defaultCategories.length; i++) {
+      final cat = defaultCategories[i];
+      final id = 'seed-$userId-$i';
+      _categories[id] = Category(
+        id: id,
+        userId: userId,
+        name: cat.name,
+        colorValue: cat.color,
+        description: cat.description,
+        sortOrder: i,
+      );
+    }
+    _changes.add(null);
+    return const Ok(null);
+  }
+}

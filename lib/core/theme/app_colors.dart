@@ -1,39 +1,22 @@
 import 'package:flutter/material.dart';
 
+/// Konstante, theme-UNABHÄNGIGE Marken-/Semantik-Farben.
+///
+/// Die themebaren Chrome-Tokens (bg, text, surface, border, accent, …) leben
+/// jetzt in [AppPalette] und werden über `context.colors` gelesen — sie wechseln
+/// mit dem Erscheinungsbild. Hier bleiben nur die Farben, die das Design-Mockup
+/// bewusst über alle Themes hinweg konstant hält:
+///
+/// - `coral` / `offlineGreen`: semantische Signalfarben (Löschen/Fehler,
+///   Offline/OK). Im Ruhe-/E-Ink-Modus desättigt der globale Graustufen-Filter
+///   sie ohnehin.
+/// - `cat*`: Default-/Seed-Farben der Lebensbereiche. Farbe = Bedeutung muss
+///   stabil bleiben; die tatsächlich angezeigte Kategorie-Farbe kommt aus dem
+///   Datenmodell (`Category.colorValue`, nutzer-editierbar), nicht von hier.
 abstract final class AppColors {
-  // backgrounds
-  static const bg      = Color(0xFF1A1713);
-  static const deep    = Color(0xFF14110D);
-  static const inset   = Color(0xFF201D18);
-  static const surface  = Color(0xFF232019);
-  static const surface2 = Color(0xFF2A2620);
-
-  // borders
-  static const border  = Color(0xFF2E2A25);
-  static const border2 = Color(0xFF34302A);
-  static const border3 = Color(0xFF3A352D);
-
-  // text
-  static const text      = Color(0xFFEFE9E0);
-  static const textSoft  = Color(0xFFE7E1D7);
-  static const text2     = Color(0xFFCFC8BD);
-  static const text3     = Color(0xFFB3ACA1);
-  static const textMut   = Color(0xFF9D968B);
-  static const textDim2  = Color(0xFF8F897E);
-  static const textDim   = Color(0xFF6E685F);
-  static const textFaint = Color(0xFF5C574F);
-
-  // accent
-  static const accent   = Color(0xFFD4B483);
-  static const onAccent = Color(0xFF1A1713);
-
-  // semantic
+  // semantische Signalfarben (theme-übergreifend konstant)
   static const offlineGreen  = Color(0xFF8FB98A);
-  static const greenSurf     = Color(0xFF1F2A20);
-  static const greenBorder   = Color(0xFF2D3A2E);
   static const coral         = Color(0xFFCF6A5C);
-  static const coralSurf     = Color(0xFF3A201C);
-  static const coralBorder   = Color(0xFF45302C);
 
   // categories (übereinstimmend mit domain/models/category.dart defaultCategories)
   static const catMentalHealth = Color(0xFFEC9AB8);

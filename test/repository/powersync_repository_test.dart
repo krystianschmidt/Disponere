@@ -1,0 +1,116 @@
+// Smoke-Test des ECHTEN PowerSync-Repos gegen eine unverschlüsselte Test-DB.
+//
+// Hängt davon ab, dass die native sqlite3-Lib im Host-`flutter test` ladbar ist.
+// Ist sie es nicht (häufig auf Windows-Host), wird der Test SAUBER ÜBERSPRUNGEN
+// statt rot — die Repo-Logik ist parallel vollständig über das In-Memory-Repo
+// abgedeckt, und auf dem Gerät läuft das echte Repo im App-Flow.
+//
+// Verschlüsselung ist hier bewusst aus (siehe test/support/test_database.dart).
+
+import 'package:disponere/data/repository/powersync_journal_repository.dart';
+import 'package:disponere/domain/models/category.dart';
+import 'package:disponere/domain/models/processing_status.dart';
+import 'package:disponere/domain/models/recording.dart';
+import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/core/result.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import '../support/test_database.dart';
+
+void main() {
+  test('PowerSync-Repo: Recording + Statement Roundtrip (unverschlüsselt)',
+      () async {
+    // Native DB ggf. nicht ladbar → Test überspringen, nicht scheitern.
+    final ({dynamic db, Future<void> Function() cleanup})? opened =
+        await _tryOpen();
+    if (opened == null) {
+      markTestSkipped('PowerSync native sqlite im Host-Test nicht verfügbar.');
+      return;
+    }
+    addTearDown(opened.cleanup);
+
+    final repo = PowerSyncJournalRepository(opened.db);
+    await repo.seedDefaultCategories('local');
+
+    final cats = (await repo.getCategories(userId: 'local')).value;
+    expect(cats, hasLength(7));
+    final beruf = cats.firstWhere((c) => c.name == 'Arbeit').id;
+
+    final now = DateTime(2026, 6, 28, 12);
+    await repo.saveRecording(Recording(
+      id: 'r1',
+      userId: 'local',
+      createdAt: now,
+      updatedAt: now,
+      rawTranscript: 'roh',
+      cleanedText: 'sauber',
+      status: ProcessingStatus.done,
+    ));
+    await repo.saveStatement(Statement(
+      id: 's1',
+      recordingId: 'r1',
+      userId: 'local',
+      text: 'Büro Stress',
+      categoryId: beruf,
+      subcategory: 'Hauptjob',
+      confidence: 0.4,
+      userConfirmed: false,
+      orderIndex: 0,
+      createdAt: now,
+      updatedAt: now,
+    ));
+
+    // Unterkategorie übersteht den Roundtrip (Schema-Spalte + Mapper).
+    final stmts = (await repo.getStatementsForRecording('r1')).value;
+    expect(stmts.single.subcategory, 'Hauptjob');
+
+    final entries = await repo.watchJournalEntries(userId: 'local').first;
+    expect(entries, hasLength(1));
+    expect(entries.single.recording.rawTranscript, 'roh');
+    expect(entries.single.categoryIds, [beruf]);
+    expect(entries.single.subcategories, ['Hauptjob']);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('PowerSync-Repo: neue Kategorie mit Unterkategorien (JSON) roundtrip',
+      () async {
+    final opened = await _tryOpen();
+    if (opened == null) {
+      markTestSkipped('PowerSync native sqlite im Host-Test nicht verfügbar.');
+      return;
+    }
+    addTearDown(opened.cleanup);
+
+    final repo = PowerSyncJournalRepository(opened.db);
+
+    // Defaults zuerst seeden (seed-once) → deren Unterkategorien sind leer,
+    // nicht null (Alt-Zeilen-Fall wird vom Mapper abgedeckt).
+    await repo.seedDefaultCategories('local');
+    final arbeit = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.name == 'Arbeit');
+    expect(arbeit.subcategories, isEmpty);
+
+    // Neue Nutzer-Kategorie: leere description, Unterkategorien gesetzt.
+    final saveRes = await repo.saveCategory(const Category(
+      id: 'c-neu', userId: 'local', name: 'Reisen', colorValue: 0xFF6F9BC4,
+      description: '', sortOrder: 99, subcategories: ['Urlaub', 'Geschäftsreise'],
+    ));
+    expect(saveRes.isOk, isTrue, reason: 'saveCategory: ${saveRes.isErr ? saveRes.error : ''}');
+
+    // JSON-Unterkategorien überstehen den Roundtrip (Schema-Spalte + Mapper).
+    final loaded = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.id == 'c-neu');
+    expect(loaded.name, 'Reisen');
+    expect(loaded.description, '');
+    expect(loaded.subcategories, ['Urlaub', 'Geschäftsreise']);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+}
+
+/// Versucht, die Test-DB zu öffnen; liefert null bei jedem Fehler.
+Future<({dynamic db, Future<void> Function() cleanup})?> _tryOpen() async {
+  try {
+    final r = await openUnencryptedTestDatabase();
+    return (db: r.db, cleanup: r.cleanup);
+  } catch (_) {
+    return null;
+  }
+}

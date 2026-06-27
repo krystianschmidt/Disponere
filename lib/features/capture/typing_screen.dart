@@ -1,10 +1,20 @@
 import 'package:flutter/material.dart';
+import 'package:disponere/core/theme/app_palette.dart';
 
-import '../../core/theme/app_colors.dart';
+import '../../domain/models/category.dart';
 import 'processing_screen.dart';
 
+/// Tipp-Eingabe (Home-Fan „Tippen"): der getippte Text ist ein fertiges
+/// Roh-Transkript und läuft durch die Pipeline ab Stufe 2 (Cleanup →
+/// Klassifikation → Zusammenfassung) — ohne STT, sonst identisch zur Aufnahme.
 class TypingScreen extends StatefulWidget {
-  const TypingScreen({super.key});
+  const TypingScreen({super.key, this.restrictCategory, this.restrictSubcategory});
+
+  /// Optional: Eintrag auf diese Kategorie beschränken (wie bei der Aufnahme).
+  final Category? restrictCategory;
+
+  /// Optionale Unterkategorie der Beschränkung.
+  final String? restrictSubcategory;
 
   @override
   State<TypingScreen> createState() => _TypingScreenState();
@@ -24,14 +34,20 @@ class _TypingScreenState extends State<TypingScreen> {
   void _submit() {
     if (!_hasText) return;
     Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const ProcessingScreen()),
+      MaterialPageRoute<void>(
+        builder: (_) => ProcessingScreen(
+          rawText: _controller.text,
+          restrictCategoryId: widget.restrictCategory?.id,
+          restrictSubcategory: widget.restrictSubcategory,
+        ),
+      ),
     );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: context.colors.bg,
       body: SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
@@ -46,11 +62,11 @@ class _TypingScreenState extends State<TypingScreen> {
                     GestureDetector(
                       onTap: () => Navigator.of(context).pop(),
                       child: Row(
-                        children: const [
-                          Icon(Icons.chevron_left_rounded, size: 22, color: AppColors.textMut),
+                        children: [
+                          Icon(Icons.chevron_left_rounded, size: 22, color: context.colors.textMut),
                           Text('Abbrechen',
                               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
-                                  color: AppColors.textMut)),
+                                  color: context.colors.textMut)),
                         ],
                       ),
                     ),
@@ -58,17 +74,17 @@ class _TypingScreenState extends State<TypingScreen> {
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
                       decoration: BoxDecoration(
-                        color: AppColors.surface,
-                        border: Border.all(color: AppColors.border2),
+                        color: context.colors.surface,
+                        border: Border.all(color: context.colors.border2),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Row(
-                        children: const [
-                          Icon(Icons.keyboard_rounded, size: 14, color: AppColors.textMut),
+                        children: [
+                          Icon(Icons.keyboard_rounded, size: 14, color: context.colors.textMut),
                           SizedBox(width: 6),
                           Text('Tippen',
                               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
-                                  color: AppColors.textMut)),
+                                  color: context.colors.textMut)),
                         ],
                       ),
                     ),
@@ -76,10 +92,10 @@ class _TypingScreenState extends State<TypingScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              const Text('Was möchtest du festhalten?',
+              Text('Was möchtest du festhalten?',
                   style: TextStyle(
                       fontSize: 22, fontWeight: FontWeight.w600,
-                      letterSpacing: -0.3, color: AppColors.text)),
+                      letterSpacing: -0.3, color: context.colors.text)),
               const SizedBox(height: 16),
               Expanded(
                 child: TextField(
@@ -88,24 +104,24 @@ class _TypingScreenState extends State<TypingScreen> {
                   maxLines: null,
                   expands: true,
                   textAlignVertical: TextAlignVertical.top,
-                  style: const TextStyle(fontSize: 17, height: 1.6, color: AppColors.text),
+                  style: TextStyle(fontSize: 17, height: 1.6, color: context.colors.text),
                   decoration: InputDecoration(
                     hintText: 'Tippe deine Notiz … sie wird automatisch bereinigt und einsortiert.',
-                    hintStyle: const TextStyle(
-                        fontSize: 17, height: 1.6, color: AppColors.textFaint),
+                    hintStyle: TextStyle(
+                        fontSize: 17, height: 1.6, color: context.colors.textFaint),
                     filled: true,
-                    fillColor: AppColors.inset,
+                    fillColor: context.colors.inset,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: const BorderSide(color: AppColors.surface2),
+                      borderSide: BorderSide(color: context.colors.surface2),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: const BorderSide(color: AppColors.surface2),
+                      borderSide: BorderSide(color: context.colors.surface2),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(16),
-                      borderSide: const BorderSide(color: AppColors.border3),
+                      borderSide: BorderSide(color: context.colors.border3),
                     ),
                     contentPadding: const EdgeInsets.all(18),
                   ),
@@ -114,11 +130,11 @@ class _TypingScreenState extends State<TypingScreen> {
               ),
               const SizedBox(height: 16),
               Row(
-                children: const [
-                  Icon(Icons.schedule_rounded, size: 15, color: AppColors.textDim),
+                children: [
+                  Icon(Icons.schedule_rounded, size: 15, color: context.colors.textDim),
                   SizedBox(width: 6),
                   Text('Wird beim Speichern auf dem Gerät sortiert',
-                      style: TextStyle(fontSize: 13, color: AppColors.textDim)),
+                      style: TextStyle(fontSize: 13, color: context.colors.textDim)),
                 ],
               ),
               const SizedBox(height: 14),
@@ -131,13 +147,13 @@ class _TypingScreenState extends State<TypingScreen> {
                     width: double.infinity,
                     padding: const EdgeInsets.symmetric(vertical: 16),
                     decoration: BoxDecoration(
-                      color: AppColors.text,
+                      color: context.colors.text,
                       borderRadius: BorderRadius.circular(15),
                     ),
-                    child: const Text('Sortieren & speichern',
+                    child: Text('Sortieren & speichern',
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600,
-                            color: AppColors.onAccent)),
+                            color: context.colors.onAccent)),
                   ),
                 ),
               ),

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'package:disponere/core/theme/app_palette.dart';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_gemma/flutter_gemma.dart';
@@ -181,12 +182,12 @@ class _Spike2LlmScreenState extends State<Spike2LlmScreen> {
             const SizedBox(height: 20),
             SpikeCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text('Test-Transkript',
+                Text('Test-Transkript',
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600,
-                        color: AppColors.textMut)),
+                        color: context.colors.textMut)),
                 const SizedBox(height: 8),
-                const Text(_testTranscript,
-                    style: TextStyle(fontSize: 13, height: 1.5, color: AppColors.text2)),
+                Text(_testTranscript,
+                    style: TextStyle(fontSize: 13, height: 1.5, color: context.colors.text2)),
               ]),
             ),
           ],
@@ -203,13 +204,13 @@ class _Spike2LlmScreenState extends State<Spike2LlmScreen> {
             const SizedBox(height: 20),
             SpikeCard(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Row(children: [
+                Row(children: [
                   SizedBox(width: 16, height: 16,
                       child: CircularProgressIndicator(strokeWidth: 2,
-                          color: AppColors.accent)),
-                  SizedBox(width: 10),
+                          color: context.colors.accent)),
+                  const SizedBox(width: 10),
                   Text('Generiert …',
-                      style: TextStyle(fontSize: 13, color: AppColors.textMut)),
+                      style: TextStyle(fontSize: 13, color: context.colors.textMut)),
                 ]),
                 if (true) ...[
                   const SizedBox(height: 12),
@@ -217,8 +218,8 @@ class _Spike2LlmScreenState extends State<Spike2LlmScreen> {
                     // nur anzeigen wenn Ausgabe vorhanden
                     if (_output.isEmpty) return const SizedBox.shrink();
                     return SelectableText(_output,
-                        style: const TextStyle(fontSize: 11, height: 1.5,
-                            color: AppColors.textSoft, fontFamily: 'monospace'));
+                        style: TextStyle(fontSize: 11, height: 1.5,
+                            color: context.colors.textSoft, fontFamily: 'monospace'));
                   }),
                 ],
               ]),
@@ -274,7 +275,7 @@ class _ModelCard extends StatelessWidget {
                 : isChecking ? Icons.hourglass_empty_rounded
                 : Icons.download_rounded,
             size: 18,
-            color: isReady ? AppColors.offlineGreen : AppColors.accent,
+            color: isReady ? AppColors.offlineGreen : context.colors.accent,
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -282,15 +283,15 @@ class _ModelCard extends StatelessWidget {
               isChecking ? 'Prüfe Modell …'
                   : isReady ? 'Modell bereit'
                   : 'Modell herunterladen',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
-                  color: AppColors.text),
+              style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
+                  color: context.colors.text),
             ),
           ),
         ]),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'huggingface.co/litert-community/Qwen2.5-0.5B-Instruct',
-          style: TextStyle(fontSize: 11, color: AppColors.textDim),
+          style: TextStyle(fontSize: 11, color: context.colors.textDim),
         ),
         if (state == _S2State.downloading) ...[
           const SizedBox(height: 12),
@@ -298,19 +299,19 @@ class _ModelCard extends StatelessWidget {
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
               value: progress > 0 ? progress : null,
-              backgroundColor: AppColors.border,
-              color: AppColors.accent,
+              backgroundColor: context.colors.border,
+              color: context.colors.accent,
               minHeight: 6,
             ),
           ),
           const SizedBox(height: 6),
           Text(status,
-              style: const TextStyle(fontSize: 11, color: AppColors.textMut)),
+              style: TextStyle(fontSize: 11, color: context.colors.textMut)),
         ],
         if (isReady && status.isNotEmpty) ...[
           const SizedBox(height: 6),
           Text(status,
-              style: const TextStyle(fontSize: 11, color: AppColors.textDim)),
+              style: TextStyle(fontSize: 11, color: context.colors.textDim)),
         ],
         if (state == _S2State.idle) ...[
           const SizedBox(height: 14),
@@ -339,20 +340,20 @@ class _ResultCard extends StatelessWidget {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Row(children: [
-          const Text('Ergebnis',
+          Text('Ergebnis',
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
-                  color: AppColors.text)),
+                  color: context.colors.text)),
           const Spacer(),
           if (duration != null)
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
               decoration: BoxDecoration(
-                color: AppColors.greenSurf,
-                border: Border.all(color: AppColors.greenBorder),
+                color: context.colors.greenSurf,
+                border: Border.all(color: context.colors.greenBorder),
                 borderRadius: BorderRadius.circular(6),
               ),
               child: Text('${duration!.inMilliseconds} ms',
-                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700,
                       color: AppColors.offlineGreen)),
             ),
         ]),
@@ -377,8 +378,8 @@ class _ResultCard extends StatelessWidget {
           width: double.infinity,
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: AppColors.inset,
-            border: Border.all(color: AppColors.border),
+            color: context.colors.inset,
+            border: Border.all(color: context.colors.border),
             borderRadius: BorderRadius.circular(10),
           ),
           child: SelectableText(
@@ -386,7 +387,7 @@ class _ResultCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               height: 1.5,
-              color: output.isEmpty ? AppColors.textFaint : AppColors.textSoft,
+              color: output.isEmpty ? context.colors.textFaint : context.colors.textSoft,
               fontFamily: 'monospace',
             ),
           ),
@@ -401,9 +402,9 @@ class _ChecklistCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return SpikeCard(
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        const Text('Was notieren?',
+        Text('Was notieren?',
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600,
-                color: AppColors.text)),
+                color: context.colors.text)),
         const SizedBox(height: 12),
         ...[
           'JSON parsebar ohne try/catch?',
@@ -415,10 +416,10 @@ class _ChecklistCard extends StatelessWidget {
         ].map((t) => Padding(
           padding: const EdgeInsets.only(bottom: 8),
           child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text('□  ', style: TextStyle(color: AppColors.textDim, fontSize: 14)),
+            Text('□  ', style: TextStyle(color: context.colors.textDim, fontSize: 14)),
             Expanded(child: Text(t,
-                style: const TextStyle(fontSize: 13, height: 1.4,
-                    color: AppColors.text2))),
+                style: TextStyle(fontSize: 13, height: 1.4,
+                    color: context.colors.text2))),
           ]),
         )),
       ]),

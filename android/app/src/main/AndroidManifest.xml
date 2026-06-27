@@ -1,6 +1,11 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- NUR für den einmaligen Modell-Download beim Erststart (Whisper/Qwen/e5).
+         Danach arbeitet die App vollständig offline (On-Device-Regel). Explizit
+         deklariert statt sich auf den Manifest-Merge eines Plugins zu verlassen. -->
+    <uses-permission android:name="android.permission.INTERNET" />
     <application
-        android:label="disponere"
+        android:label="Disponere"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

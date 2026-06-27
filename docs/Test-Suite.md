@@ -1,0 +1,57 @@
+# Test-Suite — Übersicht (kurz)
+
+Ziel: die Pipeline **reden → bereinigen → einordnen → zusammenfassen** prüfen,
+ohne jedes Mal am Gerät aufzunehmen. Zwei Welten:
+
+| Welt | Läuft über | Prüft | Geschwindigkeit |
+|---|---|---|---|
+| **Host-Tests** (`flutter test`) | reiner Dart-Code, keine Modelle | Verdrahtung + Entscheidungs-/Guard-Logik (byte-identisch zur App) | < 1 s, deterministisch |
+| **PC-Real-Suite** (`scratchpad/*.py`) | **echtes e5** (onnxruntime) + **Qwen** (Ollama) | echte Modell-Qualität: Bereinigung, Einordnung, Zusammenfassung | Minuten |
+
+Die Fake-Tests sagen „ist die Logik richtig", die Real-Suite sagt „ist das
+Ergebnis gut". Beides zusammen fängt kaputte Bereinigung **und** falsche
+Einordnung **und** Halluzinationen — auf dem PC.
+
+## Was getestet wird
+
+**Host (`flutter test`):**
+- `test/cleanup/cleanup_corpus_test.dart` — simulierte (auch kaputte) Modell-Ausgaben → richtige Annahme/Ablehnung/Fallback (kaputtes JSON, Mojibake, Englisch, falsche Bullet-Anzahl).
+- `test/pipeline/pipeline_corpus_test.dart` + `pipeline_test.dart` — volle Pipeline mit Fakes: neutral-only → Summary ohne Kategorie, Beschränkung, **1:1 Bullet↔Kategorie**, Fail-per-Stufe (Rohtranskript überlebt).
+- `test/classifier/…` — Gold-Set gegen den Keyword-Fake.
+- `test/core/task_extraction_test.dart` — deterministische Aufgaben-Erkennung: echte To-dos erkannt, Nicht-Aufgaben (Vergangenheit, „muss sagen", Negation, Füll-Reminder „das darf ich nicht vergessen", Lern-Vorsatz „… zu tun lernen") abgelehnt.
+- `test/cleanup/cleanup_text_test.dart` — Textnachbearbeitung: Anmerkungen/Zögerlaute (ähm/öhm/hm) raus, Mojibake-Reparatur, Deutsch-Guard.
+
+**PC-Real (`python scratchpad/real_suite.py`):**
+- **Teil A** (`--gold`, nur e5, schnell): **65 gelabelte Sätze (inkl. schwerer Alltagsformulierungen + Sätze aus echten Geräte-Aufnahmen) + 29 Neutralfälle** (inkl. 4 Anker gegen Geräte-Finanzen-Drift) mit dem echten e5-Modell → Trefferquote + Neutral-Ablehnung. Stand: **63/65 (96,9 %) / 29/29 (100 %)** (Ziel 85 % / 100 %). Tuning: Prototypen bzw. Margen in `e5_classifier.py` (SYNC `category.dart`) → `--gold` neu. **Immer messen.** Sicherer Marge-Hebel = per-Kategorie (`kFinanzenNeutralMargin` 0,009); **Prototypen NICHT „boosten"** (globaler Attraktor → Geräte-Whack-a-mole).
+- **Teil B** (volle Kette, Ollama+e5): pro Szenario `ROH → BEREINIGT → e5-Kategorie pro Satz → BULLETS`, mit Soll/Ist-Abgleich. Enthält **lange Monologe** (> 450 Zeichen → echter Cleanup-Chunk-Pfad) und die **3 echten Geräte-Transkripte** („GERÄT 1–3", wörtlich aus logcat 2026-07-05 — der Realitäts-Anker: bestehen diese, spiegelt der PC das Handy). `--only <Text>` filtert Szenarien.
+- `python scratchpad/quality_suite.py` — nur Cleanup/Summary (Ollama) mit Zusicherungen (Deutsch, Fakt-Erhalt, keine Erfindung).
+
+> **Ollama ist trotz greedy NICHT lauf-stabil** (gemessen 2026-07-06): dieselbe
+> Anfrage liefert je nach KV-Cache-Zustand (warm/frisch geladen) verschiedene —
+> gute wie halluzinierte — Ausgaben. `seed=42` ist in `cleanup_probe.py` gepinnt.
+> Konsequenz: EIN Suite-Lauf beweist keine Prompt-Regression; harte LLM-Fehler
+> erst nach Wiederholung mit frischem Load (`ollama stop qwen2.5:1.5b`) bewerten.
+> Der e5-Teil (`--gold`) ist deterministisch und davon nicht betroffen.
+
+## Wo die Beispieltexte stehen
+
+- Host: `test/support/test_data.dart` (`goldenCases`, `goldenNeutralCases`, `spokenScenarios`, `pipelineEdgeScenarios`) + die Korpora in `cleanup_corpus_test.dart`.
+- PC-Real: `scratchpad/real_suite.py` (`GOLD`, `GOLD_NEUTRAL`, `CHAIN`).
+- Kategorie-/Neutral-Config unter Test: `scratchpad/e5_classifier.py` (SYNC mit `lib/domain/models/category.dart` + `embedding_classifier.dart`).
+
+> **SYNC-Paare** — beide Seiten ändern, sonst driftet die Wahrheit (Kommentare markieren es):
+> - Prototypen + Margen: `lib/domain/models/category.dart` ↔ `scratchpad/e5_classifier.py`
+> - Aufgaben-Marker/Ausschlüsse: `lib/core/text/task_extraction.dart` ↔ `scratchpad/quality_suite.py`
+> - Cleanup-/Summary-Prompts: `lib/data/cleanup/gemma_cleanup_service.dart` ↔ `scratchpad/cleanup_probe.py`
+
+## Was auf dem PC installiert ist (und wo)
+
+- **pip-Pakete** in der pyenv-Python 3.10 (`C:\Users\kryst\.pyenv\pyenv-win\versions\3.10.0\lib\site-packages`): `onnxruntime` 1.23.2, `numpy` 2.2.6, `tokenizers` 0.23.1. → `pip install -r scratchpad/requirements.txt`.
+- **e5-Modell** (beim 1. Lauf geladen, gitignored): `scratchpad/models/e5_base_int8.onnx` (266 MB) + `e5_base_tokenizer.json` (17 MB). Dieselbe ONNX-Datei wie am Gerät.
+- **Ollama** (Dienst auf `http://localhost:11434`) mit `qwen2.5:1.5b` — war schon da; `ollama pull qwen2.5:1.5b` falls nicht.
+
+## Am Gerät bleibt
+
+Nur noch **Transkription (STT, nicht proxybar)** + ein **Bestätigungs-Lauf** von
+e5/Cleanup/Summary. Nicht mehr das Aufspüren kaputter Zusammenfassungen oder
+Fehl­einordnungen — das geht jetzt auf dem PC.
