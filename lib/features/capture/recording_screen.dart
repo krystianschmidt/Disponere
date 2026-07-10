@@ -6,12 +6,18 @@ import 'dart:typed_data';
 import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/audio/silence_tracker.dart';
+import '../../core/di/providers.dart';
+import '../../core/result.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/models/category.dart';
+import '../../domain/services/classifier.dart';
+import '../../domain/services/transcription_service.dart';
 import 'processing_screen.dart';
 
 /// Pegel (0..1) eines PCM16-LE-Chunks für die Wellenform: Effektivwert (RMS) der
@@ -38,7 +44,7 @@ double pcmChunkLevel(Uint8List chunk) {
   return (rms * 14.0).clamp(0.0, 1.0);
 }
 
-class RecordingScreen extends StatefulWidget {
+class RecordingScreen extends ConsumerStatefulWidget {
   const RecordingScreen({super.key, this.restrictCategory, this.restrictSubcategory});
 
   /// Optional: Aufnahme auf diese Kategorie beschränken (nur sie wird beim
@@ -50,10 +56,10 @@ class RecordingScreen extends StatefulWidget {
   final String? restrictSubcategory;
 
   @override
-  State<RecordingScreen> createState() => _RecordingScreenState();
+  ConsumerState<RecordingScreen> createState() => _RecordingScreenState();
 }
 
-class _RecordingScreenState extends State<RecordingScreen>
+class _RecordingScreenState extends ConsumerState<RecordingScreen>
     with TickerProviderStateMixin {
   late final AnimationController _blinkCtrl;
   late final Animation<double> _blinkAnim;
@@ -96,6 +102,43 @@ class _RecordingScreenState extends State<RecordingScreen>
   double _micLevel = 0; // geglätteter Pegel (0..1)
   int _ampEvents = 0; // Diagnose: wie viele PCM-Chunks kamen an?
 
+  // ── Live-Vorschau (Pseudo-Live, Silence-segmentiert, wegwerfbar) ──────────
+  // Whisper läuft in kurzen Intervallen im STT-Worker-Isolate (→ UI bleibt
+  // flüssig). Der Puffer seit der letzten Sprechpause wird jeden Tick als Ganzes
+  // dekodiert (beginnt an Start/Pause = an einer Wortgrenze → gute Erkennung).
+  // An einer erkannten Sprechpause wird die fertige Phrase festgeschrieben und
+  // der Puffer geleert — KEIN Mid-Word-Schnitt, kein Wortverlust. NICHTS wird
+  // persistiert — die maßgebliche raw_transcript entsteht beim Stopp über die WAV.
+  LivePreviewTranscriber? _liveStt; // null → Service kann keine Vorschau
+  final BytesBuilder _audio = BytesBuilder(); // PCM seit letztem Commit (Pause/Start)
+  // Schwelle 0,10 (Sprech-Lulls liegen am Gerät bei ~0,13–0,22, echte Pausen
+  // darunter); 300 ms Pause reicht als Schnittgrenze. Am Gerät justierbar.
+  final SilenceTracker _silence =
+      SilenceTracker(levelThreshold: 0.10, pauseMs: 300);
+  String _committed = ''; // festgeschriebene Phrasen (an Pausen)
+  Timer? _previewTimer;
+  bool _previewBusy = false; // ein Tick gleichzeitig
+  int _lastDecodeBytes = 0; // Puffer-Bytes beim letzten Decode (Throttle)
+  String _previewText = ''; // committed + Tail (Anzeige)
+  static const _previewInterval = Duration(milliseconds: 1200);
+  static const _minNewBytes = 16000; // ~0,5 s neues Audio vor nächstem Decode
+  // Halluzinations-Guard: Puffer < ~1,5 s gar nicht dekodieren (Whisper
+  // halluziniert auf kurzen/fast-stillen Segmenten).
+  static const _minSpeechBytes = 16000 * 2 * 3 ~/ 2; // ~1,5 s
+  // Kappung ~8 s: begrenzt den Puffer, wenn die Pausen-Erkennung nicht greift
+  // (Dauerreden). Bricht die „langsamer Decode → mehr Audio staut sich →
+  // Decode noch langsamer"-Spirale (Geräte-Log: Puffer lief bis 15–20 s, Decode
+  // ~6 s). Kleinerer Puffer = schnellerer Decode = weniger Lag. Preis: bei
+  // Dauerreden ~alle 8 s ein Mid-Word-Schnitt (akzeptiert; Whisper-only).
+  static const _maxPhraseBytes = 16000 * 2 * 8; // ~8 s
+
+  // ── Stufe B: Live-Kategorie-Chips (gegatet, s. kLivePreviewCategories) ────
+  Classifier? _liveClassifier;
+  List<Category> _liveCategories = const [];
+  bool _classifierReady = false;
+  int _lastClassifiedLen = 0; // Länge des zuletzt klassifizierten Confirm-Textes
+  final Set<String> _detectedCategoryIds = <String>{};
+
   @override
   void initState() {
     super.initState();
@@ -106,6 +149,13 @@ class _RecordingScreenState extends State<RecordingScreen>
     _waveCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1800))
       ..repeat();
+
+    // Denselben (warmen) STT-Singleton nutzen wie die Pipeline beim Stopp.
+    // Kann der Service keine Vorschau (kein LivePreviewTranscriber), bleibt es
+    // beim Platzhalter — die Aufnahme funktioniert unverändert.
+    final stt = ref.read(transcriptionProvider);
+    _liveStt = stt is LivePreviewTranscriber ? stt as LivePreviewTranscriber : null;
+    if (kLivePreviewCategories) _liveClassifier = ref.read(classifierProvider);
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _initRecording());
     _startTimer();
@@ -136,7 +186,13 @@ class _RecordingScreenState extends State<RecordingScreen>
       } catch (_) {/* Datei-Schreibfehler soll die Aufnahme nicht abbrechen */}
     }
 
+    // Denselben Chunk der Live-Vorschau zuführen (S16LE, Mono, 16 kHz — genau
+    // was der Decoder erwartet). Der Timer dekodiert den Puffer in Intervallen.
+    _audio.add(chunk);
+
     final level = pcmChunkLevel(chunk);
+    // Pegel + Chunk-Dauer (ms) an die Pausen-Erkennung für die Segmentierung.
+    _silence.add(level, (chunk.length ~/ 2) * 1000 ~/ 16000);
     _micLevel = _micLevel * 0.5 + level * 0.5;
     _levels
       ..removeAt(0)
@@ -146,6 +202,104 @@ class _RecordingScreenState extends State<RecordingScreen>
     }
     _ampEvents++;
   }
+
+  // ── Live-Vorschau-Loop ─────────────────────────────────────────────────────
+
+  void _startPreviewLoop() {
+    if (_liveStt == null) return; // Service kann keine Vorschau → Platzhalter
+    _previewTimer?.cancel();
+    _previewTimer = Timer.periodic(_previewInterval, (_) => _tickPreview());
+  }
+
+  void _stopPreviewLoop() {
+    _previewTimer?.cancel();
+    _previewTimer = null;
+  }
+
+  // Ein Intervall (ein Decode): den Puffer seit der letzten Pause dekodieren,
+  // anzeigen und — an einer Sprechpause (oder der Sicherheits-Kappung) — die
+  // fertige Phrase festschreiben. Robust — jeder Fehler ist ein stiller no-op
+  // (die Vorschau ist wegwerfbar und darf die Aufnahme niemals stören).
+  Future<void> _tickPreview() async {
+    final stt = _liveStt;
+    if (stt == null ||
+        !mounted ||
+        _isPaused ||
+        _isStopping ||
+        _isStarting ||
+        _previewBusy) {
+      return;
+    }
+    // Erst arbeiten, wenn genug NEUES Audio da ist (spart Rechenzeit).
+    if (_audio.length - _lastDecodeBytes < _minNewBytes) return;
+    // Halluzinations-Guard: zu kurze oder noch sprachlose Puffer NICHT dekodieren
+    // (Whisper halluziniert sonst auf Stille/Kürze).
+    if (_audio.length < _minSpeechBytes || !_silence.hadSpeech) return;
+
+    _previewBusy = true;
+    try {
+      final bytes = _audio.toBytes();
+      _lastDecodeBytes = _audio.length;
+      final res = await stt.transcribePreviewWindow(bytes);
+      if (!mounted || res.isErr) return;
+      final tail = res.value.trim();
+
+      // Commit an einer Sprechpause (Puffer endet in Stille → Phrase endet an
+      // einer Wortgrenze) oder an der Sicherheits-Kappung.
+      final atCap = _audio.length >= _maxPhraseBytes;
+      if ((_silence.atPause || atCap) && tail.isNotEmpty) {
+        _committed = _committed.isEmpty ? tail : '$_committed $tail';
+        _audio.clear();
+        _silence.reset();
+        _lastDecodeBytes = 0;
+        setState(() => _previewText = _committed);
+        if (kLivePreviewCategories) unawaited(_maybeClassify());
+        vlog('[LivePreview] COMMIT (${atCap ? 'cap' : 'pause'}) '
+            'phrase=${bytes.length}B committedChars=${_committed.length}');
+      } else {
+        final display = _committed.isEmpty
+            ? tail
+            : (tail.isEmpty ? _committed : '$_committed $tail');
+        setState(() => _previewText = display);
+        vlog('[LivePreview] tail=${bytes.length}B committedChars=${_committed.length}');
+      }
+    } catch (_) {
+      // wegwerfbar — ignorieren
+    } finally {
+      _previewBusy = false;
+    }
+  }
+
+  // Stufe B: den committeten Text grob klassifizieren und erkannte Kategorien als
+  // VORLÄUFIGE Chips anzeigen. Gedrosselt (erst ab genug neuem Text) und nur wenn
+  // kLivePreviewCategories. Die maßgebliche Klassifikation bleibt der Stopp-Lauf.
+  Future<void> _maybeClassify() async {
+    final clf = _liveClassifier;
+    final text = _committed.trim();
+    if (clf == null || text.isEmpty) return;
+    if (text.length - _lastClassifiedLen < 40) return; // genug neuer Text?
+    _lastClassifiedLen = text.length;
+    try {
+      if (!_classifierReady) {
+        _liveCategories = await ref.read(categoriesListProvider.future);
+        if (_liveCategories.isEmpty) return;
+        await clf.warmUp(_liveCategories);
+        _classifierReady = true;
+      }
+      final res = await clf.classify(text, _liveCategories);
+      if (!mounted || res.isErr) return;
+      final r = res.value;
+      if (r.assign && r.categoryId.isNotEmpty) {
+        setState(() => _detectedCategoryIds.add(r.categoryId));
+      }
+    } catch (_) {
+      // wegwerfbar — ignorieren
+    }
+  }
+
+  List<Category> get _detectedCategories => _liveCategories
+      .where((c) => _detectedCategoryIds.contains(c.id))
+      .toList(growable: false);
 
   // Standard-44-Byte-WAV-Header (PCM, 16 kHz, Mono, 16 Bit). Wird beim Start als
   // Platzhalter geschrieben und beim Stopp mit den echten Größen überschrieben.
@@ -192,6 +346,7 @@ class _RecordingScreenState extends State<RecordingScreen>
       );
       _pcmSub = stream.listen(_consumePcm);
       if (mounted) setState(() => _isStarting = false);
+      _startPreviewLoop();
     } catch (e) {
       // Datei-Handle schließen + verwaiste (nur-Header) Temp-WAV löschen —
       // sonst bliebe bei einem startStream-Fehler ein offenes Handle + Datei.
@@ -216,6 +371,7 @@ class _RecordingScreenState extends State<RecordingScreen>
 
   @override
   void dispose() {
+    _stopPreviewLoop();
     unawaited(_pcmSub?.cancel());
     _blinkCtrl.dispose();
     _waveCtrl.dispose();
@@ -261,6 +417,7 @@ class _RecordingScreenState extends State<RecordingScreen>
   // Beendet die Aufnahme sauber: Stream stoppen, WAV-Header mit echten Größen
   // patchen, Datei schließen. Gibt den fertigen WAV-Pfad zurück (oder null).
   Future<String?> _finalizeWav() async {
+    _stopPreviewLoop();
     await _pcmSub?.cancel();
     _pcmSub = null;
     try {
@@ -319,6 +476,7 @@ class _RecordingScreenState extends State<RecordingScreen>
 
   Future<void> _doCancel() async {
     try {
+      _stopPreviewLoop();
       await _pcmSub?.cancel();
       _pcmSub = null;
       await _recorder.stop();
@@ -360,9 +518,13 @@ class _RecordingScreenState extends State<RecordingScreen>
                 restrictCategory: widget.restrictCategory,
               ),
               const SizedBox(height: 18),
-              _LiveTranscriptArea(isStarting: _isStarting),
+              _LiveTranscriptArea(
+                isStarting: _isStarting,
+                previewText: _previewText,
+                available: _liveStt != null,
+              ),
               const SizedBox(height: 16),
-              const _DetectedCategories(),
+              _DetectedCategories(categories: _detectedCategories),
               const SizedBox(height: 18),
               _Waveform(controller: _waveCtrl, levels: _levels, paused: _isPaused),
               const SizedBox(height: 18),
@@ -473,12 +635,52 @@ class _RestrictChip extends StatelessWidget {
   }
 }
 
-class _LiveTranscriptArea extends StatelessWidget {
-  const _LiveTranscriptArea({this.isStarting = false});
+// Live-Transkript-Vorschau (Pseudo-Live): zeigt den wachsenden Vorschau-Text,
+// solange noch keiner da ist den Platzhalter. Der Text ist WEGWERFBAR — die
+// maßgebliche raw_transcript entsteht beim Stopp. Scrollt automatisch ans Ende,
+// weil der Text während der Aufnahme wächst.
+class _LiveTranscriptArea extends StatefulWidget {
+  const _LiveTranscriptArea({
+    this.isStarting = false,
+    this.previewText = '',
+    this.available = true,
+  });
   final bool isStarting;
+  final String previewText;
+
+  /// Ob der STT-Service überhaupt eine Live-Vorschau kann. Wenn nicht, bleibt es
+  /// beim ehrlichen Platzhalter (kein Vorgaukeln einer Funktion).
+  final bool available;
+
+  @override
+  State<_LiveTranscriptArea> createState() => _LiveTranscriptAreaState();
+}
+
+class _LiveTranscriptAreaState extends State<_LiveTranscriptArea> {
+  final _scroll = ScrollController();
+
+  @override
+  void didUpdateWidget(_LiveTranscriptArea old) {
+    super.didUpdateWidget(old);
+    if (widget.previewText != old.previewText) {
+      // nach dem Frame ans Ende scrollen (neuer Text steht unten)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_scroll.hasClients) {
+          _scroll.jumpTo(_scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
+    final hasText = widget.previewText.trim().isNotEmpty;
     return Expanded(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -503,11 +705,6 @@ class _LiveTranscriptArea extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 10),
-          // TODO(phase2): Pseudo-Live-Transkript verdrahten — Whisper in Intervallen
-          //   auf Audio-Chunks laufen lassen und die Vorschau hier einblenden
-          //   (aktuell nur Platzhalter „Hört zu …"; maßgebliche raw_transcript
-          //   entsteht erst beim Stopp). Nur am Gerät baubar/prüfbar. Siehe
-          //   CLAUDE.md „Live-Transkript".
           Expanded(
             child: Container(
               width: double.infinity,
@@ -517,14 +714,29 @@ class _LiveTranscriptArea extends StatelessWidget {
                 border: Border.all(color: context.colors.surface2),
                 borderRadius: BorderRadius.circular(16),
               ),
-              child: Text(
-                isStarting ? 'Bereite Aufnahme vor …' : 'Hört zu …',
-                style: TextStyle(
-                    fontSize: 17,
-                    height: 1.7,
-                    color: context.colors.textFaint,
-                    fontStyle: FontStyle.italic),
-              ),
+              child: hasText
+                  ? SingleChildScrollView(
+                      controller: _scroll,
+                      child: Text(
+                        widget.previewText,
+                        style: TextStyle(
+                            fontSize: 17,
+                            height: 1.7,
+                            color: context.colors.text2),
+                      ),
+                    )
+                  : Text(
+                      widget.isStarting
+                          ? 'Bereite Aufnahme vor …'
+                          : widget.available
+                              ? 'Hört zu …'
+                              : 'Transkript erscheint beim Stopp',
+                      style: TextStyle(
+                          fontSize: 17,
+                          height: 1.7,
+                          color: context.colors.textFaint,
+                          fontStyle: FontStyle.italic),
+                    ),
             ),
           ),
         ],
@@ -533,11 +745,13 @@ class _LiveTranscriptArea extends StatelessWidget {
   }
 }
 
-// TODO(phase2): Live-Kategorien während der Aufnahme anzeigen (Mockup: „Wird
-//   erkannt" mit Kategorie-Chips). Braucht die Live-Chunk-Klassifikation; bis
-//   dahin nur der Hinweis, dass sich alles beim Stopp einsortiert.
+// Live erkannte Kategorien (Mockup: „WIRD ERKANNT"). Chips erscheinen nur, wenn
+// die gegatete Stufe-B-Live-Klassifikation läuft (kLivePreviewCategories) und
+// etwas erkannt hat — sie sind VORLÄUFIG; die maßgebliche Einordnung passiert
+// beim Stopp. Ohne Live-Klassifikation der ehrliche Hinweis.
 class _DetectedCategories extends StatelessWidget {
-  const _DetectedCategories();
+  const _DetectedCategories({this.categories = const []});
+  final List<Category> categories;
 
   @override
   Widget build(BuildContext context) {
@@ -550,10 +764,52 @@ class _DetectedCategories extends StatelessWidget {
                 fontWeight: FontWeight.w600,
                 color: context.colors.textDim,
                 letterSpacing: 0.5)),
-        SizedBox(height: 9),
-        Text('Sortiert sich beim Stopp automatisch ein',
-            style: TextStyle(fontSize: 14, color: context.colors.textFaint)),
+        const SizedBox(height: 9),
+        if (categories.isEmpty)
+          Text('Sortiert sich beim Stopp automatisch ein',
+              style: TextStyle(fontSize: 14, color: context.colors.textFaint))
+        else
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              for (final c in categories) _CategoryChip(category: c),
+              Text('vorläufig',
+                  style: TextStyle(
+                      fontSize: 12,
+                      fontStyle: FontStyle.italic,
+                      color: context.colors.textFaint)),
+            ],
+          ),
       ],
+    );
+  }
+}
+
+class _CategoryChip extends StatelessWidget {
+  const _CategoryChip({required this.category});
+  final Category category;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(category.colorValue);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(9, 4, 10, 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        border: Border.all(color: color.withValues(alpha: 0.35)),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(mainAxisSize: MainAxisSize.min, children: [
+        Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+        const SizedBox(width: 6),
+        Text(category.name,
+            style: TextStyle(
+                fontSize: 12, fontWeight: FontWeight.w700, color: color)),
+      ]),
     );
   }
 }

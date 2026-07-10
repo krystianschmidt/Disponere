@@ -7,6 +7,7 @@
 // dasselbe Interface hängen und gegen dieselben Tests/Fixtures laufen lassen.
 
 import 'dart:math' as math;
+import 'dart:typed_data';
 
 import 'package:disponere/core/result.dart';
 import 'package:disponere/core/text/text_utils.dart' as text_utils;
@@ -20,13 +21,17 @@ import 'package:disponere/domain/services/transcription_service.dart';
 // ─────────────────────────────────────────────────────────────────────────
 
 /// Liefert pro `audioPath` ein vorbereitetes Transkript (statt echtem STT).
-/// Mit `failWith` lässt sich ein Transkriptionsfehler erzwingen.
-class FakeTranscriptionService implements TranscriptionService {
+/// Mit `failWith` lässt sich ein Transkriptionsfehler erzwingen. Implementiert
+/// auch [LivePreviewTranscriber] (wegwerfbare Live-Vorschau) — je Aufruf wird
+/// `previewText` zurückgegeben.
+class FakeTranscriptionService
+    implements TranscriptionService, LivePreviewTranscriber {
   FakeTranscriptionService({
     Map<String, String>? byPath,
     this.fallback,
     this.failWith,
     this.available = true,
+    this.previewText = '',
   }) : _byPath = byPath ?? const {};
 
   /// Bequemer Konstruktor für Tests mit nur einem Transkript.
@@ -34,14 +39,17 @@ class FakeTranscriptionService implements TranscriptionService {
       : _byPath = const {},
         fallback = transcript,
         failWith = null,
-        available = true;
+        available = true,
+        previewText = '';
 
   final Map<String, String> _byPath;
   final String? fallback;
   final Object? failWith;
   final bool available;
+  final String previewText;
 
   final List<String> transcribedPaths = [];
+  final List<int> previewByteCounts = [];
 
   @override
   Future<Result<String>> transcribe(String audioPath) async {
@@ -56,6 +64,13 @@ class FakeTranscriptionService implements TranscriptionService {
 
   @override
   Future<bool> isAvailable() async => available;
+
+  @override
+  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le) async {
+    previewByteCounts.add(pcm16le.length);
+    if (failWith != null) return Err(failWith!);
+    return Ok(previewText);
+  }
 }
 
 // ─────────────────────────────────────────────────────────────────────────

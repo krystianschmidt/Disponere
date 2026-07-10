@@ -16,10 +16,21 @@ void vlog(String message) {
   if (kVerboseLog) debugPrint(message);
 }
 
+/// Gate für die **Live-Kategorie-Chips** während der Aufnahme („WIRD ERKANNT").
+/// Das Live-Transkript (Text) läuft off-main im STT-Worker → ruckelfrei. Der
+/// e5-Classifier läuft aber auf dem MAIN-Isolate; Live-Klassifikation addiert
+/// Main-Thread-Last. Deshalb standardmäßig AUS — am Gerät einschalten, wenn die
+/// Aufnahme dabei flüssig bleibt:
+///   flutter build apk --release --dart-define=DISPONERE_LIVE_CATEGORIES=true
+/// TODO(phase2): Classifier in ein eigenes Worker-Isolate (wie STT) → dann kann
+///   die Live-Kategorie-Cadence feiner werden und dieses Gate ggf. entfallen.
+const bool kLivePreviewCategories =
+    bool.fromEnvironment('DISPONERE_LIVE_CATEGORIES', defaultValue: false);
+
 /// Build-Tag — menschenlesbares Etikett, WAS dieser Build enthält. Bei jedem
 /// Build mit relevanten Änderungen hochzählen. Wird im Log UND auf der Startseite
 /// angezeigt (zusammen mit [kBuildTime]).
-const String kBuildTag = '2026-07-08.29 (Lern-Vorsatz „… zu tun lernen" keine Aufgabe (Geräte-Wiederkehrer) · Finanzen-Schwelle 0,009 wirkt: 6/9 Drift weg, 1 harter Rest bleibt Edit-Sache · öhm raus · „Ich darf das nicht vergessen" keine Aufgabe · Aufgabe→Notiz-Link · Zurück→Aufnehmen)';
+const String kBuildTag = '2026-07-10.35 (Live-Transkript Whisper-Tuning gegen Lag: numThreads 2→4 (Decode ~0,6×→schneller, wirkt auch auf Stopp-Transkript), Puffer-Kappung 20→8 s (bricht Stau-Spirale), Stille-Schwelle 0,08→0,10 + Pause 500→300 ms (feuerte nie, Sprech-Lulls lagen bei 0,13–0,22))';
 
 /// Build-ZEITSTEMPEL — der TRUST-ANKER für „welcher Build läuft?". Wird beim
 /// Bauen automatisch injiziert:

@@ -68,8 +68,21 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
 9. **AP-8 Multi-Device-Verifikation** — zwei Geräte, Backend-Zeilen auf Chiffrat prüfen.
 
 **Zusätzlich (nicht in AP-0…8, aber Phase-2-Kandidaten):**
-- **Live-Transkript** (Pseudo-Live, chunked Whisper) — 2026-07-04 aus Phase 1 herausgehalten; nur am
-  Gerät baubar/prüfbar. Platzhalter „Hört zu …" existiert.
+- **Live-Transkript** (Pseudo-Live, chunked Whisper) — ✅ **am Gerät abgenommen** (Build
+  `2026-07-10.35`). Whisper dekodiert im STT-Worker-Isolate in ~1,2-s-Intervallen das seit der
+  letzten **Sprechpause** aufgenommene PCM (Silence-segmentiert): der `SilenceTracker`
+  ([lib/core/audio/silence_tracker.dart](../../lib/core/audio/silence_tracker.dart), RMS-VAD über den
+  vorhandenen `pcmChunkLevel`) committet die fertige Phrase an einer Pause → **kein Mid-Word-Schnitt,
+  kein Wortverlust**; Kappung ~8 s für Dauerreden; **ein** Decode/Tick; Halluzinations-Guards
+  (kurze/stille Puffer nicht dekodieren). Wegwerfbar/nicht persistiert — die maßgebliche
+  `raw_transcript` bleibt der Stopp-Lauf. Reused: warmer Recognizer + `pcm16leToFloat32`.
+  Latenz-Tuning: `numThreads 2→4` (wirkt auch auf den Stopp-Transkript), Kappung/Schwellen kalibriert.
+  **Bewusste Grenze:** nie „sofort" wie Streaming-Tastaturen (Whisper ~0,6× Echtzeit + nicht
+  streaming); echtes Wort-für-Wort = **Streaming-Transducer** (sherpa `OnlineRecognizer`) als 2.
+  Modell, zurückgestellt (Lizenz/Pro-Sprache). **Verworfene Sackgassen** (nicht neu versuchen):
+  LocalAgreement-2 + proportionales Zeit-Trimmen (sherpa/Whisper liefert keine Wort-Zeitstempel →
+  Wörter verschwanden) und Slice-Commit (Mid-Word-Schnitte → Whisper zerfällt). **Live-Kategorie-Chips**
+  optional/gegatet (`DISPONERE_LIVE_CATEGORIES`, Default AUS; e5 auf Main-Isolate, `TODO(phase2)`).
 - **Mehrsprachigkeit** — kompletter Plan in [Mehrsprachigkeit_Plan.md](Mehrsprachigkeit_Plan.md)
   (`language`-Achse + Settings-Sprachauswahl; kein Modell-Retraining nötig).
 - **Transkription in ein Isolate** — Whisper-Decoding blockiert aktuell den Main-Isolate (UI-Ruckler).

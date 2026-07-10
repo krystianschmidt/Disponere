@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:disponere/core/audio/pcm_utils.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/services/transcription_service.dart';
@@ -33,7 +34,8 @@ const _minFileSizes = {
 // alle anderen whisper_*-Ordner.
 const _modelDirName = 'whisper_small';
 
-class SherpaTranscriptionService implements TranscriptionService {
+class SherpaTranscriptionService
+    implements TranscriptionService, LivePreviewTranscriber {
   @override
   Future<bool> isAvailable() async {
     try {
@@ -79,6 +81,23 @@ class SherpaTranscriptionService implements TranscriptionService {
     }
   }
 
+  // ── Live-Vorschau (Pseudo-Live, wegwerfbar) ────────────────────────────────
+  // Dekodiert EIN ≤30-s-PCM-Fenster im SELBEN Worker/Recognizer wie der finale
+  // Lauf: (a) UI bleibt flüssig (Decode off-main), (b) der Recognizer ist beim
+  // Stopp schon warm. Der Worker verarbeitet seriell → keine Reentrancy mit dem
+  // finalen Decode. Ergebnis wird NIE persistiert (Pipeline-Kontrakt Stufe 0).
+  @override
+  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le) async {
+    try {
+      await _ensureModel();
+      final dir = await _modelDir();
+      final text = await _previewInWorker(dir.path, pcm16le);
+      return Ok(text);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
   // ── Worker-Isolate ────────────────────────────────────────────────────────
   // Whisper-Decoding lief auf dem MAIN-Isolate → die UI fror ein (der
   // Ladekreis stand, bis das Transkript fertig war — Geräte-Befund 2026-07-06).
@@ -102,24 +121,42 @@ class SherpaTranscriptionService implements TranscriptionService {
   Future<String> _transcribeInWorker(String modelDir, String audioPath) async {
     final worker = await _ensureWorker();
     final reply = ReceivePort();
-    worker.send([modelDir, audioPath, reply.sendPort]);
+    worker.send(['file', modelDir, audioPath, reply.sendPort]);
+    final result = await reply.first;
+    if (result is String) return result;
+    throw StateError('STT-Worker: $result');
+  }
+
+  Future<String> _previewInWorker(String modelDir, Uint8List pcm) async {
+    final worker = await _ensureWorker();
+    final reply = ReceivePort();
+    worker.send(['pcm', modelDir, pcm, reply.sendPort]);
     final result = await reply.first;
     if (result is String) return result;
     throw StateError('STT-Worker: $result');
   }
 
   // Einstieg des Worker-Isolates: eigene FFI-Bindings, Recognizer lazy und
-  // dauerhaft. Antworten: String = Transkript, [err, message] = Fehler.
+  // dauerhaft. Getaggte Nachrichten:
+  //   ['file', modelDir, audioPath, reply] → voller Datei-Decode (30-s-Fenster)
+  //   ['pcm',  modelDir, Uint8List, reply] → ein Fenster-Decode (Live-Vorschau)
+  // Antworten: String = Transkript, [err, message] = Fehler.
   static void _workerMain(SendPort ready) {
     sherpa.initBindings();
     sherpa.OfflineRecognizer? recognizer;
     final commands = ReceivePort();
     ready.send(commands.sendPort);
     commands.listen((msg) {
-      final [String modelDir, String audioPath, SendPort reply] = msg as List;
+      final list = msg as List;
+      final tag = list[0] as String;
+      final modelDir = list[1] as String;
+      final reply = list[3] as SendPort;
       try {
         recognizer ??= _createRecognizer(modelDir);
-        reply.send(_decode(recognizer!, audioPath));
+        final text = tag == 'pcm'
+            ? _decodePreview(recognizer!, list[2] as Uint8List)
+            : _decode(recognizer!, list[2] as String);
+        reply.send(text);
       } catch (e) {
         reply.send(['err', e.toString()]);
       }
@@ -138,7 +175,11 @@ class SherpaTranscriptionService implements TranscriptionService {
         ),
         tokens: '$modelDirPath/tokens.txt',
         modelType: 'whisper',
-        numThreads: 2,
+        // 4 Threads statt 2: Whisper-Decode ist auf dem Gerät ~0,6× Echtzeit
+        // (Geräte-Log: 36 s Audio → 23 s Decode). Mehr Threads beschleunigen den
+        // Live-Vorschau-Decode UND den finalen Stopp-Lauf spürbar. Läuft im
+        // Worker-Isolate → keine UI-Last. Geräte-Floor (2021+, 6–8 Kerne) trägt das.
+        numThreads: 4,
       ),
     );
     return sherpa.OfflineRecognizer(config);
@@ -193,12 +234,8 @@ class SherpaTranscriptionService implements TranscriptionService {
     // liefern kein Audio → leeres Transkript statt Range-Crash bei sublist(44).
     if (bytes.length <= 44) return '';
     final pcm = bytes.sublist(44); // WAV-Header (44 Byte) überspringen
-    final total = pcm.length ~/ 2;
-    final samples = Float32List(total);
-    for (var i = 0; i < total; i++) {
-      final s16 = (pcm[i * 2 + 1] << 8) | pcm[i * 2]; // little-endian s16
-      samples[i] = (s16 > 32767 ? s16 - 65536 : s16) / 32768.0;
-    }
+    final samples = pcm16leToFloat32(pcm);
+    final total = samples.length;
 
     // Whispers Encoder ist auf 30 s fixiert — längere Audios würden sonst
     // abgeschnitten. Daher in ≤30-s-Fenster (mit 0,5 s Überlappung gegen
@@ -221,6 +258,23 @@ class SherpaTranscriptionService implements TranscriptionService {
     }
 
     return parts.join(' ').trim();
+  }
+
+  // Live-Vorschau: EIN Fenster rohes PCM (S16LE, Mono, 16 kHz, OHNE WAV-Header,
+  // ≤30 s — der Aufrufer beschneidet den Puffer an Sprechpausen). Kein Chunking,
+  // ein einziger Decode → niedrige Latenz. `_deduplicateRepetitions` als
+  // Whisper-Halluzinations-Schutz (looping-Wiederholungen). Ergebnis ist
+  // wegwerfbar (nicht persistieren).
+  static String _decodePreview(
+      sherpa.OfflineRecognizer recognizer, Uint8List pcm) {
+    if (pcm.length < 2) return '';
+    final samples = pcm16leToFloat32(pcm);
+    final stream = recognizer.createStream();
+    stream.acceptWaveform(samples: samples, sampleRate: 16000);
+    recognizer.decode(stream);
+    final text = recognizer.getResult(stream).text.trim();
+    stream.free();
+    return text.isEmpty ? '' : _deduplicateRepetitions(text);
   }
 
   Future<Directory> _modelDir() async {
