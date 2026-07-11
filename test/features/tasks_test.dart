@@ -11,11 +11,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/in_memory_repository.dart';
+import '../support/l10n_app.dart';
 
 Future<void> _pump(WidgetTester tester, InMemoryJournalRepository repo) async {
   await tester.pumpWidget(ProviderScope(
     overrides: [repositoryProvider.overrideWithValue(repo)],
-    child: const MaterialApp(home: TasksScreen()),
+    child: l10nApp(const TasksScreen()),
   ));
   await tester.pumpAndSettle();
 }

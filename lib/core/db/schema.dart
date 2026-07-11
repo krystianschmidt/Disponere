@@ -23,6 +23,9 @@ const kSchema = Schema([
     // Kurze Stichpunkte als JSON: [{"text":"…","categoryId":"…"}]
     Column.text('summary'),
     Column.text('status'),
+    // Sprache der Aufnahme (ISO-639-1). Neue Spalte → Alt-Zeilen liefern NULL,
+    // der Mapper behandelt das als 'de' (Altbestand ist deutsch).
+    Column.text('language'),
   ]),
   Table('statements', [
     Column.text('recording_id'),

@@ -6,6 +6,7 @@ import 'package:disponere/features/settings/appearance_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/l10n_app.dart';
 
 Future<ProviderContainer> _pump(WidgetTester tester) async {
   // Große Test-Fläche, damit alle 6 Theme-Kacheln sichtbar/tippbar sind
@@ -19,7 +20,7 @@ Future<ProviderContainer> _pump(WidgetTester tester) async {
   addTearDown(container.dispose);
   await tester.pumpWidget(UncontrolledProviderScope(
     container: container,
-    child: const MaterialApp(home: AppearanceScreen()),
+    child: l10nApp(const AppearanceScreen()),
   ));
   await tester.pump();
   return container;

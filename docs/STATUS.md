@@ -6,8 +6,8 @@
 > **Vollständiges Arbeitsprotokoll Phase 0/1** (jede Runde, verworfene Ansätze, Geräte-Befunde):
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
-**Letztes Update:** 2026-07-10 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 begonnen**
-**Basis-Build:** `2026-07-10.35` · **238 Tests grün** · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-11 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 begonnen**
+**Basis-Build:** `2026-07-11.36` · **238 Tests grün** · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
@@ -20,7 +20,9 @@ verschlüsselt, offline. DoD-Checkliste komplett: [Qualitaetspruefung_Phase1.md]
 **Phase 2 läuft** — das Geräte-Unabhängige ist vorgezogen und steht: **Edit-Modus** (Text
 editieren, Wort-/Passagen-Markierung pro Kategorie, Kategorie-Korrektur, Summary neu generieren),
 **Aufgaben-Tab** (auto + manuell, „Zur Notiz"-Link), **Kategorien + Unterkategorien**,
-Android-Zurück-Navigation, Wellenform aus echtem PCM-Pegel.
+Android-Zurück-Navigation, Wellenform aus echtem PCM-Pegel, **Live-Transkript** (Silence-
+segmentiert, am Gerät abgenommen) und **Mehrsprachigkeit v1** (6 Sprachen de/en/es/fr/it/pt:
+Settings-Auswahl steuert UI + Pipeline; [Plan/Details](phase2/Mehrsprachigkeit_Plan.md)).
 
 **Vollständiger Stand + Reihenfolge des Offenen:** [phase2/Uebergabe_Phase2.md](phase2/Uebergabe_Phase2.md).
 
@@ -29,8 +31,11 @@ Android-Zurück-Navigation, Wellenform aus echtem PCM-Pegel.
 Phase-2-Kern beginnen — Reihenfolge in der [Übergabe](phase2/Uebergabe_Phase2.md) §3 /
 [Implementierung](phase2/Implementierung_Phase2_MultiDevice-E2EE.md) (AP-0…AP-8):
 **AP-0 stabile User-Identität → AP-1 Crypto-Layer → AP-2 E2EE-Repräsentation** (alles ohne
-Backend testbar), dann Sync/Backend/QR. Parallel möglich: Markdown-Export (AP-7-Rest),
-[Mehrsprachigkeit](phase2/Mehrsprachigkeit_Plan.md), Live-Transkript.
+Backend testbar), dann Sync/Backend/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
+Mehrsprachigkeit v1 ✅ und Live-Transkript ✅ sind fertig; **Geräte-Test Mehrsprachigkeit
+durchgeführt (2026-07-11, EN/ES/FR/IT):** STT + Cleanup in allen vier Sprachen funktionsfähig
+(muttersprachlich, keine Übersetzung); **Klassifikation bei Sprachwechsel ist der offene Punkt**
+(strukturelle Über-Ablehnung, s.u. + [Mehrsprachigkeit_Plan §Geräte-Befund](phase2/Mehrsprachigkeit_Plan.md)).
 
 ## Bekannte Lücken / Baustellen (weiterhin offen)
 
@@ -51,6 +56,14 @@ Backend testbar), dann Sync/Backend/QR. Parallel möglich: Markdown-Export (AP-7
 - **`cleanupOldModels()` ist best-effort** — bei stillem Fehlschlag alte Modell-Dateien manuell (App-Deinstall).
 - **Klassifikator-Rest-Grenze** — mehrdeutige Einzelsätze kippen am Gerät durch int8-Drift knapp
   daneben; nicht schwellbar, Korrektur via Edit-Modus (siehe [Übergabe](phase2/Uebergabe_Phase2.md) §4).
+- **Mehrsprachigkeit v1-Grenzen** (dokumentiert, kein Bug): Auto-Aufgaben nur Deutsch
+  (`TODO(phase3)` LLM-Task-Schritt); Kategorie-Namen wechseln bei Sprachwechsel nicht mit
+  (Nutzer-Daten, Seed-Sprache persistiert); Tests decken nur Deutsch ab (non-de-`LanguageConfig`s
+  ohne Auto-Test). **Klassifikation bei Seed-Sprache ≠ Aufnahme-Sprache (Geräte-Befund 2026-07-11):**
+  Prototypen bleiben in der Seed-Sprache, Neutral-Referenz/Query wechseln → gleichsprachige Neutral-
+  Referenz gewinnt systematisch → non-de-Aufnahmen fast alle „ohne Kategorie". Fix + sauberer Test-
+  weg in [Mehrsprachigkeit_Plan §Geräte-Befund](phase2/Mehrsprachigkeit_Plan.md) (Phase 3, erst mit
+  Gold-Set je Sprache). STT + Cleanup non-de dagegen **funktionsfähig** (Geräte-bestätigt).
 - **Diagnose-Logs geben Nutzerinhalt aus** — per `kVerboseLog` gegatet, Default an fürs Testen;
   Produktion: `--dart-define=DISPONERE_VERBOSE=false`.
 

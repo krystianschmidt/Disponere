@@ -232,27 +232,28 @@ class InMemoryJournalRepository implements JournalRepository {
   }
 
   @override
-  Future<Result<void>> seedDefaultCategories(String userId) async {
+  Future<Result<void>> seedDefaultCategories(String userId,
+      {String language = 'de'}) async {
+    final defaults = defaultCategoriesFor(language);
     // Seed-once (wie das echte Repo): schon Kategorien da → nur die
     // Beschreibungen (Classifier-Prototypen = App-Config, im UI nicht
     // editierbar) auf den aktuellen Code-Stand ziehen; Name/Farbe (Nutzer-
     // Edits) bleiben. Zuordnung über sort_order — wie PowersyncJournalRepository.
     if (_categories.values.any((c) => c.userId == userId)) {
-      for (var i = 0; i < defaultCategories.length; i++) {
+      for (var i = 0; i < defaults.length; i++) {
         final match = _categories.values
             .where((c) => c.userId == userId && c.sortOrder == i)
             .firstOrNull;
-        if (match != null &&
-            match.description != defaultCategories[i].description) {
+        if (match != null && match.description != defaults[i].description) {
           _categories[match.id] =
-              match.copyWith(description: defaultCategories[i].description);
+              match.copyWith(description: defaults[i].description);
         }
       }
       _changes.add(null);
       return const Ok(null);
     }
-    for (var i = 0; i < defaultCategories.length; i++) {
-      final cat = defaultCategories[i];
+    for (var i = 0; i < defaults.length; i++) {
+      final cat = defaults[i];
       final id = 'seed-$userId-$i';
       _categories[id] = Category(
         id: id,

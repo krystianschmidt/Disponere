@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:disponere/core/lang/language_config.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/domain/services/cleanup_service.dart';
@@ -59,8 +60,10 @@ class GemmaCleanupService implements CleanupService {
   }
 
   @override
-  Future<Result<CleanupResult>> clean(String rawText) async {
+  Future<Result<CleanupResult>> clean(String rawText,
+      {String language = 'de'}) async {
     try {
+      final cfg = languageConfigFor(language);
       if (!await isAvailable()) {
         return Err(StateError('Qwen-Modell nicht installiert — zuerst herunterladen'));
       }
@@ -74,7 +77,7 @@ class GemmaCleanupService implements CleanupService {
       // zerlegen — jedes passt sicher in den ekv1280-Kontext. Stücke einzeln
       // bereinigen, dann zusammenfügen. Frische Session pro Stück (Sessions
       // akkumulieren Verlauf → Bias).
-      final chunks = _chunkBySentences(rawText, 450);
+      final chunks = _chunkBySentences(rawText, 450, cfg);
       final cleanedParts = <String>[];
 
       for (final chunk in chunks) {
@@ -83,7 +86,7 @@ class GemmaCleanupService implements CleanupService {
           final session = await model.createSession();
           try {
             final prompt =
-                kCleanupPromptTemplate.replaceFirst('{{TRANSKRIPT}}', chunk);
+                cfg.cleanupPrompt.replaceFirst('{{TRANSKRIPT}}', chunk);
             await session.addQueryChunk(Message.text(text: prompt, isUser: true));
             final buffer = StringBuffer();
             await for (final c in session.getResponseAsync()) {
@@ -98,12 +101,12 @@ class GemmaCleanupService implements CleanupService {
           debugPrint('[GemmaCleanup] Stück-Fehler: $e');
         }
 
-        cleanedParts.add(acceptCleanedChunk(raw, chunk));
+        cleanedParts.add(acceptCleanedChunk(raw, chunk, cfg));
       }
 
       final cleaned = cleanedParts.join(' ').trim();
       final finalCleaned = cleaned.isEmpty ? rawText : cleaned;
-      final segments = _splitSentences(finalCleaned);
+      final segments = splitSentences(finalCleaned, language: language);
 
       debugPrint('[GemmaCleanup] ${chunks.length} Stück(e) → cleaned '
           '${finalCleaned.length} chars');
@@ -118,8 +121,10 @@ class GemmaCleanupService implements CleanupService {
   }
 
   @override
-  Future<Result<List<String>>> summarize(List<String> keySentences) async {
+  Future<Result<List<String>>> summarize(List<String> keySentences,
+      {String language = 'de'}) async {
     try {
+      final cfg = languageConfigFor(language);
       final sentences =
           keySentences.map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
       if (sentences.isEmpty) return const Ok([]);
@@ -135,7 +140,7 @@ class GemmaCleanupService implements CleanupService {
       final numbered = [
         for (var i = 0; i < sentences.length; i++) '${i + 1}. ${sentences[i]}',
       ].join('\n');
-      final prompt = kSummaryPromptTemplate
+      final prompt = cfg.summaryPrompt
           .replaceFirst('{{N}}', '${sentences.length}')
           .replaceFirst('{{SAETZE}}', numbered);
 
@@ -153,7 +158,7 @@ class GemmaCleanupService implements CleanupService {
         await session.close();
       }
 
-      final accepted = acceptSummary(raw, sentences.length);
+      final accepted = acceptSummary(raw, sentences.length, cfg);
       if (accepted == null) {
         return Err(StateError('Summary unbrauchbar (Anzahl/Sprache) — Fallback'));
       }
@@ -161,7 +166,7 @@ class GemmaCleanupService implements CleanupService {
       // Quellsatz. Behält die guten Verdichtungen, ersetzt nur die erfundenen.
       return Ok([
         for (var i = 0; i < accepted.length; i++)
-          relateOrFallback(accepted[i], sentences[i]),
+          relateOrFallback(accepted[i], sentences[i], cfg),
       ]);
     } catch (e, st) {
       return Err(e, stackTrace: st);
@@ -174,9 +179,13 @@ class GemmaCleanupService implements CleanupService {
   /// (kaputtes JSON/leer → Rohstück; Übersetzung ins Englische → Rohstück, sonst
   /// kippt der Eintrag und die deutsche e5-Klassifikation bricht ein). Öffentlich
   /// für Unit-Tests.
-  static String acceptCleanedChunk(String raw, String originalChunk) {
-    final part = _parseCleaned(raw);
-    if (part == null || part.isEmpty || !looksGerman(part)) return originalChunk;
+  static String acceptCleanedChunk(String raw, String originalChunk,
+      [LanguageConfig? config]) {
+    final cfg = config ?? languageConfigFor('de');
+    final part = _parseCleaned(raw, cfg);
+    if (part == null || part.isEmpty || !looksLikeLanguage(part, cfg)) {
+      return originalChunk;
+    }
     // Anti-Überkondensierung: das kleine LLM verdichtet lange Sprech-Sätze
     // gelegentlich zu grammatisch kaputten Fragmenten, die Fakten verlieren —
     // am Gerät belegt (2026-07-06): „Das werde ich auf jeden Fall noch tun, dass
@@ -206,12 +215,14 @@ class GemmaCleanupService implements CleanupService {
   /// `null` → die Pipeline fällt auf die wörtlichen Sätze zurück (faithful).
   /// Genau diese Logik nutzt `summarize()` — hier ausgelagert für Host-Tests.
   /// Öffentlich für Unit-Tests.
-  static List<String>? acceptSummary(String raw, int expectedCount) {
+  static List<String>? acceptSummary(String raw, int expectedCount,
+      [LanguageConfig? config]) {
+    final cfg = config ?? languageConfigFor('de');
     final bullets = parseBullets(raw);
     if (bullets == null ||
         bullets.length != expectedCount ||
         bullets.any((b) => b.trim().isEmpty) ||
-        !looksGerman(bullets.join(' '))) {
+        !looksLikeLanguage(bullets.join(' '), cfg)) {
       return null;
     }
     return [for (final b in bullets) fixMojibake(b.trim())];
@@ -223,30 +234,23 @@ class GemmaCleanupService implements CleanupService {
   /// gelegentlich das Few-Shot-BEISPIEL aus dem Prompt ab („Streit mit Frau
   /// wegen Geld"); der Guard ersetzt so eine erfundene Verdichtung durch den
   /// wörtlichen Satz (faithful). Öffentlich für Unit-Tests.
-  static String relateOrFallback(String bullet, String source) =>
-      sharesContentWord(bullet, source) ? bullet : source;
+  static String relateOrFallback(String bullet, String source,
+          [LanguageConfig? config]) =>
+      sharesContentWord(bullet, source, config) ? bullet : source;
 
   /// True, wenn [a] und [b] mindestens ein Inhaltswort teilen (Wörter ab 4
-  /// Zeichen ohne häufige Funktions-/Füllwörter). Öffentlich für Unit-Tests.
-  static bool sharesContentWord(String a, String b) {
-    final wb = _contentWords(b);
-    return _contentWords(a).any(wb.contains);
+  /// Zeichen ohne häufige Funktions-/Füllwörter der Sprache). Stoppwörter +
+  /// Wortzeichenklasse kommen aus der [LanguageConfig]. Öffentlich für Unit-Tests.
+  static bool sharesContentWord(String a, String b, [LanguageConfig? config]) {
+    final cfg = config ?? languageConfigFor('de');
+    final wb = _contentWords(b, cfg);
+    return _contentWords(a, cfg).any(wb.contains);
   }
 
-  static const _stopWords = <String>{
-    'oder', 'aber', 'denn', 'dann', 'auch', 'noch', 'sehr', 'mehr', 'wegen',
-    'etwas', 'einfach', 'schon', 'ganz', 'dass', 'weil', 'wenn', 'hier', 'nach',
-    'über', 'unter', 'eine', 'einen', 'einem', 'einer', 'eines', 'diese',
-    'dieser', 'dieses', 'habe', 'hatte', 'wollte', 'sein', 'seine', 'mein',
-    'meine', 'meiner', 'meinem', 'meinen', 'mich', 'mir', 'dich', 'dir', 'sich',
-    'wieder', 'immer', 'heute', 'wurde', 'worden', 'gewesen', 'richtig',
-    'total', 'echt', 'voll', 'halt', 'also', 'irgendwie',
-  };
-
-  static Set<String> _contentWords(String s) => s
+  static Set<String> _contentWords(String s, LanguageConfig cfg) => s
       .toLowerCase()
-      .split(RegExp(r'[^a-zäöüß0-9]+'))
-      .where((w) => w.length >= 4 && !_stopWords.contains(w))
+      .split(cfg.wordSplitPattern)
+      .where((w) => w.length >= 4 && !cfg.stopWords.contains(w))
       .toSet();
 
   // Parst ein JSON-String-Array aus der Modell-Antwort (schneidet von '[' bis ']').
@@ -266,30 +270,19 @@ class GemmaCleanupService implements CleanupService {
     }
   }
 
-  // Grobe Deutsch-Heuristik gegen Qwens gelegentliches Übersetzen: überwiegen
-  // typische englische Funktionswörter die deutschen, gilt der Text als nicht
-  // deutsch → Fallback auf den wörtlichen Satz. Öffentlich für Unit-Tests.
-  static bool looksGerman(String s) {
-    final t = ' ${s.toLowerCase()} ';
-    const en = [
-      ' the ', ' and ', ' is ', ' was ', ' to ', ' of ', ' with ', ' today ',
-      ' feel ', ' work ', ' my ', ' i ',
-    ];
-    const de = [
-      ' und ', ' ich ', ' der ', ' die ', ' das ', ' mit ', ' war ', ' heute ',
-      ' nicht ', ' ein ', ' mich ', ' mir ',
-    ];
-    final enHits = en.where(t.contains).length;
-    final deHits = de.where(t.contains).length;
-    return deHits >= enHits;
-  }
+  // Übersetzungs-Guard gegen Qwens gelegentliches Übersetzen — die Mechanik
+  // (Ziel-Marker ≥ Gegen-Marker + CJK-Reject) lebt sprach-generisch in
+  // core/lang/language_config.dart (looksLikeLanguage). Dieser Wrapper bleibt
+  // für die bestehenden Deutsch-Tests. Öffentlich für Unit-Tests.
+  static bool looksGerman(String s) =>
+      looksLikeLanguage(s, languageConfigFor('de'));
 
   // Parst nur `cleaned` aus der Modell-Antwort. Robust gegen Markdown-Fences/
   // Prefixe (schneidet vom ersten '{' bis zum letzten '}'). null bei kaputtem
   // JSON → Caller behält das Rohstück. Die Segmente kommen NICHT vom Modell,
   // sondern aus dem Satz-Split des kombinierten cleaned. Eine Summary liefert
   // das LLM bewusst nicht — die baut die Pipeline extraktiv.
-  static String? _parseCleaned(String raw) {
+  static String? _parseCleaned(String raw, LanguageConfig cfg) {
     var text = raw.trim();
     final start = text.indexOf('{');
     final end = text.lastIndexOf('}');
@@ -298,8 +291,10 @@ class GemmaCleanupService implements CleanupService {
     try {
       final decoded = jsonDecode(text);
       if (decoded is! Map) return null;
-      return stripFillers(stripAnnotations(
-          fixMojibake((decoded['cleaned'] as String?)?.trim() ?? '')));
+      return stripFillers(
+          stripAnnotations(
+              fixMojibake((decoded['cleaned'] as String?)?.trim() ?? '')),
+          cfg);
     } catch (_) {
       return null;
     }
@@ -346,29 +341,16 @@ class GemmaCleanupService implements CleanupService {
   /// dem Prompt überlassen — sie können Sinn tragen, und „die KI interpretiert
   /// nicht". Einzelwörter nur klein geschrieben, um imperatives/satzinitiales
   /// „Halt" nicht zu treffen. Öffentlich für Unit-Tests.
-  static String stripFillers(String s) {
-    var out = s
-        // Denkpausen-/Zögerlaute (ähm, äh, öhm, öh, hm, mhm …) — INHALTSLEER,
-        // darum deterministisch raus. Der Prompt listet sie zwar, aber das LLM
-        // lässt sie am langen Geräte-Text durch (Befund 2026-07-08: „…ganz
-        // bewusst ähm einen harten Cut", „Muss ich echt öhm dringender…"). WICHTIG:
-        // Dart-`\b` ist ASCII-only, „\bä…" matcht NIE (ä ist kein \w) → dann würde
-        // fälschlich nur „hm" aus „ähm" gegriffen und ein „ä" bliebe stehen. Darum
-        // eigene Buchstaben-Grenzen MIT Umlauten. Das verhindert Wort-Treffer wie
-        // „ihm", „Ohm", „Rhythmus". Auch Mehrfachvokale („äähm", „hmm").
-        .replaceAll(
-            RegExp(r'(?<![A-Za-zÄÖÜäöüß])(?:ä+h+m*|ö+h+m*|hm+|mhm+)(?![A-Za-zÄÖÜäöüß])',
-                caseSensitive: false),
-            ' ')
-        // Mehrwort-Hedges: „(ja) ich sag(e) mal", „sag(e) ich mal".
-        .replaceAll(
-            RegExp(r'\b(?:ja\s+)?ich\s+sag(?:e)?\s+mal\b',
-                caseSensitive: false),
-            ' ')
-        .replaceAll(
-            RegExp(r'\bsag(?:e)?\s+ich\s+mal\b', caseSensitive: false), ' ')
-        // Einzelne, eindeutige Füllwörter (nur klein, Wortgrenzen).
-        .replaceAll(RegExp(r'\b(?:halt|quasi|sozusagen)\b'), ' ');
+  static String stripFillers(String s, [LanguageConfig? config]) {
+    // Die Muster (Zögerlaute/Hedges/eindeutige Füllwörter) kommen pro Sprache
+    // aus der LanguageConfig — die de-Muster sind byte-identisch zu den
+    // früheren Regexen hier (inkl. der Umlaut-Grenzen-Falle: Dart-\b ist
+    // ASCII-only, Details am de-Eintrag in language_config.dart).
+    final cfg = config ?? languageConfigFor('de');
+    var out = s;
+    for (final p in cfg.fillerPatterns) {
+      out = out.replaceAll(p, ' ');
+    }
     // Aufräumen: Leerzeichen vor Satzzeichen, Komma-Dopplungen, Mehrfach-Spaces.
     out = out
         .replaceAllMapped(RegExp(r'\s+([.,!?])'), (m) => m.group(1)!)
@@ -379,8 +361,9 @@ class GemmaCleanupService implements CleanupService {
   }
 
   // Zerlegt Text an Satzgrenzen in Stücke bis ~maxChars.
-  static List<String> _chunkBySentences(String text, int maxChars) {
-    final sentences = _splitSentences(text);
+  static List<String> _chunkBySentences(
+      String text, int maxChars, LanguageConfig cfg) {
+    final sentences = splitSentences(text, language: cfg.code);
     if (sentences.isEmpty) return [text];
     final chunks = <String>[];
     final buf = StringBuffer();
@@ -395,72 +378,17 @@ class GemmaCleanupService implements CleanupService {
     if (buf.isNotEmpty) chunks.add(buf.toString().trim());
     return chunks.isEmpty ? [text] : chunks;
   }
-
-  // Satz-Split (geteilter Helfer, core/text/text_utils.dart): jeder Satz ist ein
-  // wörtlicher Teilstring von cleaned (für die garantierte Inline-Färbung).
-  static List<String> _splitSentences(String text) => splitSentences(text);
 }
 
-// Prompt-Template — hier zentral gepflegt. Der clean()-Prompt liefert NUR
-// cleaned (deutscher Fließtext); Segmente bildet der Code per Satz-Split.
-// Die Zusammenfassung verdichtet ein zweiter Prompt (summarize()) die bereits
-// EINGEORDNETEN Kernaussagen zu je einem knappen Stichpunkt — mit Deutsch-Guard
-// und wörtlichem Fallback (siehe summarize()). Früher rein extraktiv; jetzt
-// „auf den Punkt" per LLM, aber abgesichert (die KI verdichtet vorhandene
-// Aussagen, sie erfindet keine — Guards verwerfen Halluzinationen/Übersetzungen).
-//
-// Cleaned-Prompt ist STRIKT WÖRTLICH getrimmt (lokal gegen qwen2.5:1.5b greedy am
-// echten Geräte-Transkript verifiziert). Frühere „umformulieren/glätten"-Varianten
-// verleiteten das Modell auf langem/gechunktem Text zum Verdichten und Umdichten:
-// Fakten fielen weg („im Stau"), Wörter kippten („zur Abend gegessen" → „zusammen-
-// gezogen"), und es entstanden falsche Kausalketten. Daher: so WENIG wie möglich
-// ändern, nur Füllwörter + eindeutige Grammatik/Zeichen, KEINE neuen Zusammenhänge,
-// lange Run-on-Sätze in kurze Sätze TRENNEN (hilft auch der Klassifikation).
-// SYNC: identisch zu scratchpad/cleanup_probe.py (dortige Werkbank ist der Prüfstand).
-// Rechtschreib-Korrektur (2026-07-06): „Rechtschreibung" steht bewusst in der
-// STRENGEN „nur eindeutige Fehler"-Regel — minimal-invasiv, um das Modell nicht
-// zum freien Umformulieren einzuladen. Spot-Check (Ollama-Proxy): „baim artzt"→
-// „beim Arzt", „das"→„dass", „gemuse"→„Gemüse" ✓ bei erhaltenen Fakten.
-// Messbarkeits-Befund dabei: Ollama ist trotz temperature 0/top_k 1 NICHT
-// lauf-stabil (KV-Cache-Zustand) — einzelne Suite-Läufe taugen nicht als
-// A/B-Beweis für Prompt-Nuancen; die Werkbank pinnt jetzt seed=42, die finale
-// Wahrheit bleibt das Gerät (echtes .task-Modell).
-const kCleanupPromptTemplate = '''
-Du bereinigst ein wörtliches Transkript einer gesprochenen deutschen Tagebuch-Notiz. Antworte NUR mit einem JSON-Objekt {"cleaned": "..."} auf Deutsch (niemals übersetzen).
-
-Regeln für "cleaned" — ändere so WENIG wie möglich, übernimm den Text so WÖRTLICH wie möglich:
-- Entferne nur Füllwörter (ähm, äh, öhm, öh, hm, mhm, halt, also, ja, genau, einfach, echt, voll, irgendwie, eben, quasi, sozusagen, sag ich mal) und wörtliche Wiederholungen/Versprecher.
-- Korrigiere nur eindeutige Fehler in Rechtschreibung, Grammatik, Satzzeichen und Groß-/Kleinschreibung.
-- Verändere KEIN Wort, das einen Fakt trägt. Fasse NICHTS zusammen, kürze NICHTS, erfinde NICHTS, deute NICHTS.
-- Baue KEINE neuen Zusammenhänge: füge kein "weil"/"da"/"denn" ein, das im Original nicht steht.
-- Teile sehr lange Sätze mit mehreren Aussagen in EINZELNE kurze Sätze (an "und"/"dann"/"denn"), aber ohne den Wortlaut zu ändern.
-- Ist eine Stelle unklar, abgebrochen oder unverständlich, übernimm sie möglichst WÖRTLICH — rate NICHT und erfinde keinen Ersatz.
-- Behalte Reihenfolge und Anzahl der Aussagen bei. Entferne Geräusch-Anmerkungen (*Sie schreit*, [Musik]).
-
-Beispiel:
-Rohtext: "ähm also heute hatte ich voll den streit mit meiner frau wegen dem geld und danach bin ich joggen ja so war das eben"
-Antwort: {"cleaned":"Heute hatte ich Streit mit meiner Frau wegen dem Geld. Danach bin ich joggen gegangen."}
-
-Antworte NUR mit dem JSON-Objekt, ohne weiteren Text.
-
-Rohtext: {{TRANSKRIPT}}
-''';
-
-// Summary-Prompt: verdichtet die eingeordneten Kernaussagen 1:1 zu je einem
-// knappen Stichpunkt (gleiche Anzahl/Reihenfolge → die Pipeline behält Kategorie
-// & Farbe pro Bullet). Deutsch erzwungen; Guards in summarize() verwerfen falsche
-// Anzahl oder Übersetzungen und fallen auf den wörtlichen Satz zurück.
-const kSummaryPromptTemplate = '''
-Du fasst die Kernaussagen einer deutschen Tagebuch-Notiz zu Stichpunkten zusammen. Bringe JEDEN der folgenden {{N}} Sätze auf EINEN kurzen, prägnanten deutschen Stichpunkt — auf den Punkt, ohne Füllwörter, ohne Nebensatz-Ballast. Erfinde nichts, ergänze nichts, deute nichts. Antworte NUR mit einem JSON-Array aus GENAU {{N}} Strings, in gleicher Reihenfolge, auf Deutsch (niemals übersetzen).
-
-Beispiel:
-Sätze:
-1. Heute hatte ich ziemlich Streit mit meiner Frau wegen dem Geld.
-2. Danach bin ich noch eine Runde joggen gegangen.
-Antwort: ["Streit mit Frau wegen Geld","Joggen gewesen"]
-
-Sätze:
-{{SAETZE}}
-
-Antworte NUR mit dem JSON-Array.
-''';
+// Die Prompt-Templates (Cleanup + Summary) leben jetzt pro Sprache in
+// core/lang/language_config.dart — die deutschen sind dort BYTE-IDENTISCH
+// hierher umgezogen (Mehrsprachigkeits-Umbau 2026-07-10), inklusive der
+// hart erarbeiteten Prompt-Historie als Kommentar:
+// - Cleaned-Prompt STRIKT WÖRTLICH getrimmt (frühere „umformulieren"-Varianten
+//   verdichteten/umdichteten auf langem Chunk-Text — Fakten fielen weg).
+// - Rechtschreib-Korrektur bewusst in der STRENGEN „nur eindeutige Fehler"-Regel.
+// - SYNC: der deutsche Prompt ist identisch zu scratchpad/cleanup_probe.py
+//   (Werkbank = Prüfstand; Ollama trotz greedy nicht lauf-stabil → seed=42,
+//   finale Wahrheit ist das Gerät mit echtem .task-Modell).
+// - Summary verdichtet 1:1 (gleiche Anzahl/Reihenfolge → Kategorie/Farbe pro
+//   Bullet bleibt), Guards verwerfen falsche Anzahl/Übersetzungen.

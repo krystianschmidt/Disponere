@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:dart_sentencepiece_tokenizer/dart_sentencepiece_tokenizer.dart';
+import 'package:disponere/core/lang/language_config.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/services/classifier.dart';
@@ -43,19 +44,11 @@ String _p(String t) => 'passage: $t';
 // Entscheidung statt absoluter Schwelle — die hat bei e5 nicht getrennt).
 // Bewusst ANDERE Formulierungen als die Test-Neutralfälle (faire Generalisierung).
 // Enthält auch Tagebuch-Rahmung/Meta-Narration (Begrüßung, „ich spreche jetzt
-// ins Mikro", „ich erzähle von meinem Tag", „ich fange mal an") — diese trugen
-// keine Kategorie, rutschten aber ohne Referenz knapp über die Marge auf
-// Zufalls-Kategorien (Finanzen/Beziehungen). Paraphrasen der echten Geräte-Sätze,
-// nicht identisch — die Originale liegen im Neutral-Testset (test_data.dart).
-const _neutralExamples =
-    'Wie läuft es so bei dir? Es geht mir soweit ganz okay. '
-    'Mehr gibt es dazu eigentlich nicht zu sagen. Heute war ein ganz gewöhnlicher Tag. '
-    'Im Großen und Ganzen war alles normal. Ja, das passt schon so. '
-    'Nichts Besonderes ist heute passiert. Alles läuft seinen gewohnten Gang. '
-    'Einen schönen guten Abend zusammen. Ich spreche hier einfach mal frei ins Mikrofon. '
-    'Ich halte kurz fest, wie mein Tag heute so war. Ich fange mal ganz vorne an zu erzählen. '
-    'Wie gesagt, ich erzähle jetzt einfach ein bisschen von meinem Tag. '
-    'Das kann ich auf jeden Fall so sagen.';
+// ins Mikro" …) — diese trugen keine Kategorie, rutschten aber ohne Referenz
+// knapp über die Marge auf Zufalls-Kategorien. Paraphrasen der echten
+// Geräte-Sätze; Originale im Neutral-Testset (test_data.dart).
+// Die Sätze leben pro Sprache in core/lang/language_config.dart
+// (neutralExamples) — die deutschen dort byte-identisch zum früheren Stand.
 
 // Mindest-Vorsprung (score − neutralScore) der besten Kategorie gegenüber der
 // neutralen Referenz, ab dem eingeordnet wird. Am Gold-Set per Margen-Sweep
@@ -79,10 +72,19 @@ const kNeutralMargin = 0.004;
 /// würde Recall in allen Kategorien kosten). Vom Nutzer bewusst gewählt (0,009).
 const kFinanzenNeutralMargin = 0.009;
 
+/// Die Finanz-Kategorie in allen App-Sprachen (lokalisierte Default-Seeds) —
+/// für die strengere Finanzen-Marge. Nutzer-Umbenennungen hebeln den Boden aus
+/// (bewusst: die Marge gehört zur DEFAULT-Kategorie, nicht zum Namen an sich).
+const kFinanceCategoryNames = {
+  'Finanzen', 'Finances', 'Finanzas', 'Finanze', 'Finanças',
+};
+
 /// Neutral-Vorsprung, den [categoryName] mindestens braucht, um eingeordnet zu
 /// werden. Finanzen strenger (siehe [kFinanzenNeutralMargin]).
 double neutralMarginFor(String categoryName) =>
-    categoryName == 'Finanzen' ? kFinanzenNeutralMargin : kNeutralMargin;
+    kFinanceCategoryNames.contains(categoryName)
+        ? kFinanzenNeutralMargin
+        : kNeutralMargin;
 
 /// Prototyp-Text einer Kategorie. Für die App-Defaults ist das die handgetunte
 /// [Category.description] (mehrere Beispielsätze). **Nutzer-angelegte** Kategorien
@@ -164,10 +166,13 @@ class EmbeddingClassifier implements Classifier {
   }
 
   @override
-  Future<void> warmUp(List<Category> categories) async {
+  Future<void> warmUp(List<Category> categories,
+      {String language = 'de'}) async {
     await _ensureLoaded();
 
-    final sig = _signature(categories);
+    // Sprache in der Signatur: ein Sprachwechsel baut die Neutral-Referenz
+    // (sprach-spezifisch) neu — sonst bliebe der alte Centroid gecacht.
+    final sig = '$language¶${_signature(categories)}';
     if (sig == _protoSig) return; // Prototypen sind aktuell (inkl. Name/Subs/Beschreibung)
 
     _prototypes.clear();
@@ -176,7 +181,8 @@ class EmbeddingClassifier implements Classifier {
       // Mikro-Yield: hält den Event-Loop während des CPU-intensiven Bettenens offen
       await Future<void>.delayed(Duration.zero);
     }
-    _neutralProto = _embedPrototype(_neutralExamples);
+    _neutralProto =
+        _embedPrototype(languageConfigFor(language).neutralExamples);
     await Future<void>.delayed(Duration.zero);
     _protoSig = sig;
   }
@@ -184,13 +190,14 @@ class EmbeddingClassifier implements Classifier {
   @override
   Future<Result<ClassificationResult>> classify(
     String statement,
-    List<Category> categories,
-  ) async {
+    List<Category> categories, {
+    String language = 'de',
+  }) async {
     try {
       // Immer warmUp: baut die Prototypen nur neu, wenn sich die Kategorien
       // (Name/Beschreibung/Subs) geändert haben — sonst früher Return. So greift
       // eine neu angelegte/bearbeitete Kategorie ohne separaten Aufruf.
-      await warmUp(categories);
+      await warmUp(categories, language: language);
       if (_prototypes.isEmpty) {
         return Err(StateError('Keine Kategorie-Prototypen — warmUp() aufrufen'));
       }

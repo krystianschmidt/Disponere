@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:disponere/core/theme/app_palette.dart';
 
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/theme/app_colors.dart';
 import 'package:disponere/data/classifier/embedding_classifier.dart';
 import 'package:disponere/data/cleanup/gemma_cleanup_service.dart';
@@ -9,6 +10,7 @@ import 'package:disponere/data/transcription/sherpa_transcription_service.dart';
 import 'package:disponere/features/onboarding/onboarding_screen.dart';
 import 'package:disponere/features/onboarding/onboarding_store.dart';
 import 'package:disponere/features/shell/shell_screen.dart';
+import 'package:disponere/l10n/app_localizations.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -41,9 +43,23 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
 
   Future<void> _run() async {
     try {
-      // Warte auf verschlüsselte DB, seede Default-Kategorien (idempotent)
+      // Warte auf verschlüsselte DB, seede Default-Kategorien (idempotent).
+      // SEED-Sprache: beim allerersten Start = aktuelle Sprach-Einstellung,
+      // danach fest persistiert — ein späterer Sprachwechsel fasst die
+      // Kategorien (Namen + kalibrierte e5-Prototypen) bewusst NICHT an.
       await ref.read(databaseProvider.future);
-      await ref.read(repositoryProvider).seedDefaultCategories('local');
+      final seedStore = SeedLanguageStore();
+      final stored = await seedStore.load();
+      final String seedLang;
+      if (stored == null) {
+        seedLang = ref.read(languageProvider);
+        await seedStore.save(seedLang);
+      } else {
+        seedLang = stored;
+      }
+      await ref
+          .read(repositoryProvider)
+          .seedDefaultCategories('local', language: seedLang);
 
       // Transiente Instanzen nur für Verfügbarkeits-Check / Download —
       // der Riverpod-Singleton bleibt unberührt; er initialisiert Session
@@ -165,12 +181,12 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
                       color: context.colors.text,
                       letterSpacing: -0.5)),
               const SizedBox(height: 6),
-              Text('Einmalige Einrichtung · Modelle werden geladen',
+              Text(AppLocalizations.of(context)!.setupSubtitle,
                   style: TextStyle(fontSize: 14, color: context.colors.textMut)),
               const SizedBox(height: 36),
               _ModelCard(
                 icon: Icons.mic_rounded,
-                title: 'Sprache → Text',
+                title: AppLocalizations.of(context)!.modelStt,
                 subtitle: 'Whisper small · ~358 MB',
                 status: _whisper,
                 progress: null,
@@ -178,7 +194,7 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
               const SizedBox(height: 12),
               _ModelCard(
                 icon: Icons.label_rounded,
-                title: 'Klassifizierung',
+                title: AppLocalizations.of(context)!.modelClassify,
                 subtitle: 'e5-base ONNX · ~266 MB',
                 status: _e5,
                 progress: null,
@@ -186,7 +202,7 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
               const SizedBox(height: 12),
               _ModelCard(
                 icon: Icons.auto_fix_high_rounded,
-                title: 'Bereinigung',
+                title: AppLocalizations.of(context)!.modelCleanup,
                 subtitle: 'Qwen 2.5 1.5B · ~1.6 GB',
                 status: _qwen,
                 progress: _qwen == _Ms.downloading ? _qwenProgress : null,
@@ -328,7 +344,7 @@ class _Footer extends StatelessWidget {
         ),
         const SizedBox(width: 8),
         Text(
-          'Alles geschieht lokal · Keine Cloud · Kein Tracking',
+          AppLocalizations.of(context)!.setupFooter,
           style: TextStyle(fontSize: 12, color: context.colors.textDim),
         ),
       ],
@@ -354,7 +370,7 @@ class _ErrorView extends StatelessWidget {
               Icon(Icons.error_outline_rounded,
                   size: 48, color: AppColors.coral),
               const SizedBox(height: 20),
-              Text('Einrichtung fehlgeschlagen',
+              Text(AppLocalizations.of(context)!.setupFailed,
                   style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
@@ -378,7 +394,7 @@ class _ErrorView extends StatelessWidget {
                         color: context.colors.accent.withValues(alpha: 0.4)),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Text('Erneut versuchen',
+                  child: Text(AppLocalizations.of(context)!.retryLabel,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                           fontSize: 15,

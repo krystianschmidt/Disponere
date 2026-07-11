@@ -1,5 +1,7 @@
 // Gemeinsame Text-Helfer für die Pipeline (Cleanup + Klassifikation).
 
+import 'package:disponere/core/lang/language_config.dart';
+
 /// Satz-Split für Segmentierung und Inline-Färbung. **Jeder Rückgabe-String ist
 /// ein wörtlicher Teilstring von [text]** — Voraussetzung dafür, dass die UI die
 /// klassifizierten Stellen zuverlässig im Fließtext einfärben kann.
@@ -9,11 +11,16 @@
 /// Anführungszeichen). So bleibt „ein bisschen... ...spürtig" EIN Segment statt
 /// in Bruchstücke zu zerfallen. Reine Satzzeichen-Fragmente fallen raus. Die
 /// Liste kann leer sein — Caller entscheidet über einen Fallback (z.B. [text]).
-List<String> splitSentences(String text) {
+///
+/// [language] wählt die Sprach-Muster (Satzanfangs-Zeichenklasse, Konjunktions-/
+/// Adverb-Listen) aus der LanguageConfig — Default Deutsch, dort byte-identisch
+/// zu den früheren Regexen dieses Files.
+List<String> splitSentences(String text, {String language = 'de'}) {
+  final cfg = languageConfigFor(language);
   final sentences = text
-      .split(RegExp(r'(?<=[.!?])\s+(?=[A-ZÄÖÜ0-9"„])'))
+      .split(cfg.sentenceSplitPattern)
       .map((s) => s.trim())
-      .where((s) => RegExp(r'[A-Za-zÄÖÜäöüß0-9]').hasMatch(s))
+      .where((s) => cfg.meaningfulCharPattern.hasMatch(s))
       .toList();
   // Feinere Segmentierung: unabhängige Teilsätze an STARKEN Klausel-Grenzen
   // (Komma + „und/dann/aber/oder/sondern/denn") trennen. So ergibt ein Satz mit
@@ -23,7 +30,7 @@ List<String> splitSentences(String text) {
   // an Konjunktion + Satzanfangs-Wort trennen (_splitRunOn).
   return [
     for (final s in sentences)
-      for (final c in _splitClauses(s)) ..._splitRunOn(c)
+      for (final c in _splitClauses(s, cfg)) ..._splitRunOn(c, cfg)
   ];
 }
 
@@ -32,9 +39,9 @@ List<String> splitSentences(String text) {
 /// ganz. Der Konnektor entfällt; jeder Teil bleibt ein wörtlicher Teilstring
 /// (Voraussetzung für die Inline-Färbung). Konjunktion klein + mit Leerzeichen
 /// danach → „undankbar"/Eigennamen werden nicht getroffen.
-List<String> _splitClauses(String sentence) {
+List<String> _splitClauses(String sentence, LanguageConfig cfg) {
   final parts = sentence
-      .split(RegExp(r',\s+(?:und|dann|aber|oder|sondern|denn)\s+'))
+      .split(cfg.clauseSplitPattern)
       .map((p) => p.trim())
       .toList();
   if (parts.length < 2) return [sentence];
@@ -53,11 +60,7 @@ const kRunOnSegmentChars = 100;
 // markiert einen NEUEN unabhängigen Teilsatz auch OHNE Komma („…gegangen und
 // deshalb denke ich…"). Bewusst kein blankes „und" (würde Aufzählungen wie
 // „Datenschutz und Eigenständigkeit" oder „meine Frau und ich" zerreißen).
-final RegExp _runOnBoundary = RegExp(
-  r'\s+(?:und|aber|oder|denn)\s+'
-  r'(?=(?:ich|du|er|sie|es|wir|ihr|man|dann|danach|deshalb|darum|jetzt|heute|seitdem|seither|außerdem|anschließend)\b)',
-  caseSensitive: false,
-);
+// Das Muster kommt pro Sprache aus der LanguageConfig (runOnBoundaryPattern).
 
 int _wordCount(String s) =>
     s.split(RegExp(r'\s+')).where((w) => w.isNotEmpty).length;
@@ -92,11 +95,11 @@ List<({int start, int end, int phraseIndex})> matchPhrasesInOrder(
 /// Konnektor entfällt (wie beim Komma-Split); jedes Stück bleibt ein wörtlicher
 /// Teilstring (Voraussetzung für die Inline-Färbung). Kurze Segmente und lange
 /// Ein-Aussage-Sätze (keine gültige Grenze) bleiben unangetastet.
-List<String> _splitRunOn(String part) {
+List<String> _splitRunOn(String part, LanguageConfig cfg) {
   if (part.length < kRunOnSegmentChars) return [part];
   final out = <String>[];
   var start = 0;
-  for (final m in _runOnBoundary.allMatches(part)) {
+  for (final m in cfg.runOnBoundaryPattern.allMatches(part)) {
     if (m.start <= start) continue;
     final left = part.substring(start, m.start).trim();
     final right = part.substring(m.end).trim();

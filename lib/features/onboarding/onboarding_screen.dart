@@ -4,6 +4,7 @@ import 'package:disponere/core/theme/app_palette.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Geführte Einführung (Design-Mockup: Onboarding) — 5 ANIMIERTE Schritte:
 /// Sprechen (Puls + Wellenform) → Bereinigen (durchgestrichene Füllwörter →
@@ -18,20 +19,8 @@ class OnboardingScreen extends StatefulWidget {
   State<OnboardingScreen> createState() => _OnboardingScreenState();
 }
 
-const _titles = <String>[
-  'Sprich einfach los',
-  'Automatisch bereinigt',
-  'Von selbst einsortiert',
-  'Aufgaben inklusive',
-  'Alles bleibt privat',
-];
-const _texts = <String>[
-  'Statt zu tippen sprichst du frei aus, was dir durch den Kopf geht. Die App hört direkt auf dem Gerät zu.',
-  'Füllwörter und Versprecher fliegen raus — dein Text bleibt, nur klarer und lesbarer.',
-  'Deine Gedanken landen in farbigen Lebensbereichen. Die KI ordnet nur — sie bewertet und coacht nicht.',
-  'Was du erledigen willst, sammelst du im Aufgaben-Tab und hakst es ab.',
-  'Kein Konto, keine Cloud, kein Tracking. Alles wird verschlüsselt auf deinem Gerät gespeichert.',
-];
+// 5 Schritte; Titel/Texte kommen lokalisiert aus den ARB-Dateien (Getter im State).
+const _stepCount = 5;
 
 class _OnboardingScreenState extends State<OnboardingScreen>
     with TickerProviderStateMixin {
@@ -39,7 +28,17 @@ class _OnboardingScreenState extends State<OnboardingScreen>
   late final AnimationController _wave; // Wellenform
   int _step = 0;
 
-  bool get _isLast => _step == _titles.length - 1;
+  bool get _isLast => _step == _stepCount - 1;
+
+  List<String> get _titles {
+    final l10n = AppLocalizations.of(context)!;
+    return [l10n.obTitle1, l10n.obTitle2, l10n.obTitle3, l10n.obTitle4, l10n.obTitle5];
+  }
+
+  List<String> get _texts {
+    final l10n = AppLocalizations.of(context)!;
+    return [l10n.obText1, l10n.obText2, l10n.obText3, l10n.obText4, l10n.obText5];
+  }
 
   @override
   void initState() {
@@ -83,7 +82,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                           behavior: HitTestBehavior.opaque,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-                            child: Text('Überspringen',
+                            child: Text(AppLocalizations.of(context)!.skipLabel,
                                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.textDim)),
                           ),
                         ),
@@ -125,7 +124,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
               Row(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  for (var i = 0; i < _titles.length; i++)
+                  for (var i = 0; i < _stepCount; i++)
                     AnimatedContainer(
                       duration: const Duration(milliseconds: 250),
                       margin: const EdgeInsets.symmetric(horizontal: 4),
@@ -145,7 +144,10 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   width: double.infinity,
                   padding: const EdgeInsets.symmetric(vertical: 16),
                   decoration: BoxDecoration(color: context.colors.text, borderRadius: BorderRadius.circular(16)),
-                  child: Text(_isLast ? "Los geht's" : 'Weiter',
+                  child: Text(
+                      _isLast
+                          ? AppLocalizations.of(context)!.letsGoLabel
+                          : AppLocalizations.of(context)!.nextLabel,
                       textAlign: TextAlign.center,
                       style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: context.colors.bg)),
                 ),
@@ -257,11 +259,11 @@ class _CleanViz extends StatelessWidget {
             TextSpan(
               style: TextStyle(fontSize: 15, height: 1.8, color: context.colors.textDim),
               children: [
-                TextSpan(text: 'ähm ', style: TextStyle(decoration: TextDecoration.lineThrough, color: context.colors.textFaint)),
-                TextSpan(text: 'heute Morgen war ich '),
-                TextSpan(text: 'so irgendwie ', style: TextStyle(decoration: TextDecoration.lineThrough, color: context.colors.textFaint)),
-                TextSpan(text: 'nervös '),
-                TextSpan(text: 'ähm', style: TextStyle(decoration: TextDecoration.lineThrough, color: context.colors.textFaint)),
+                TextSpan(text: '${AppLocalizations.of(context)!.obCleanFillerA} ', style: TextStyle(decoration: TextDecoration.lineThrough, color: context.colors.textFaint)),
+                TextSpan(text: '${AppLocalizations.of(context)!.obCleanKeepA} '),
+                TextSpan(text: '${AppLocalizations.of(context)!.obCleanFillerB} ', style: TextStyle(decoration: TextDecoration.lineThrough, color: context.colors.textFaint)),
+                TextSpan(text: '${AppLocalizations.of(context)!.obCleanKeepB} '),
+                TextSpan(text: AppLocalizations.of(context)!.obCleanFillerA, style: TextStyle(decoration: TextDecoration.lineThrough, color: context.colors.textFaint)),
               ],
             ),
             textAlign: TextAlign.center,
@@ -270,7 +272,7 @@ class _CleanViz extends StatelessWidget {
           Icon(Icons.arrow_downward_rounded, size: 22, color: context.colors.textFaint),
           const SizedBox(height: 14),
           _rise(
-            Text('Heute Morgen war ich nervös vor der Präsentation.',
+            Text(AppLocalizations.of(context)!.obCleanResult,
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 17, height: 1.5, fontWeight: FontWeight.w500, color: context.colors.textSoft)),
           ),
@@ -295,11 +297,11 @@ class _SortViz extends StatelessWidget {
             TextSpan(
               style: TextStyle(fontSize: 16, height: 1.65, color: context.colors.textSoft),
               children: [
-                const TextSpan(text: 'Heute war ich '),
-                TextSpan(text: 'nervös', style: TextStyle(color: Color(AppColors.catMentalHealth.toARGB32()), fontWeight: FontWeight.w600)),
-                const TextSpan(text: ' — danach die '),
-                TextSpan(text: 'Schicht am Café', style: TextStyle(color: Color(AppColors.catWork.toARGB32()), fontWeight: FontWeight.w600)),
-                const TextSpan(text: ' klären.'),
+                TextSpan(text: AppLocalizations.of(context)!.obSortA),
+                TextSpan(text: AppLocalizations.of(context)!.obSortB, style: TextStyle(color: Color(AppColors.catMentalHealth.toARGB32()), fontWeight: FontWeight.w600)),
+                TextSpan(text: AppLocalizations.of(context)!.obSortC),
+                TextSpan(text: AppLocalizations.of(context)!.obSortD, style: TextStyle(color: Color(AppColors.catWork.toARGB32()), fontWeight: FontWeight.w600)),
+                TextSpan(text: AppLocalizations.of(context)!.obSortE),
               ],
             ),
             textAlign: TextAlign.center,
@@ -310,8 +312,8 @@ class _SortViz extends StatelessWidget {
             spacing: 9,
             runSpacing: 8,
             children: [
-              _pop(0, const _Tag(color: AppColors.catMentalHealth, label: 'Gefühle')),
-              _pop(180, const _Tag(color: AppColors.catWork, label: 'Arbeit')),
+              _pop(0, _Tag(color: AppColors.catMentalHealth, label: AppLocalizations.of(context)!.obTagFeelings)),
+              _pop(180, _Tag(color: AppColors.catWork, label: AppLocalizations.of(context)!.obTagWork)),
             ],
           ),
         ],
@@ -331,7 +333,7 @@ class _TaskViz extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Text('…ich muss noch im Café anrufen wegen der Schicht.',
+          Text(AppLocalizations.of(context)!.obTaskSentence,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 16, height: 1.65, color: context.colors.textSoft)),
           const SizedBox(height: 18),
@@ -353,7 +355,7 @@ class _TaskViz extends StatelessWidget {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: Text('Im Café anrufen',
+                  child: Text(AppLocalizations.of(context)!.obTaskItem,
                       style: TextStyle(fontSize: 15, color: context.colors.textSoft)),
                 ),
                 Container(
@@ -362,7 +364,7 @@ class _TaskViz extends StatelessWidget {
                     color: AppColors.catWork.withValues(alpha: 0.14),
                     borderRadius: BorderRadius.circular(999),
                   ),
-                  child: Text('Aufgabe',
+                  child: Text(AppLocalizations.of(context)!.obTaskBadge,
                       style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: AppColors.catWork)),
                 ),
               ]),

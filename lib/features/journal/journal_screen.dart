@@ -1,6 +1,8 @@
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/l10n/date_text.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/domain/models/category.dart';
+import 'package:disponere/l10n/app_localizations.dart';
 import 'package:disponere/domain/models/journal_entry.dart';
 import 'package:disponere/features/journal/detail_screen.dart';
 import 'package:flutter/material.dart';
@@ -130,17 +132,16 @@ class _JournalHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final subtitle = count == null || count == 0
-        ? 'Noch keine Einträge'
-        : count == 1
-            ? '1 Eintrag · nach Monat'
-            : '$count Einträge · nach Monat';
+        ? l10n.noEntriesYet
+        : l10n.entriesByMonth(count!);
     return Padding(
       padding: const EdgeInsets.fromLTRB(22, 10, 22, 0),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('Journal',
+          Text(l10n.journalTitle,
               style: TextStyle(
                   fontSize: 26, fontWeight: FontWeight.w600,
                   letterSpacing: -0.3, color: context.colors.text)),
@@ -199,7 +200,7 @@ class _SearchBarState extends State<_SearchBar> {
                 decoration: InputDecoration(
                   isCollapsed: true,
                   border: InputBorder.none,
-                  hintText: 'Kategorie oder Text suchen …',
+                  hintText: AppLocalizations.of(context)!.searchHint,
                   hintStyle: TextStyle(fontSize: 15, color: context.colors.textDim),
                 ),
               ),
@@ -244,7 +245,7 @@ class _CategoryFilterRow extends StatelessWidget {
       child: Row(
         children: [
           _Chip(
-            label: 'Alle',
+            label: AppLocalizations.of(context)!.allFilter,
             color: context.colors.accent,
             selected: selectedId == null,
             onTap: () => onSelect(null),
@@ -288,7 +289,7 @@ class _SubcategoryFilterRow extends StatelessWidget {
       child: Row(
         children: [
           _Chip(
-            label: 'Alle',
+            label: AppLocalizations.of(context)!.allFilter,
             color: color,
             selected: selected == null,
             onTap: () => onSelect(null),
@@ -372,19 +373,15 @@ class _TimeFilterBar extends StatelessWidget {
   final VoidCallback onClearYear;
   final ValueChanged<int?> onMonth;
 
-  static const _mon = [
-    'Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun',
-    'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'
-  ];
-
   @override
   Widget build(BuildContext context) {
     if (entries.isEmpty) return const SizedBox.shrink();
+    final locale = Localizations.localeOf(context).languageCode;
 
     final children = <Widget>[
       Icon(Icons.schedule_rounded, size: 13, color: context.colors.textFaint),
       const SizedBox(width: 4),
-      Text('ZEIT',
+      Text(AppLocalizations.of(context)!.timeLabel,
           style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
               color: context.colors.textFaint, letterSpacing: 0.4)),
       const SizedBox(width: 8),
@@ -408,7 +405,7 @@ class _TimeFilterBar extends StatelessWidget {
       for (final m in months) {
         children.add(_pill(
             context: context,
-            label: _mon[m - 1],
+            label: monthShort(DateTime(2000, m), locale),
             selected: month == m,
             onTap: () => onMonth(month == m ? null : m)));
       }
@@ -468,18 +465,16 @@ class _TimelineList extends StatelessWidget {
   final List<JournalEntry> entries;
   final Map<String, Category> catMap;
 
-  static const _months = [
-    'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
-    'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'
-  ];
-
   @override
   Widget build(BuildContext context) {
+    final locale = Localizations.localeOf(context).languageCode;
     // Nach Monat gruppieren (entries kommen bereits neueste-zuerst sortiert).
     final groups = <String, List<JournalEntry>>{};
     for (final e in entries) {
       final dt = e.recording.createdAt;
-      groups.putIfAbsent('${_months[dt.month - 1]} ${dt.year}', () => []).add(e);
+      groups
+          .putIfAbsent('${monthLong(dt, locale)} ${dt.year}', () => [])
+          .add(e);
     }
 
     final children = <Widget>[];
@@ -535,10 +530,10 @@ class _EmptyJournal extends StatelessWidget {
         children: [
           Icon(Icons.auto_stories_outlined, size: 36, color: context.colors.border3),
           SizedBox(height: 12),
-          Text('Noch keine Einträge',
+          Text(AppLocalizations.of(context)!.noEntriesYet,
               style: TextStyle(fontSize: 15, color: context.colors.textMut)),
-          SizedBox(height: 4),
-          Text('Nimm etwas auf — es erscheint hier.',
+          const SizedBox(height: 4),
+          Text(AppLocalizations.of(context)!.recordSomethingHint,
               style: TextStyle(fontSize: 13, color: context.colors.textFaint)),
         ],
       ),
@@ -560,10 +555,10 @@ class _NoResults extends StatelessWidget {
         children: [
           Icon(Icons.search_off_rounded, size: 36, color: context.colors.border3),
           const SizedBox(height: 12),
-          Text('Keine Einträge gefunden',
+          Text(AppLocalizations.of(context)!.noEntriesFound,
               style: TextStyle(fontSize: 15, color: context.colors.textMut)),
           const SizedBox(height: 4),
-          Text('Anderer Suchbegriff oder Filter?',
+          Text(AppLocalizations.of(context)!.tryOtherSearch,
               style: TextStyle(fontSize: 13, color: context.colors.textFaint)),
           if (onClear != null) ...[
             const SizedBox(height: 16),
@@ -576,7 +571,7 @@ class _NoResults extends StatelessWidget {
                   border: Border.all(color: context.colors.border3),
                   borderRadius: BorderRadius.circular(999),
                 ),
-                child: Text('Filter zurücksetzen',
+                child: Text(AppLocalizations.of(context)!.resetFilter,
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.colors.text2)),
               ),
             ),
@@ -603,16 +598,17 @@ class JournalEntryCard extends StatelessWidget {
   final bool showBullets;
 
   // Karten-Datum wie im Mockup: „Do · 19." (Heute/Gestern/Wochentag · Tag).
-  static String _cardDate(DateTime dt) {
+  static String _cardDate(BuildContext context, DateTime dt) {
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
     final day = DateTime(dt.year, dt.month, dt.day);
-    const wd = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+    final l10n = AppLocalizations.of(context)!;
+    final locale = Localizations.localeOf(context).languageCode;
     final rel = day == today
-        ? 'Heute'
+        ? l10n.todayLabel
         : day == today.subtract(const Duration(days: 1))
-            ? 'Gestern'
-            : wd[dt.weekday - 1];
+            ? l10n.yesterdayLabel
+            : weekdayShort(dt, locale);
     return '$rel · ${dt.day}.';
   }
 
@@ -651,7 +647,7 @@ class JournalEntryCard extends StatelessWidget {
                       Row(children: [
                         Expanded(child: _CategoryNames(cats: cats)),
                         const SizedBox(width: 8),
-                        Text(_cardDate(entry.recording.createdAt),
+                        Text(_cardDate(context, entry.recording.createdAt),
                             style: TextStyle(fontSize: 12, color: context.colors.textDim)),
                       ]),
                       const SizedBox(height: 8),

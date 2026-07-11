@@ -16,6 +16,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/l10n/date_text.dart';
+import '../../l10n/app_localizations.dart';
+
 enum _Tab { summary, clean, raw }
 
 /// Detail-Ansicht eines gespeicherten Eintrags — angelehnt an das Design-Mockup
@@ -183,19 +186,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: context.colors.inset,
-        title: Text('Änderungen verwerfen?'),
-        content: Text(
-            'Du hast Markierungen oder Text geändert. Ohne „Fertig" gehen sie verloren.'),
+        title: Text(AppLocalizations.of(context)!.discardChangesTitle),
+        content: Text(AppLocalizations.of(context)!.discardChangesBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text('Weiter bearbeiten',
+            child: Text(AppLocalizations.of(context)!.keepEditing,
                 style: TextStyle(color: context.colors.text2)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child:
-                Text('Verwerfen', style: TextStyle(color: AppColors.coral)),
+            child: Text(AppLocalizations.of(context)!.discard,
+                style: TextStyle(color: AppColors.coral)),
           ),
         ],
       ),
@@ -242,14 +244,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     for (final s in _statements) {
       final res = await repo.deleteStatement(s.id);
       if (res.isErr) {
-        if (mounted) _showError('Speichern', res.error);
+        if (mounted) _showError(AppLocalizations.of(context)!.save, res.error);
         return;
       }
     }
     for (final s in newStatements) {
       final res = await repo.saveStatement(s);
       if (res.isErr) {
-        if (mounted) _showError('Speichern', res.error);
+        if (mounted) _showError(AppLocalizations.of(context)!.save, res.error);
         return;
       }
     }
@@ -263,7 +265,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       );
       final res = await repo.saveRecording(updated);
       if (res.isErr) {
-        if (mounted) _showError('Speichern', res.error);
+        if (mounted) _showError(AppLocalizations.of(context)!.save, res.error);
         return;
       }
     }
@@ -284,7 +286,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
 
   void _showError(String action, Object error) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$action fehlgeschlagen: $error')),
+      SnackBar(
+          content: Text(
+              AppLocalizations.of(context)!.actionFailed(action, '$error'))),
     );
   }
 
@@ -351,8 +355,11 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     setState(() => _regenBusy = true);
     try {
       final cleanup = ref.read(cleanupProvider);
+      // Sprache der AUFNAHME (nicht der aktuellen Einstellung) — rückwirkende
+      // Verarbeitung bleibt in der Sprache, in der gesprochen wurde.
+      final language = _recording?.language ?? 'de';
       final text = _draftText.trim();
-      final sentences = splitSentences(text);
+      final sentences = splitSentences(text, language: language);
       final segments = sentences.isEmpty ? [text] : sentences;
       // Kategorie pro Segment: das erste markierte Wort im Satz entscheidet
       // (Marks sind wortgenau; Nutzer-Zuordnung gilt als sicher → conf 1.0).
@@ -374,6 +381,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         segments: segments,
         catByIndex: catByIndex,
         confByIndex: {for (final k in catByIndex.keys) k: 1.0},
+        language: language,
       );
       if (!mounted) return;
       setState(() {
@@ -385,7 +393,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     } catch (e) {
       if (!mounted) return;
       setState(() => _regenBusy = false);
-      _showError('Zusammenfassung', e);
+      _showError(AppLocalizations.of(context)!.tabSummary, e);
     }
   }
 
@@ -413,8 +421,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
       ),
       builder: (_) => _CategoryPicker(
-        title: 'Kategorie hinzufügen',
-        subtitle: 'Danach Wörter antippen, um sie zuzuordnen.',
+        title: AppLocalizations.of(context)!.addCategoryTitle,
+        subtitle: AppLocalizations.of(context)!.addCategorySubtitle,
         categories: unused,
       ),
     );
@@ -450,16 +458,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       context: context,
       builder: (_) => AlertDialog(
         backgroundColor: context.colors.inset,
-        title: Text('Eintrag löschen?'),
-        content: Text('Dieser Eintrag wird dauerhaft entfernt.'),
+        title: Text(AppLocalizations.of(context)!.deleteEntryTitle),
+        content: Text(AppLocalizations.of(context)!.deleteEntryBody),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text('Abbrechen', style: TextStyle(color: context.colors.text2)),
+            child: Text(AppLocalizations.of(context)!.cancel,
+                style: TextStyle(color: context.colors.text2)),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text('Löschen', style: TextStyle(color: AppColors.coral)),
+            child: Text(AppLocalizations.of(context)!.delete,
+                style: TextStyle(color: AppColors.coral)),
           ),
         ],
       ),
@@ -479,7 +489,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                 child: CircularProgressIndicator(strokeWidth: 2, color: context.colors.accent))
             : (_error != null || _recording == null)
                 ? Center(
-                    child: Text('Konnte Eintrag nicht laden.\n$_error',
+                    child: Text(
+                        '${AppLocalizations.of(context)!.entryLoadFailed}\n$_error',
                         textAlign: TextAlign.center,
                         style: TextStyle(color: context.colors.textMut)))
                 : _buildContent(_recording!),
@@ -488,9 +499,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   }
 
   Widget _buildContent(Recording rec) {
-    const months = ['Jan','Feb','Mär','Apr','Mai','Jun','Jul','Aug','Sep','Okt','Nov','Dez'];
-    final time = '${rec.createdAt.hour.toString().padLeft(2, '0')}:${rec.createdAt.minute.toString().padLeft(2, '0')}';
-    final date = '${rec.createdAt.day}. ${months[rec.createdAt.month - 1]} ${rec.createdAt.year}';
+    final locale = Localizations.localeOf(context).languageCode;
+    final time = timeHm(rec.createdAt, locale);
+    final date =
+        '${rec.createdAt.day}. ${monthShort(rec.createdAt, locale)} ${rec.createdAt.year}';
     // Freies Text-Tippen = Edit-Modus ohne Pinsel; bei offener Tastatur klappt
     // das obere Chrome ein, damit das Textfeld die volle Höhe bekommt.
     final typingText = _editMode && _brushCatId == null && _tab == _Tab.clean;
@@ -523,7 +535,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                 },
                 child: Row(children: [
                   Icon(Icons.chevron_left_rounded, size: 22, color: context.colors.textMut),
-                  Text('Journal', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: context.colors.textMut)),
+                  Text(AppLocalizations.of(context)!.journalTitle,
+                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: context.colors.textMut)),
                 ]),
               ),
               const Spacer(),
@@ -559,7 +572,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                       Icon(Icons.edit_outlined, size: 15, color: context.colors.textMut),
                       const SizedBox(width: 5),
                     ],
-                    Text(_editMode ? 'Fertig' : 'Bearbeiten',
+                    Text(
+                        _editMode
+                            ? AppLocalizations.of(context)!.doneLabel
+                            : AppLocalizations.of(context)!.editLabel,
                         style: TextStyle(
                             fontSize: 13, fontWeight: FontWeight.w700,
                             color: _editMode ? context.colors.onAccent : context.colors.textMut)),
@@ -640,6 +656,17 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                         markdown: buildEntryMarkdown(
                           recording: rec,
                           categories: _entryCategories(),
+                          language: rec.language,
+                          labels: EntryMarkdownLabels(
+                            date: AppLocalizations.of(context)!.mdDateLabel,
+                            categories:
+                                AppLocalizations.of(context)!.categoriesLabel,
+                            entry: AppLocalizations.of(context)!.mdEntryLabel,
+                            summary: AppLocalizations.of(context)!.tabSummary,
+                            cleaned: AppLocalizations.of(context)!.tabCleaned,
+                            timeSuffix:
+                                AppLocalizations.of(context)!.mdTimeSuffix,
+                          ),
                         ),
                       ),
                 _Tab.raw => Text(rec.rawTranscript,
@@ -684,7 +711,7 @@ class _CleanTabState extends State<_CleanTab> {
   @override
   Widget build(BuildContext context) {
     if (widget.text.isEmpty) {
-      return Text('Kein bereinigter Text vorhanden.',
+      return Text(AppLocalizations.of(context)!.noCleanedText,
           style: TextStyle(fontSize: 16, height: 1.72, color: context.colors.textDim));
     }
     return Column(
@@ -694,9 +721,9 @@ class _CleanTabState extends State<_CleanTab> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            _SubToggle(label: 'Fließtext', active: !_markdown, onTap: () => setState(() => _markdown = false)),
+            _SubToggle(label: AppLocalizations.of(context)!.flowTextLabel, active: !_markdown, onTap: () => setState(() => _markdown = false)),
             const SizedBox(width: 16),
-            _SubToggle(label: 'Markdown', active: _markdown, onTap: () => setState(() => _markdown = true)),
+            _SubToggle(label: AppLocalizations.of(context)!.markdownLabel, active: _markdown, onTap: () => setState(() => _markdown = true)),
           ],
         ),
         const SizedBox(height: 13),
@@ -758,7 +785,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
   void _copy() {
     Clipboard.setData(ClipboardData(text: widget.markdown));
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Markdown kopiert')),
+      SnackBar(content: Text(AppLocalizations.of(context)!.markdownCopied)),
     );
   }
 
@@ -770,9 +797,9 @@ class _MarkdownViewState extends State<_MarkdownView> {
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
-            _SubToggle(label: 'Ansicht', active: !_source, onTap: () => setState(() => _source = false)),
+            _SubToggle(label: AppLocalizations.of(context)!.viewLabel, active: !_source, onTap: () => setState(() => _source = false)),
             const SizedBox(width: 16),
-            _SubToggle(label: 'Quelltext', active: _source, onTap: () => setState(() => _source = true)),
+            _SubToggle(label: AppLocalizations.of(context)!.sourceLabel, active: _source, onTap: () => setState(() => _source = true)),
           ],
         ),
         const SizedBox(height: 12),
@@ -804,8 +831,8 @@ class _MarkdownViewState extends State<_MarkdownView> {
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.copy_rounded, size: 15, color: context.colors.text2),
-              SizedBox(width: 8),
-              Text('Markdown kopieren',
+              const SizedBox(width: 8),
+              Text(AppLocalizations.of(context)!.copyMarkdown,
                   style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: context.colors.text2)),
             ]),
           ),
@@ -1066,7 +1093,8 @@ class _EditHint extends StatelessWidget {
                     style: TextStyle(
                         fontSize: 11.5, height: 1.3, color: context.colors.textMut),
                     children: [
-                      const TextSpan(text: 'Wörter antippen oder wischen für '),
+                      TextSpan(
+                          text: AppLocalizations.of(context)!.brushHintPrefix),
                       TextSpan(
                           text: brush.name,
                           style: TextStyle(
@@ -1077,7 +1105,7 @@ class _EditHint extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                 )
               : Text(
-                  'Tag antippen zum Markieren · Text antippen zum Bearbeiten',
+                  AppLocalizations.of(context)!.editHint,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 11.5, color: context.colors.textMut)),
@@ -1172,8 +1200,8 @@ class _EditTagsRow extends StatelessWidget {
             ),
             child: Row(mainAxisSize: MainAxisSize.min, children: [
               Icon(Icons.add_rounded, size: 14, color: context.colors.textMut),
-              SizedBox(width: 5),
-              Text('Kategorie',
+              const SizedBox(width: 5),
+              Text(AppLocalizations.of(context)!.categoryChipLabel,
                   style: TextStyle(
                       fontSize: 13, fontWeight: FontWeight.w500, color: context.colors.textMut)),
             ]),
@@ -1450,7 +1478,7 @@ class _EditSummaryView extends StatelessWidget {
       children: [
         Row(
           children: [
-            Text('Stichpunkte',
+            Text(AppLocalizations.of(context)!.bulletsLabel,
                 style: TextStyle(
                     fontSize: 12.5, fontWeight: FontWeight.w700,
                     letterSpacing: 0.3, color: context.colors.textDim2)),
@@ -1461,7 +1489,7 @@ class _EditSummaryView extends StatelessWidget {
         const SizedBox(height: 14),
         if (summary.isEmpty)
           Text(
-            'Nach dem Bearbeiten hier neu generieren, um die Stichpunkte an den geänderten Text und die Kategorien anzupassen.',
+            AppLocalizations.of(context)!.regenEmptyHint,
             style: TextStyle(fontSize: 14, height: 1.5, color: context.colors.textMut),
           )
         else
@@ -1498,7 +1526,10 @@ class _RegenAction extends StatelessWidget {
                       strokeWidth: 2, color: context.colors.accent))
               : Icon(Icons.refresh_rounded, size: 14, color: context.colors.text2),
           const SizedBox(width: 6),
-          Text(busy ? 'Wird generiert …' : 'Neu generieren',
+          Text(
+              busy
+                  ? AppLocalizations.of(context)!.generatingLabel
+                  : AppLocalizations.of(context)!.regenerateLabel,
               style: TextStyle(
                   fontSize: 12.5, fontWeight: FontWeight.w600,
                   color: busy ? context.colors.textMut : context.colors.text2)),
@@ -1612,10 +1643,10 @@ class _SubcategoryPicker extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            Text('${category.name} › Unterkategorie',
+            Text(AppLocalizations.of(context)!.subcategoryOf(category.name),
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.text)),
             const SizedBox(height: 3),
-            Text('Optional — wähle eine Unterkategorie.',
+            Text(AppLocalizations.of(context)!.pickSubcategoryHint,
                 style: TextStyle(fontSize: 14, color: c.textMut)),
             const SizedBox(height: 16),
             Wrap(
@@ -1648,7 +1679,7 @@ class _SubcategoryPicker extends StatelessWidget {
                       border: Border.all(color: c.border3),
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: Text('Ohne Unterkategorie',
+                    child: Text(AppLocalizations.of(context)!.withoutSubcategory,
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: c.textMut)),
                   ),
                 ),
@@ -1687,7 +1718,7 @@ class _CategoryTags extends StatelessWidget {
       if (seen.add(s.categoryId)) ids.add(s.categoryId);
     }
     if (ids.isEmpty) {
-      return Text('Keine Kategorien',
+      return Text(AppLocalizations.of(context)!.noCategories,
           style: TextStyle(fontSize: 12, color: context.colors.textDim));
     }
     return Wrap(
@@ -1799,9 +1830,9 @@ class _TabBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(children: [
-        btn('Zusammenfassung', _Tab.summary),
-        btn('Bereinigt', _Tab.clean),
-        btn('Roh', _Tab.raw),
+        btn(AppLocalizations.of(context)!.tabSummary, _Tab.summary),
+        btn(AppLocalizations.of(context)!.tabCleaned, _Tab.clean),
+        btn(AppLocalizations.of(context)!.tabRaw, _Tab.raw),
       ]),
     );
   }
@@ -1817,7 +1848,7 @@ class _SummaryView extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (summary.isEmpty) {
-      return Text('Keine Zusammenfassung.',
+      return Text(AppLocalizations.of(context)!.noSummary,
           style: TextStyle(fontSize: 16, height: 1.5, color: context.colors.textMut));
     }
     return Column(

@@ -52,7 +52,8 @@ class FakeTranscriptionService
   final List<int> previewByteCounts = [];
 
   @override
-  Future<Result<String>> transcribe(String audioPath) async {
+  Future<Result<String>> transcribe(String audioPath,
+      {String language = 'de'}) async {
     transcribedPaths.add(audioPath);
     if (failWith != null) return Err(failWith!);
     final text = _byPath[audioPath] ?? fallback;
@@ -66,7 +67,8 @@ class FakeTranscriptionService
   Future<bool> isAvailable() async => available;
 
   @override
-  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le) async {
+  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le,
+      {String language = 'de'}) async {
     previewByteCounts.add(pcm16le.length);
     if (failWith != null) return Err(failWith!);
     return Ok(previewText);
@@ -106,7 +108,8 @@ class FakeCleanupService implements CleanupService {
   };
 
   @override
-  Future<Result<CleanupResult>> clean(String rawText) async {
+  Future<Result<CleanupResult>> clean(String rawText,
+      {String language = 'de'}) async {
     if (failWith != null) return Err(failWith!);
     if (scripted != null) return Ok(scripted!);
 
@@ -126,7 +129,8 @@ class FakeCleanupService implements CleanupService {
   }
 
   @override
-  Future<Result<List<String>>> summarize(List<String> keySentences) async {
+  Future<Result<List<String>>> summarize(List<String> keySentences,
+      {String language = 'de'}) async {
     if (failWith != null) return Err(failWith!);
     // Deterministische „Verdichtung": Satzzeichen am Ende weg, gleiche Anzahl/
     // Reihenfolge (so bleibt die Kategorie-Zuordnung pro Bullet erhalten).
@@ -210,15 +214,17 @@ class KeywordClassifier implements Classifier {
   };
 
   @override
-  Future<void> warmUp(List<Category> categories) async {
+  Future<void> warmUp(List<Category> categories,
+      {String language = 'de'}) async {
     warmedUp = true;
   }
 
   @override
   Future<Result<ClassificationResult>> classify(
     String statement,
-    List<Category> categories,
-  ) async {
+    List<Category> categories, {
+    String language = 'de',
+  }) async {
     if (failWith != null) return Err(failWith!);
     final text = statement.toLowerCase();
 

@@ -1,4 +1,5 @@
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/result.dart';
@@ -10,6 +11,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 import 'result_screen.dart';
 
 // TODO(perf): Verarbeitung in den Hintergrund verschiebbar machen — der Nutzer
@@ -57,10 +59,14 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
   Object? _error;
 
   late final bool _isText = widget.rawText != null;
-  late final List<String> _steps = [
-    if (!_isText) 'Transkribieren',
-    'Bereinigen', 'Sortieren', 'Zusammenfassen',
-  ];
+  // Getter statt Feld: braucht den BuildContext für die Lokalisierung.
+  List<String> get _steps {
+    final l10n = AppLocalizations.of(context)!;
+    return [
+      if (!_isText) l10n.stepTranscribe,
+      l10n.stepClean, l10n.stepClassify, l10n.stepSummarize,
+    ];
+  }
 
   @override
   void initState() {
@@ -91,6 +97,9 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
       _categories = catsResult.value;
 
       final pipeline = ref.read(pipelineProvider);
+      // Verarbeitungssprache = aktuelle Einstellung (wird am Recording
+      // persistiert; rückwirkende Schritte nutzen recording.language).
+      final language = ref.read(languageProvider);
       final stream = _isText
           ? pipeline.runFromText(
               rawText: widget.rawText!,
@@ -98,6 +107,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
               categories: _categories,
               restrictCategoryId: widget.restrictCategoryId,
               restrictSubcategory: widget.restrictSubcategory,
+              language: language,
             )
           : pipeline.run(
               audioPath: widget.audioPath!,
@@ -105,6 +115,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
               categories: _categories,
               restrictCategoryId: widget.restrictCategoryId,
               restrictSubcategory: widget.restrictSubcategory,
+              language: language,
             );
 
       // Bei Text-Eingabe ist „Transkribieren" nicht in der Liste → Stufen-Index
@@ -188,12 +199,13 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
             const SizedBox(height: 40),
             _statements.isNotEmpty
                 ? Text(
-                    '${_statements.length} Aussage${_statements.length == 1 ? '' : 'n'} sortiert',
+                    AppLocalizations.of(context)!
+                        .statementsSorted(_statements.length),
                     style: TextStyle(
                         fontSize: 13, color: context.colors.accent),
                   )
                 : Text(
-                    'Alles geschieht lokal auf deinem Gerät',
+                    AppLocalizations.of(context)!.allLocalHint,
                     style: TextStyle(fontSize: 13, color: context.colors.textDim),
                   ),
           ],
@@ -340,7 +352,7 @@ class _ProcessingError extends StatelessWidget {
               Icon(Icons.error_outline_rounded,
                   size: 48, color: AppColors.coral),
               const SizedBox(height: 20),
-              Text('Verarbeitung fehlgeschlagen',
+              Text(AppLocalizations.of(context)!.processingFailed,
                   style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
@@ -362,7 +374,7 @@ class _ProcessingError extends StatelessWidget {
                     border: Border.all(color: context.colors.border3),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Text('Zurück',
+                  child: Text(AppLocalizations.of(context)!.backLabel,
                       textAlign: TextAlign.center,
                       style: TextStyle(
                           fontSize: 15,

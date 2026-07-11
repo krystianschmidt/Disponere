@@ -27,6 +27,7 @@ class Recording {
     this.cleanedText,
     this.summary = const [],
     required this.status,
+    this.language = 'de',
   });
 
   final String id;
@@ -45,6 +46,12 @@ class Recording {
 
   final ProcessingStatus status;
 
+  /// Sprache, in der diese Aufnahme verarbeitet wurde (ISO-639-1). Default der
+  /// Nutzer-Einstellung beim Aufnehmen; Altbestand (NULL in der DB) = 'de'.
+  /// Rückwirkende Verarbeitung (z.B. Summary neu generieren) nutzt IMMER diese
+  /// Sprache, nicht die aktuelle Einstellung.
+  final String language;
+
   Recording copyWith({
     String? id,
     String? userId,
@@ -55,6 +62,7 @@ class Recording {
     String? cleanedText,
     List<SummaryBullet>? summary,
     ProcessingStatus? status,
+    String? language,
   }) =>
       Recording(
         id: id ?? this.id,
@@ -66,5 +74,6 @@ class Recording {
         cleanedText: cleanedText ?? this.cleanedText,
         summary: summary ?? this.summary,
         status: status ?? this.status,
+        language: language ?? this.language,
       );
 }

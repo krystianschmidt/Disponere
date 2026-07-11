@@ -13,13 +13,15 @@ import 'package:disponere/domain/services/cleanup_service.dart';
 
 /// Baut die Stichpunkt-Zusammenfassung aus den [segments] des bereinigten
 /// Texts. [catByIndex]/[confByIndex] tragen Kategorie und Confidence der
-/// eingeordneten Segmente (Schlüssel = Segment-Index).
+/// eingeordneten Segmente (Schlüssel = Segment-Index). [language] = Sprache
+/// der Aufnahme (recording.language) — steuert den Summary-Prompt + Guards.
 Future<List<SummaryBullet>> buildSummaryBullets({
   required CleanupService cleanup,
   required List<String> segments,
   required Map<int, String> catByIndex,
   required Map<int, double> confByIndex,
   int maxBullets = 5,
+  String language = 'de',
 }) async {
   int words(int i) => segments[i].trim().split(RegExp(r'\s+')).length;
   // Fragmente (sehr kurze Segmente) meiden — sie wirken zusammenhanglos.
@@ -44,7 +46,8 @@ Future<List<SummaryBullet>> buildSummaryBullets({
   }
   chosen.sort();
 
-  final sumRes = await cleanup.summarize([for (final i in chosen) segments[i]]);
+  final sumRes = await cleanup
+      .summarize([for (final i in chosen) segments[i]], language: language);
   final texts = (sumRes.isOk && sumRes.value.length == chosen.length)
       ? sumRes.value
       : [for (final i in chosen) segments[i]];

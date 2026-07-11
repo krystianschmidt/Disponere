@@ -3,7 +3,8 @@ import 'dart:typed_data';
 import 'package:disponere/core/result.dart';
 
 abstract interface class TranscriptionService {
-  Future<Result<String>> transcribe(String audioPath);
+  /// [language] setzt das Whisper-Sprachflag (ISO-639-1) — Default Deutsch.
+  Future<Result<String>> transcribe(String audioPath, {String language = 'de'});
   Future<bool> isAvailable();
 }
 
@@ -16,8 +17,9 @@ abstract interface class TranscriptionService {
 /// beim Stopp über das vollständige Audio (Pipeline-Kontrakt Stufe 0/1).
 abstract interface class LivePreviewTranscriber {
   /// Dekodiert ein ≤30-s-Fenster rohes PCM (S16LE, Mono, 16 kHz, OHNE
-  /// WAV-Header) und liefert den Vorschau-Text. Fehler → [Err]; der Aufrufer
-  /// behandelt das als stillen no-op (eine kaputte Vorschau darf die Aufnahme
-  /// nie stören).
-  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le);
+  /// WAV-Header) und liefert den Vorschau-Text. [language] = Whisper-Sprachflag
+  /// (wie beim Stopp-Lauf). Fehler → [Err]; der Aufrufer behandelt das als
+  /// stillen no-op (eine kaputte Vorschau darf die Aufnahme nie stören).
+  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le,
+      {String language = 'de'});
 }

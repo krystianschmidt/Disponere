@@ -32,6 +32,13 @@ migrate_working_dir/
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+
+# gen_l10n-Generat: aus den ARB-Quellen (lib/l10n/app_*.arb) reproduzierbar.
+# `generate: true` (pubspec) baut sie bei `flutter pub get`/gen-l10n neu → nicht
+# einchecken (kein generierter Code im Repo, keine Drift). Die .arb-QUELLEN
+# bleiben versioniert. `l10n_untranslated.txt` ist ein reiner Lint-Report.
+/lib/l10n/app_localizations*.dart
+/l10n_untranslated.txt
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/

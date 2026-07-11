@@ -16,6 +16,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fakes.dart';
 import '../support/in_memory_repository.dart';
+import '../support/l10n_app.dart';
 
 Future<InMemoryJournalRepository> _setup(WidgetTester tester) async {
   final repo = InMemoryJournalRepository();
@@ -43,7 +44,7 @@ Future<InMemoryJournalRepository> _setup(WidgetTester tester) async {
       // Für „Zusammenfassung neu generieren" (deterministischer Fake statt LLM).
       cleanupProvider.overrideWithValue(FakeCleanupService()),
     ],
-    child: const MaterialApp(home: DetailScreen(recordingId: 'r1')),
+    child: l10nApp(const DetailScreen(recordingId: 'r1')),
   ));
   // Nicht pumpAndSettle: die Detail-Ansicht hat eine Dauer-Puls-Animation.
   await tester.pump();

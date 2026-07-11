@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:disponere/core/diagnostics.dart';
+import 'package:disponere/core/lang/language_config.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/core/text/task_extraction.dart';
 import 'package:disponere/core/text/text_utils.dart';
@@ -68,8 +69,8 @@ class JournalPipeline {
 
   // Satz-Split (Fallback, wenn Cleanup scheitert) — jeder Satz ein Teilstring.
   // Kernlogik im geteilten Helfer `splitSentences` (core/text/text_utils.dart).
-  static List<String> _splitSentences(String text) {
-    final parts = splitSentences(text);
+  static List<String> _splitSentences(String text, String language) {
+    final parts = splitSentences(text, language: language);
     return parts.isEmpty ? [text] : parts;
   }
 
@@ -83,18 +84,22 @@ class JournalPipeline {
   }
 
   /// Gesprochene Aufnahme: Stufe 1 (STT) + gemeinsame Stufen 2–4.
+  /// [language] = Verarbeitungssprache dieser Aufnahme (aus der Einstellung
+  /// beim Start; wird am Recording persistiert).
   Stream<PipelineEvent> run({
     required String audioPath,
     required String userId,
     required List<Category> categories,
     String? restrictCategoryId,
     String? restrictSubcategory,
+    String language = 'de',
   }) async* {
     final sw = Stopwatch()..start();
 
     // --- Stufe 1: Transkription ---
     yield const PipelineStage(ProcessingStatus.transcribing);
-    final transcriptResult = await transcription.transcribe(audioPath);
+    final transcriptResult =
+        await transcription.transcribe(audioPath, language: language);
     if (transcriptResult.isErr) {
       // Auch im Fehlerfall: Audio-Klartext nicht liegen lassen (harte Regel
       // „niemals unverschlüsselt speichern"). Es gibt keinen Retry-Flow, der
@@ -114,6 +119,7 @@ class JournalPipeline {
       restrictCategoryId: restrictCategoryId,
       restrictSubcategory: restrictSubcategory,
       msTranscribe: sw.elapsedMilliseconds,
+      language: language,
     );
   }
 
@@ -127,6 +133,7 @@ class JournalPipeline {
     required List<Category> categories,
     String? restrictCategoryId,
     String? restrictSubcategory,
+    String language = 'de',
   }) async* {
     final text = rawText.trim();
     if (text.isEmpty) {
@@ -144,6 +151,7 @@ class JournalPipeline {
       restrictCategoryId: restrictCategoryId,
       restrictSubcategory: restrictSubcategory,
       msTranscribe: 0,
+      language: language,
     );
   }
 
@@ -157,6 +165,7 @@ class JournalPipeline {
     required String? restrictCategoryId,
     required String? restrictSubcategory,
     required int msTranscribe,
+    String language = 'de',
   }) async* {
     final recordingId = _uuid.v4();
     final now = DateTime.now();
@@ -200,6 +209,7 @@ class JournalPipeline {
       audioPath: audioPath,
       rawTranscript: rawTranscript,
       status: ProcessingStatus.cleaning,
+      language: language,
     );
     final saveResult = await repository.saveRecording(recording);
     if (saveResult.isErr) {
@@ -216,7 +226,7 @@ class JournalPipeline {
 
     // --- Stufe 3: Cleanup (zusammenhängender Fließtext) ---
     yield const PipelineStage(ProcessingStatus.cleaning);
-    final cleanupResult = await cleanup.clean(rawTranscript);
+    final cleanupResult = await cleanup.clean(rawTranscript, language: language);
     final String cleanedText;
     final List<String> segments;
     if (cleanupResult.isErr) {
@@ -224,7 +234,7 @@ class JournalPipeline {
       // Trotzdem pro Satz segmentieren, damit Klassifikation + Färbung greifen.
       yield PipelineError(ProcessingStatus.cleaning, cleanupResult.error);
       cleanedText = rawTranscript;
-      segments = _splitSentences(rawTranscript);
+      segments = _splitSentences(rawTranscript, language);
     } else {
       cleanedText = cleanupResult.value.cleaned;
       segments = cleanupResult.value.segments;
@@ -234,7 +244,7 @@ class JournalPipeline {
 
     // --- Stufe 4: Klassifikation ---
     yield const PipelineStage(ProcessingStatus.classifying);
-    await classifier.warmUp(classifyCategories);
+    await classifier.warmUp(classifyCategories, language: language);
 
     vlog('[Pipeline] cleaned: $cleanedText');
     vlog('[Pipeline] ${segments.length} Segmente');
@@ -251,7 +261,9 @@ class JournalPipeline {
     // die bewusst gewählte Kategorie nach dem Speichern unsichtbar).
     ({int i, ClassificationResult cr})? bestUnassigned;
     for (var i = 0; i < segments.length; i++) {
-      final classResult = await classifier.classify(segments[i], classifyCategories);
+      final classResult = await classifier.classify(
+          segments[i], classifyCategories,
+          language: language);
       if (classResult.isErr) {
         yield PipelineError(ProcessingStatus.classifying, classResult.error);
         continue;
@@ -334,6 +346,7 @@ class JournalPipeline {
       segments: segments,
       catByIndex: {for (final s in kept) s.orderIndex: s.categoryId},
       confByIndex: {for (final s in kept) s.orderIndex: s.confidence},
+      language: language,
     );
     // Bullets mitloggen — für die Mojibake-/Qualitäts-Diagnose am Gerät (die
     // Zusammenfassung wurde bisher nicht geloggt, nur roh/cleaned/Segmente).
@@ -360,11 +373,17 @@ class JournalPipeline {
     // Herkunfts-Kategorie je Segmenttext (Aufgabe erbt Kategorie/Unterkategorie
     // ihres Quell-Segments — der Aufgaben-Tab ist nach Kategorie gruppiert). Der
     // Kandidat ist WÖRTLICH ein Segment (task_extraction), daher Text-Match.
+    // v1: Auto-Aufgaben nur für Sprachen mit kalibrierter Regex (Deutsch) —
+    // sonst lieber KEINE Auto-Aufgaben als falsche (LanguageConfig.autoTasks).
+    // Manuelle Aufgaben gehen in jeder Sprache. TODO(phase3): LLM-Task-Schritt.
+    final taskCandidates = languageConfigFor(language).autoTasks
+        ? extractTaskCandidates(segments)
+        : const <String>[];
     final stmtByText = <String, Statement>{};
     for (final s in kept) {
       stmtByText.putIfAbsent(s.text, () => s);
     }
-    for (final candidate in extractTaskCandidates(segments)) {
+    for (final candidate in taskCandidates) {
       final src = stmtByText[candidate];
       final res = await repository.saveTask(Task(
         id: _uuid.v4(),

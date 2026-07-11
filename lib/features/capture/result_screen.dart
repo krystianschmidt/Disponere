@@ -10,7 +10,9 @@ import 'package:disponere/features/journal/detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/date_text.dart';
 import '../../core/theme/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 
 enum _Tab { summary, clean, raw }
 
@@ -135,18 +137,15 @@ class _ResultHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final time =
-        '${createdAt.hour.toString().padLeft(2, '0')}:${createdAt.minute.toString().padLeft(2, '0')}';
-    const months = [
-      'Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun',
-      'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'
-    ];
-    final date = '${createdAt.day}. ${months[createdAt.month - 1]} ${createdAt.year}';
+    final locale = Localizations.localeOf(context).languageCode;
+    final time = timeHm(createdAt, locale);
+    final date =
+        '${createdAt.day}. ${monthShort(createdAt, locale)} ${createdAt.year}';
     return Padding(
       padding: const EdgeInsets.only(top: 6),
       child: Row(
         children: [
-          Text('NEUER EINTRAG',
+          Text(AppLocalizations.of(context)!.newEntryLabel,
               style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
@@ -185,10 +184,10 @@ class _RestrictBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('Auf ${category.name} beschränkt',
+                Text(AppLocalizations.of(context)!.restrictedTo(category.name),
                     style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
                 const SizedBox(height: 1),
-                Text('Nur diese Kategorie wurde berücksichtigt.',
+                Text(AppLocalizations.of(context)!.onlyThisCategoryHint,
                     style: TextStyle(fontSize: 12, color: context.colors.textMut)),
               ],
             ),
@@ -209,7 +208,7 @@ class _CategoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (statements.isEmpty) {
-      return Text('Automatisch einsortiert · keine Kategorien erkannt',
+      return Text(AppLocalizations.of(context)!.autoSortedNone,
           style: TextStyle(fontSize: 12, color: context.colors.textDim));
     }
 
@@ -222,7 +221,7 @@ class _CategoryRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('Automatisch einsortiert',
+        Text(AppLocalizations.of(context)!.autoSorted,
             style: TextStyle(fontSize: 12, color: context.colors.textDim)),
         const SizedBox(height: 9),
         Wrap(
@@ -237,7 +236,9 @@ class _CategoryRow extends StatelessWidget {
             // TODO(phase2): echtes NEU vs. HINZUGEFÜGT — markieren, welche
             //   Kategorie durch DIESE Aufnahme erstmals entstanden ist (Mockup: „NEU").
             return _CategoryChip(
-                label: cat.name, color: Color(cat.colorValue), badge: 'hinzugefügt');
+                label: cat.name,
+                color: Color(cat.colorValue),
+                badge: AppLocalizations.of(context)!.addedBadge);
           }).toList(),
         ),
       ],
@@ -309,9 +310,9 @@ class _TabBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _TabBtn(label: 'Zusammenfassung', tab: _Tab.summary, selected: selected, onTap: onTab),
-          _TabBtn(label: 'Bereinigt', tab: _Tab.clean, selected: selected, onTap: onTab),
-          _TabBtn(label: 'Roh', tab: _Tab.raw, selected: selected, onTap: onTab),
+          _TabBtn(label: AppLocalizations.of(context)!.tabSummary, tab: _Tab.summary, selected: selected, onTap: onTab),
+          _TabBtn(label: AppLocalizations.of(context)!.tabCleaned, tab: _Tab.clean, selected: selected, onTap: onTab),
+          _TabBtn(label: AppLocalizations.of(context)!.tabRaw, tab: _Tab.raw, selected: selected, onTap: onTab),
         ],
       ),
     );
@@ -366,7 +367,7 @@ class _SummaryContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (summary.isEmpty) {
-      return Text('Keine Zusammenfassung erstellt.',
+      return Text(AppLocalizations.of(context)!.noSummaryCreated,
           style: TextStyle(fontSize: 16, height: 1.5, color: context.colors.textMut));
     }
     return Column(
@@ -415,7 +416,7 @@ class _CleanContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (cleanedText.isEmpty) {
-      return Text('Kein bereinigter Text vorhanden.',
+      return Text(AppLocalizations.of(context)!.noCleanedText,
           style: TextStyle(fontSize: 16, height: 1.72, color: context.colors.textDim));
     }
 
@@ -469,7 +470,9 @@ class _RawContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Text(
-      rawTranscript.isEmpty ? 'Kein Transkript verfügbar.' : rawTranscript,
+      rawTranscript.isEmpty
+          ? AppLocalizations.of(context)!.noTranscript
+          : rawTranscript,
       style: TextStyle(
           fontSize: 16,
           height: 1.7,
@@ -508,8 +511,8 @@ class _ActionButtons extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.edit_rounded, size: 17, color: context.colors.text),
-                SizedBox(width: 8),
-                Text('Speichern & bearbeiten',
+                const SizedBox(width: 8),
+                Text(AppLocalizations.of(context)!.saveAndEdit,
                     style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
@@ -528,7 +531,7 @@ class _ActionButtons extends StatelessWidget {
               color: context.colors.text,
               borderRadius: BorderRadius.circular(15),
             ),
-            child: Text('Im Journal speichern',
+            child: Text(AppLocalizations.of(context)!.saveToJournal,
                 textAlign: TextAlign.center,
                 style: TextStyle(
                     fontSize: 16,
@@ -543,7 +546,7 @@ class _ActionButtons extends StatelessWidget {
             width: double.infinity,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Text('Verwerfen',
+              child: Text(AppLocalizations.of(context)!.discard,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                       fontSize: 15,
@@ -584,11 +587,11 @@ class _DiscardDialog extends StatelessWidget {
                   size: 24, color: AppColors.coral),
             ),
             const SizedBox(height: 14),
-            Text('Aufnahme verwerfen?',
+            Text(AppLocalizations.of(context)!.discardRecordingTitle,
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
             const SizedBox(height: 6),
             Text(
-              'Der bereinigte Text und die Zuordnung gehen verloren.',
+              AppLocalizations.of(context)!.discardRecordingBody,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 14, height: 1.5, color: context.colors.textMut),
             ),
@@ -604,7 +607,7 @@ class _DiscardDialog extends StatelessWidget {
                         border: Border.all(color: context.colors.border3),
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: Text('Abbrechen',
+                      child: Text(AppLocalizations.of(context)!.cancel,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: 15,
@@ -626,7 +629,7 @@ class _DiscardDialog extends StatelessWidget {
                         color: AppColors.coral,
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: Text('Verwerfen',
+                      child: Text(AppLocalizations.of(context)!.discard,
                           textAlign: TextAlign.center,
                           style: TextStyle(
                               fontSize: 15,

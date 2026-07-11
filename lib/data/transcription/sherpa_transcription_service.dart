@@ -68,11 +68,12 @@ class SherpaTranscriptionService
   }
 
   @override
-  Future<Result<String>> transcribe(String audioPath) async {
+  Future<Result<String>> transcribe(String audioPath,
+      {String language = 'de'}) async {
     try {
       await _ensureModel();
       final dir = await _modelDir();
-      final text = await _transcribeInWorker(dir.path, audioPath);
+      final text = await _transcribeInWorker(dir.path, audioPath, language);
       vlog('[SherpaSTT] raw (${text.length} chars): '
           '${text.length > 300 ? text.substring(0, 300) : text}');
       return Ok(text);
@@ -87,11 +88,12 @@ class SherpaTranscriptionService
   // Stopp schon warm. Der Worker verarbeitet seriell → keine Reentrancy mit dem
   // finalen Decode. Ergebnis wird NIE persistiert (Pipeline-Kontrakt Stufe 0).
   @override
-  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le) async {
+  Future<Result<String>> transcribePreviewWindow(Uint8List pcm16le,
+      {String language = 'de'}) async {
     try {
       await _ensureModel();
       final dir = await _modelDir();
-      final text = await _previewInWorker(dir.path, pcm16le);
+      final text = await _previewInWorker(dir.path, pcm16le, language);
       return Ok(text);
     } catch (e, st) {
       return Err(e, stackTrace: st);
@@ -118,19 +120,21 @@ class SherpaTranscriptionService
     return port;
   }
 
-  Future<String> _transcribeInWorker(String modelDir, String audioPath) async {
+  Future<String> _transcribeInWorker(
+      String modelDir, String audioPath, String language) async {
     final worker = await _ensureWorker();
     final reply = ReceivePort();
-    worker.send(['file', modelDir, audioPath, reply.sendPort]);
+    worker.send(['file', modelDir, audioPath, reply.sendPort, language]);
     final result = await reply.first;
     if (result is String) return result;
     throw StateError('STT-Worker: $result');
   }
 
-  Future<String> _previewInWorker(String modelDir, Uint8List pcm) async {
+  Future<String> _previewInWorker(
+      String modelDir, Uint8List pcm, String language) async {
     final worker = await _ensureWorker();
     final reply = ReceivePort();
-    worker.send(['pcm', modelDir, pcm, reply.sendPort]);
+    worker.send(['pcm', modelDir, pcm, reply.sendPort, language]);
     final result = await reply.first;
     if (result is String) return result;
     throw StateError('STT-Worker: $result');
@@ -138,12 +142,17 @@ class SherpaTranscriptionService
 
   // Einstieg des Worker-Isolates: eigene FFI-Bindings, Recognizer lazy und
   // dauerhaft. Getaggte Nachrichten:
-  //   ['file', modelDir, audioPath, reply] → voller Datei-Decode (30-s-Fenster)
-  //   ['pcm',  modelDir, Uint8List, reply] → ein Fenster-Decode (Live-Vorschau)
+  //   ['file', modelDir, audioPath, reply, lang] → voller Datei-Decode
+  //   ['pcm',  modelDir, Uint8List, reply, lang] → ein Fenster-Decode (Vorschau)
   // Antworten: String = Transkript, [err, message] = Fehler.
+  // Das Whisper-MODELL ist mehrsprachig (eine Datei); nur das language-Flag im
+  // Recognizer-Config wechselt. Der Recognizer bleibt pro Sprache gecacht —
+  // wechselt die Sprache (Settings), wird er EINMAL neu aufgebaut (Modell-Load
+  // ~350 MB, selten, akzeptabel); innerhalb einer Aufnahme ist sie konstant.
   static void _workerMain(SendPort ready) {
     sherpa.initBindings();
     sherpa.OfflineRecognizer? recognizer;
+    String? recognizerLang;
     final commands = ReceivePort();
     ready.send(commands.sendPort);
     commands.listen((msg) {
@@ -151,8 +160,13 @@ class SherpaTranscriptionService
       final tag = list[0] as String;
       final modelDir = list[1] as String;
       final reply = list[3] as SendPort;
+      final lang = list.length > 4 ? list[4] as String : 'de';
       try {
-        recognizer ??= _createRecognizer(modelDir);
+        if (recognizer == null || recognizerLang != lang) {
+          recognizer?.free();
+          recognizer = _createRecognizer(modelDir, lang);
+          recognizerLang = lang;
+        }
         final text = tag == 'pcm'
             ? _decodePreview(recognizer!, list[2] as Uint8List)
             : _decode(recognizer!, list[2] as String);
@@ -163,14 +177,15 @@ class SherpaTranscriptionService
     });
   }
 
-  static sherpa.OfflineRecognizer _createRecognizer(String modelDirPath) {
+  static sherpa.OfflineRecognizer _createRecognizer(
+      String modelDirPath, String language) {
     final config = sherpa.OfflineRecognizerConfig(
       feat: sherpa.FeatureConfig(sampleRate: 16000, featureDim: 80),
       model: sherpa.OfflineModelConfig(
         whisper: sherpa.OfflineWhisperModelConfig(
           encoder: '$modelDirPath/encoder.int8.onnx',
           decoder: '$modelDirPath/decoder.int8.onnx',
-          language: 'de',
+          language: language,
           task: 'transcribe',
         ),
         tokens: '$modelDirPath/tokens.txt',

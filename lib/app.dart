@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/lang/language_controller.dart';
 import 'core/theme/app_palette.dart';
 import 'core/theme/theme_controller.dart';
 import 'features/bootstrap/bootstrap_screen.dart';
+import 'l10n/app_localizations.dart';
 
 // Lokal gebündelte Schrift (siehe pubspec.yaml) — bewusst KEIN google_fonts,
 // das die Schrift zur Laufzeit von fonts.gstatic.com nachladen würde. Das
@@ -52,10 +54,16 @@ class _DisponereAppState extends ConsumerState<DisponereApp> {
   Widget build(BuildContext context) {
     final settings = ref.watch(themeSettingsProvider);
     final resolved = resolvePalette(settings.themeId, settings.accentId, DateTime.now());
+    final language = ref.watch(languageProvider);
 
     return MaterialApp(
-      title: 'Disponere',
+      onGenerateTitle: (ctx) => AppLocalizations.of(ctx)!.appTitle,
       debugShowCheckedModeBanner: false,
+      // Sprachwechsel greift sofort (ohne Neustart): locale steuert ARB-Texte,
+      // Material-Widgets und intl-Datumsformate app-weit.
+      locale: Locale(language),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
       theme: _buildTheme(resolved.palette),
       builder: (context, child) {
         if (child == null) return const SizedBox.shrink();

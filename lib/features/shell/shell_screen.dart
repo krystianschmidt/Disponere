@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 
+import '../../l10n/app_localizations.dart';
 import '../home/home_screen.dart';
 import '../journal/journal_screen.dart';
 import '../settings/settings_screen.dart';
@@ -55,6 +56,7 @@ class _NavBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Container(
       decoration: BoxDecoration(
         color: context.colors.bg,
@@ -70,22 +72,22 @@ class _NavBar extends StatelessWidget {
           NavigationDestination(
             icon: Icon(Icons.mic_none_rounded, color: context.colors.textDim),
             selectedIcon: Icon(Icons.mic_rounded, color: context.colors.accent),
-            label: 'Aufnehmen',
+            label: l10n.navRecord,
           ),
           NavigationDestination(
             icon: Icon(Icons.auto_stories_outlined, color: context.colors.textDim),
             selectedIcon: Icon(Icons.auto_stories, color: context.colors.accent),
-            label: 'Journal',
+            label: l10n.navJournal,
           ),
           NavigationDestination(
             icon: Icon(Icons.check_circle_outline_rounded, color: context.colors.textDim),
             selectedIcon: Icon(Icons.check_circle_rounded, color: context.colors.accent),
-            label: 'Aufgaben',
+            label: l10n.navTasks,
           ),
           NavigationDestination(
             icon: Icon(Icons.tune_rounded, color: context.colors.textDim),
             selectedIcon: Icon(Icons.tune_rounded, color: context.colors.accent),
-            label: 'Einstellungen',
+            label: l10n.navSettings,
           ),
         ],
       ),
