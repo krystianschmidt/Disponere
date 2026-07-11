@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:disponere/core/theme/app_palette.dart';
+import 'package:disponere/l10n/app_localizations.dart';
 
 import '../../domain/models/category.dart';
 import 'processing_screen.dart';
@@ -64,7 +65,7 @@ class _TypingScreenState extends State<TypingScreen> {
                       child: Row(
                         children: [
                           Icon(Icons.chevron_left_rounded, size: 22, color: context.colors.textMut),
-                          Text('Abbrechen',
+                          Text(AppLocalizations.of(context)!.cancel,
                               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
                                   color: context.colors.textMut)),
                         ],
@@ -82,7 +83,7 @@ class _TypingScreenState extends State<TypingScreen> {
                         children: [
                           Icon(Icons.keyboard_rounded, size: 14, color: context.colors.textMut),
                           SizedBox(width: 6),
-                          Text('Tippen',
+                          Text(AppLocalizations.of(context)!.typeAction,
                               style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600,
                                   color: context.colors.textMut)),
                         ],
@@ -92,7 +93,7 @@ class _TypingScreenState extends State<TypingScreen> {
                 ),
               ),
               const SizedBox(height: 14),
-              Text('Was möchtest du festhalten?',
+              Text(AppLocalizations.of(context)!.typingTitle,
                   style: TextStyle(
                       fontSize: 22, fontWeight: FontWeight.w600,
                       letterSpacing: -0.3, color: context.colors.text)),
@@ -106,7 +107,7 @@ class _TypingScreenState extends State<TypingScreen> {
                   textAlignVertical: TextAlignVertical.top,
                   style: TextStyle(fontSize: 17, height: 1.6, color: context.colors.text),
                   decoration: InputDecoration(
-                    hintText: 'Tippe deine Notiz … sie wird automatisch bereinigt und einsortiert.',
+                    hintText: AppLocalizations.of(context)!.typingHint,
                     hintStyle: TextStyle(
                         fontSize: 17, height: 1.6, color: context.colors.textFaint),
                     filled: true,
@@ -133,7 +134,7 @@ class _TypingScreenState extends State<TypingScreen> {
                 children: [
                   Icon(Icons.schedule_rounded, size: 15, color: context.colors.textDim),
                   SizedBox(width: 6),
-                  Text('Wird beim Speichern auf dem Gerät sortiert',
+                  Text(AppLocalizations.of(context)!.typingSortHint,
                       style: TextStyle(fontSize: 13, color: context.colors.textDim)),
                 ],
               ),
@@ -150,7 +151,7 @@ class _TypingScreenState extends State<TypingScreen> {
                       color: context.colors.text,
                       borderRadius: BorderRadius.circular(15),
                     ),
-                    child: Text('Sortieren & speichern',
+                    child: Text(AppLocalizations.of(context)!.sortAndSave,
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600,
                             color: context.colors.onAccent)),

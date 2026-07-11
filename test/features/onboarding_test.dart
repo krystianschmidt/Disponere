@@ -2,13 +2,13 @@
 // rufen jeweils onDone.
 
 import 'package:disponere/features/onboarding/onboarding_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/l10n_app.dart';
 
 void main() {
   testWidgets('durchklicken bis zum Ende ruft onDone', (tester) async {
     var done = false;
-    await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onDone: () => done = true)));
+    await tester.pumpWidget(l10nApp(OnboardingScreen(onDone: () => done = true)));
 
     expect(find.text('Sprich einfach los'), findsOneWidget);
     // Kein pumpAndSettle: der Screen hat Dauer-Animationen (Puls/Wellenform).
@@ -26,7 +26,7 @@ void main() {
 
   testWidgets('Überspringen ruft onDone', (tester) async {
     var done = false;
-    await tester.pumpWidget(MaterialApp(home: OnboardingScreen(onDone: () => done = true)));
+    await tester.pumpWidget(l10nApp(OnboardingScreen(onDone: () => done = true)));
     await tester.pump();
     await tester.tap(find.text('Überspringen'));
     expect(done, isTrue);

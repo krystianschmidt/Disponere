@@ -5,7 +5,9 @@ import 'package:disponere/domain/models/category.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/l10n/date_text.dart';
 import '../../core/theme/app_colors.dart';
+import '../../l10n/app_localizations.dart';
 import '../capture/recording_screen.dart';
 import '../capture/typing_screen.dart';
 import '../journal/journal_screen.dart';
@@ -54,18 +56,17 @@ class _HomeScreenState extends State<HomeScreen>
   }
 
   String get _greeting {
+    final l10n = AppLocalizations.of(context)!;
     final h = DateTime.now().hour;
-    if (h < 11) return 'Guten Morgen';
-    if (h < 18) return 'Guten Tag';
-    return 'Guten Abend';
+    if (h < 11) return l10n.greetingMorning;
+    if (h < 18) return l10n.greetingDay;
+    return l10n.greetingEvening;
   }
 
   String get _today {
     final now = DateTime.now();
-    const days = ['Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag','Sonntag'];
-    const months = ['Januar','Februar','März','April','Mai','Juni','Juli','August',
-        'September','Oktober','November','Dezember'];
-    return '${days[now.weekday - 1]}, ${now.day}. ${months[now.month - 1]}';
+    final locale = Localizations.localeOf(context).languageCode;
+    return '${weekdayLong(now, locale)}, ${dayMonthLong(now, locale)}';
   }
 
   void _startRecording() {
@@ -109,7 +110,7 @@ class _HomeScreenState extends State<HomeScreen>
   void _startScan() {
     setState(() => _fanOpen = false);
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Dokument scannen folgt in einem späteren Update.')),
+      SnackBar(content: Text(AppLocalizations.of(context)!.scanComingSoon)),
     );
   }
 
@@ -261,7 +262,7 @@ class _OfflineBadge extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 6),
-          Text('Lokal · Offline',
+          Text(AppLocalizations.of(context)!.localOfflineBadge,
               style: TextStyle(
                   fontSize: 12, fontWeight: FontWeight.w600,
                   color: context.colors.textMut, letterSpacing: 0.2)),
@@ -352,7 +353,7 @@ class _MicArea extends StatelessWidget {
                   top: 2, left: 4,
                   child: _FanSatellite(
                     icon: Icons.keyboard_rounded,
-                    label: 'Tippen',
+                    label: AppLocalizations.of(context)!.typeAction,
                     onTap: onTyping,
                   ),
                 ),
@@ -360,7 +361,7 @@ class _MicArea extends StatelessWidget {
                   top: 2, right: 4,
                   child: _FanSatellite(
                     icon: Icons.document_scanner_outlined,
-                    label: 'Scannen',
+                    label: AppLocalizations.of(context)!.scanAction,
                     onTap: onScan,
                   ),
                 ),
@@ -369,11 +370,11 @@ class _MicArea extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 20),
-        Text('Tippen, um aufzunehmen',
+        Text(AppLocalizations.of(context)!.tapToRecord,
             style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500,
                 color: context.colors.textMut)),
         const SizedBox(height: 2),
-        Text('Halten für Tippen · Scannen',
+        Text(AppLocalizations.of(context)!.holdForTypeScan,
             style: TextStyle(fontSize: 12.5, color: context.colors.textDim)),
       ],
     ),
@@ -454,8 +455,8 @@ class _RestrictBar extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.filter_list_rounded, size: 15, color: context.colors.textMut),
-                SizedBox(width: 7),
-                Text('Auf Kategorie beschränken',
+                const SizedBox(width: 7),
+                Text(AppLocalizations.of(context)!.restrictToCategory,
                     style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
                         color: context.colors.textMut)),
               ],
@@ -480,7 +481,11 @@ class _RestrictBar extends StatelessWidget {
             children: [
               Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
               const SizedBox(width: 8),
-              Text(subcategory == null ? 'Nur ${c.name}' : 'Nur ${c.name} › $subcategory',
+              Text(
+                  subcategory == null
+                      ? AppLocalizations.of(context)!.onlyCategory(c.name)
+                      : AppLocalizations.of(context)!
+                          .onlyCategory('${c.name} › $subcategory'),
                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
               const SizedBox(width: 4),
               GestureDetector(
@@ -542,10 +547,10 @@ class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
   List<Widget> _catStep(BuildContext context) {
     final c = context.colors;
     return [
-      Text('Aufnahme beschränken',
+      Text(AppLocalizations.of(context)!.restrictRecordingTitle,
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.text)),
       const SizedBox(height: 3),
-      Text('Nur diese Kategorie wird beim Sprechen berücksichtigt.',
+      Text(AppLocalizations.of(context)!.restrictRecordingHint,
           style: TextStyle(fontSize: 14, color: c.textMut)),
       const SizedBox(height: 16),
       Wrap(
@@ -577,7 +582,7 @@ class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
             border: Border.all(color: c.border),
             borderRadius: BorderRadius.circular(13),
           ),
-          child: Text('Ohne Einschränkung (alle Kategorien)',
+          child: Text(AppLocalizations.of(context)!.noRestriction,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: c.text2)),
         ),
@@ -597,15 +602,15 @@ class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
           padding: const EdgeInsets.only(bottom: 12),
           child: Row(mainAxisSize: MainAxisSize.min, children: [
             Icon(Icons.chevron_left_rounded, size: 20, color: c.textMut),
-            Text('Kategorien',
+            Text(AppLocalizations.of(context)!.categoriesLabel,
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: c.textMut)),
           ]),
         ),
       ),
-      Text('${cat.name} › Unterkategorie',
+      Text(AppLocalizations.of(context)!.subcategoryOf(cat.name),
           style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: c.text)),
       const SizedBox(height: 4),
-      Text('Optional — auf eine Unterkategorie eingrenzen.',
+      Text(AppLocalizations.of(context)!.subcategoryOptionalHint,
           style: TextStyle(fontSize: 13, color: c.textMut)),
       const SizedBox(height: 16),
       Wrap(
@@ -641,7 +646,7 @@ class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
             border: Border.all(color: c.border),
             borderRadius: BorderRadius.circular(13),
           ),
-          child: Text('Ganze Kategorie (ohne Unterkategorie)',
+          child: Text(AppLocalizations.of(context)!.wholeCategory,
               textAlign: TextAlign.center,
               style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: c.text2)),
         ),
@@ -705,7 +710,7 @@ class _RecentEntries extends ConsumerWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('ZULETZT',
+        Text(AppLocalizations.of(context)!.recentLabel,
             style: TextStyle(
                 fontSize: 13, fontWeight: FontWeight.w600,
                 color: context.colors.textDim, letterSpacing: 0.5)),
@@ -739,7 +744,7 @@ class _EmptyRecentCard extends StatelessWidget {
         borderRadius: BorderRadius.circular(18),
       ),
       child: Text(
-        'Hier erscheint dein letzter Eintrag nach der ersten Aufnahme.',
+        AppLocalizations.of(context)!.emptyRecentHint,
         style: TextStyle(fontSize: 15, height: 1.5, color: context.colors.text2),
       ),
     );

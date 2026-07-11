@@ -30,7 +30,7 @@ const bool kLivePreviewCategories =
 /// Build-Tag — menschenlesbares Etikett, WAS dieser Build enthält. Bei jedem
 /// Build mit relevanten Änderungen hochzählen. Wird im Log UND auf der Startseite
 /// angezeigt (zusammen mit [kBuildTime]).
-const String kBuildTag = '2026-07-10.35 (Live-Transkript Whisper-Tuning gegen Lag: numThreads 2→4 (Decode ~0,6×→schneller, wirkt auch auf Stopp-Transkript), Puffer-Kappung 20→8 s (bricht Stau-Spirale), Stille-Schwelle 0,08→0,10 + Pause 500→300 ms (feuerte nie, Sprech-Lulls lagen bei 0,13–0,22))';
+const String kBuildTag = '2026-07-11.36 (Mehrsprachigkeit v1: 6 Sprachen de/en/es/fr/it/pt — Settings-Sprachauswahl steuert UI (gen_l10n/ARB, ~215 Keys, Wechsel ohne Neustart) UND Pipeline (LanguageConfig: Whisper-Flag inkl. Live-Vorschau, Cleanup/Summary-Prompts, Guards, Füllwörter, e5-Neutral-Referenz, Satz-Split; recordings.language; Seed-Sprache persistiert; Auto-Aufgaben de-only). Deutsch byte-identisch)';
 
 /// Build-ZEITSTEMPEL — der TRUST-ANKER für „welcher Build läuft?". Wird beim
 /// Bauen automatisch injiziert:

@@ -1,0 +1,9 @@
+# gen_l10n-Konfiguration. Template = Deutsch (Quellsprache der App): die
+# deutschen ARB-Werte sind exakt die früheren Code-Literale, damit bestehende
+# Tests (find.text auf deutsche Strings, locale 'de') unverändert gültig bleiben.
+# Fehlende Übersetzungen fallen automatisch auf das Template zurück und werden
+# in l10n_untranslated.txt gelistet.
+arb-dir: lib/l10n
+template-arb-file: app_de.arb
+output-localization-file: app_localizations.dart
+untranslated-messages-file: l10n_untranslated.txt

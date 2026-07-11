@@ -23,9 +23,12 @@ class ClassificationResult {
 }
 
 abstract interface class Classifier {
+  /// [language] wählt die Neutral-Referenz der Sprache (Floskel-Centroid);
+  /// die Kategorie-Prototypen kommen aus den [categories] selbst.
   Future<Result<ClassificationResult>> classify(
     String statement,
-    List<Category> categories,
-  );
-  Future<void> warmUp(List<Category> categories);
+    List<Category> categories, {
+    String language = 'de',
+  });
+  Future<void> warmUp(List<Category> categories, {String language = 'de'});
 }

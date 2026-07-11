@@ -38,7 +38,13 @@ abstract interface class JournalRepository {
   // Categories
   Future<Result<void>> saveCategory(Category category);
   Future<Result<List<Category>>> getCategories({String? userId});
-  Future<Result<void>> seedDefaultCategories(String userId);
+  /// Seedet die Default-Kategorien in [language] (Erststart) bzw. zieht deren
+  /// Klassifikations-Prototypen nach. WICHTIG: immer mit der persistierten
+  /// SEED-Sprache aufrufen (bootstrap), nie mit der aktuellen Einstellung —
+  /// sonst würde ein Sprachwechsel die kalibrierten Prototypen bestehender
+  /// Nutzer überschreiben und deren Klassifikation verändern.
+  Future<Result<void>> seedDefaultCategories(String userId,
+      {String language = 'de'});
 
   /// Löscht eine Kategorie und hängt ihre Statements auf [reassignToId] um
   /// (kein Datenverlust — die Textstellen behalten eine gültige Kategorie).

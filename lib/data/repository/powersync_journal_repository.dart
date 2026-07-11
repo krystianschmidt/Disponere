@@ -24,8 +24,8 @@ class PowerSyncJournalRepository implements JournalRepository {
       await _db.execute(
         'INSERT OR REPLACE INTO recordings '
         '(id, user_id, created_at, updated_at, audio_path, raw_transcript, '
-        'cleaned_text, summary, status) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'cleaned_text, summary, status, language) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           r.id, r.userId,
           r.createdAt.toIso8601String(), r.updatedAt.toIso8601String(),
@@ -33,6 +33,7 @@ class PowerSyncJournalRepository implements JournalRepository {
           r.cleanedText,
           jsonEncode(r.summary.map((b) => b.toJson()).toList()),
           r.status.name,
+          r.language,
         ],
       );
       return const Ok(null);
@@ -211,8 +212,12 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
-  Future<Result<void>> seedDefaultCategories(String userId) async {
+  Future<Result<void>> seedDefaultCategories(String userId,
+      {String language = 'de'}) async {
     try {
+      // Defaults in der SEED-Sprache (Aufrufer übergibt die persistierte
+      // Seed-Sprache — NIE die aktuelle Einstellung, s. Interface-Doku).
+      final defaults = defaultCategoriesFor(language);
       // Nur beim ERSTEN Start seeden: sind schon Kategorien da, nichts anfassen —
       // sonst würde der Nutzer-Edit (Name/Farbe im Bearbeiten-Screen) bei jedem
       // Start überschrieben. Idempotent (2. Aufruf = No-op).
@@ -226,16 +231,16 @@ class PowerSyncJournalRepository implements JournalRepository {
         // Installationen nie (seed-once; Geräte-Befund 2026-07-06). Nutzer-Edits
         // (Name/Farbe) bleiben unangetastet; Zuordnung über die stabile
         // sort_order der Defaults (0..6); gelöschte Defaults bleiben gelöscht.
-        for (var i = 0; i < defaultCategories.length; i++) {
+        for (var i = 0; i < defaults.length; i++) {
           await _db.execute(
             'UPDATE categories SET description = ?, updated_at = ? '
             'WHERE user_id = ? AND sort_order = ? AND description != ?',
             [
-              defaultCategories[i].description,
+              defaults[i].description,
               DateTime.now().toIso8601String(),
               userId,
               i,
-              defaultCategories[i].description,
+              defaults[i].description,
             ],
           );
         }
@@ -246,8 +251,8 @@ class PowerSyncJournalRepository implements JournalRepository {
       // nächste Start „schon Kategorien da" (seed-once) und die restlichen
       // Kategorien würden NIE angelegt.
       await _db.writeTransaction((tx) async {
-        for (var i = 0; i < defaultCategories.length; i++) {
-          final cat = defaultCategories[i];
+        for (var i = 0; i < defaults.length; i++) {
+          final cat = defaults[i];
           await tx.execute(
             'INSERT OR REPLACE INTO categories '
             '(id, user_id, name, color_value, description, sort_order, subcategories, updated_at) '
@@ -368,6 +373,8 @@ class PowerSyncJournalRepository implements JournalRepository {
       // neueren App-Version nach Downgrade) darf das Laden nicht crashen.
       status: ProcessingStatus.values.asNameMap()[row['status'] as String] ??
           ProcessingStatus.done,
+      // Altbestand (Spalte neu, NULL) ist deutsch.
+      language: row['language'] as String? ?? 'de',
     );
   }
 

@@ -1,0 +1,389 @@
+{
+  "@@locale": "de",
+  "appTitle": "Disponere",
+  "@appTitle": {
+    "description": "App-Name (Marke, in allen Sprachen gleich)"
+  },
+  "settingsTitle": "Einstellungen",
+  "@settingsTitle": {
+    "description": "Titel des Einstellungen-Tabs; auch Zurück-Label in Unter-Screens"
+  },
+  "settingsLanguage": "Sprache",
+  "@settingsLanguage": {
+    "description": "Settings-Zeile: Sprachauswahl"
+  },
+  "languageScreenTitle": "Sprache",
+  "@languageScreenTitle": {
+    "description": "Titel des Sprachauswahl-Screens"
+  },
+  "languageScreenHint": "Gilt für die Oberfläche und die Verarbeitung neuer Aufnahmen (Transkription, Bereinigung, Zusammenfassung).",
+  "@languageScreenHint": {
+    "description": "Erklärtext auf dem Sprachauswahl-Screen"
+  },
+  "languageTasksGermanOnly": "Automatische Aufgaben-Erkennung gibt es vorerst nur auf Deutsch.",
+  "@languageTasksGermanOnly": {
+    "description": "Hinweis auf dem Sprachauswahl-Screen zur v1-Grenze"
+  },
+  "navRecord": "Aufnehmen",
+  "navJournal": "Journal",
+  "navTasks": "Aufgaben",
+  "navSettings": "Einstellungen",
+  "micDenied": "Mikrofon-Zugriff verweigert",
+  "recordingError": "Aufnahmefehler: {error}",
+  "@recordingError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "pauseFailed": "Pause fehlgeschlagen: {error}",
+  "@pauseFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "noAudioRecorded": "Kein Audio aufgezeichnet",
+  "stopFailed": "Fehler beim Stoppen: {error}",
+  "@stopFailed": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "recStarting": "STARTET …",
+  "recPaused": "PAUSE",
+  "recRecording": "AUFNAHME",
+  "onlyCategory": "Nur {name}",
+  "@onlyCategory": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "liveTranscriptLabel": "LIVE-TRANSKRIPT",
+  "onDeviceLabel": "auf dem Gerät",
+  "preparingRecording": "Bereite Aufnahme vor …",
+  "listening": "Hört zu …",
+  "transcriptOnStop": "Transkript erscheint beim Stopp",
+  "detectedLabel": "WIRD ERKANNT",
+  "sortsOnStop": "Sortiert sich beim Stopp automatisch ein",
+  "provisionalLabel": "vorläufig",
+  "stepTranscribe": "Transkribieren",
+  "stepClean": "Bereinigen",
+  "stepClassify": "Sortieren",
+  "stepSummarize": "Zusammenfassen",
+  "statementsSorted": "{count, plural, =1{1 Aussage sortiert} other{{count} Aussagen sortiert}}",
+  "@statementsSorted": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "allLocalHint": "Alles geschieht lokal auf deinem Gerät",
+  "processingFailed": "Verarbeitung fehlgeschlagen",
+  "backLabel": "Zurück",
+  "newEntryLabel": "NEUER EINTRAG",
+  "restrictedTo": "Auf {name} beschränkt",
+  "@restrictedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "onlyThisCategoryHint": "Nur diese Kategorie wurde berücksichtigt.",
+  "autoSortedNone": "Automatisch einsortiert · keine Kategorien erkannt",
+  "autoSorted": "Automatisch einsortiert",
+  "addedBadge": "hinzugefügt",
+  "tabSummary": "Zusammenfassung",
+  "tabCleaned": "Bereinigt",
+  "tabRaw": "Roh",
+  "noSummaryCreated": "Keine Zusammenfassung erstellt.",
+  "noCleanedText": "Kein bereinigter Text vorhanden.",
+  "noTranscript": "Kein Transkript verfügbar.",
+  "saveAndEdit": "Speichern & bearbeiten",
+  "saveToJournal": "Im Journal speichern",
+  "discard": "Verwerfen",
+  "discardRecordingTitle": "Aufnahme verwerfen?",
+  "discardRecordingBody": "Der bereinigte Text und die Zuordnung gehen verloren.",
+  "cancel": "Abbrechen",
+  "greetingMorning": "Guten Morgen",
+  "greetingDay": "Guten Tag",
+  "greetingEvening": "Guten Abend",
+  "scanComingSoon": "Dokument scannen folgt in einem späteren Update.",
+  "localOfflineBadge": "Lokal · Offline",
+  "typeAction": "Tippen",
+  "scanAction": "Scannen",
+  "tapToRecord": "Tippen, um aufzunehmen",
+  "holdForTypeScan": "Halten für Tippen · Scannen",
+  "restrictToCategory": "Auf Kategorie beschränken",
+  "restrictRecordingTitle": "Aufnahme beschränken",
+  "restrictRecordingHint": "Nur diese Kategorie wird beim Sprechen berücksichtigt.",
+  "noRestriction": "Ohne Einschränkung (alle Kategorien)",
+  "categoriesLabel": "Kategorien",
+  "subcategoryOf": "{name} › Unterkategorie",
+  "@subcategoryOf": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "subcategoryOptionalHint": "Optional — auf eine Unterkategorie eingrenzen.",
+  "wholeCategory": "Ganze Kategorie (ohne Unterkategorie)",
+  "recentLabel": "ZULETZT",
+  "emptyRecentHint": "Hier erscheint dein letzter Eintrag nach der ersten Aufnahme.",
+  "setupSubtitle": "Einmalige Einrichtung · Modelle werden geladen",
+  "modelStt": "Sprache → Text",
+  "modelClassify": "Klassifizierung",
+  "modelCleanup": "Bereinigung",
+  "setupFooter": "Alles geschieht lokal · Keine Cloud · Kein Tracking",
+  "setupFailed": "Einrichtung fehlgeschlagen",
+  "retryLabel": "Erneut versuchen",
+  "typingTitle": "Was möchtest du festhalten?",
+  "typingHint": "Tippe deine Notiz … sie wird automatisch bereinigt und einsortiert.",
+  "typingSortHint": "Wird beim Speichern auf dem Gerät sortiert",
+  "sortAndSave": "Sortieren & speichern",
+  "journalTitle": "Journal",
+  "noEntriesYet": "Noch keine Einträge",
+  "entriesByMonth": "{count, plural, =1{1 Eintrag · nach Monat} other{{count} Einträge · nach Monat}}",
+  "@entriesByMonth": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "searchHint": "Kategorie oder Text suchen …",
+  "allFilter": "Alle",
+  "timeLabel": "ZEIT",
+  "recordSomethingHint": "Nimm etwas auf — es erscheint hier.",
+  "noEntriesFound": "Keine Einträge gefunden",
+  "tryOtherSearch": "Anderer Suchbegriff oder Filter?",
+  "resetFilter": "Filter zurücksetzen",
+  "todayLabel": "Heute",
+  "yesterdayLabel": "Gestern",
+  "noTasksYet": "Noch keine Aufgaben",
+  "noTasksShort": "keine Aufgaben",
+  "openDoneCount": "{open} offen · {done} erledigt",
+  "@openDoneCount": {
+    "placeholders": {
+      "open": {
+        "type": "int"
+      },
+      "done": {
+        "type": "int"
+      }
+    }
+  },
+  "openCount": "{open} offen",
+  "@openCount": {
+    "placeholders": {
+      "open": {
+        "type": "int"
+      }
+    }
+  },
+  "doneCount": "{done} erledigt",
+  "@doneCount": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      }
+    }
+  },
+  "openTab": "Offen ({count})",
+  "@openTab": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "doneTab": "Erledigt ({count})",
+  "@doneTab": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "withoutCategory": "Ohne Kategorie",
+  "nothingDone": "Nichts erledigt",
+  "newTask": "Neue Aufgabe",
+  "editTask": "Aufgabe bearbeiten",
+  "toNoteLink": "Zur Notiz",
+  "taskFieldLabel": "AUFGABE",
+  "taskHint": "Was ist zu tun?",
+  "listFieldLabel": "LISTE",
+  "subcategoryFieldLabel": "UNTERKATEGORIE",
+  "optionalSuffix": "· optional",
+  "save": "Speichern",
+  "delete": "Löschen",
+  "deleteTaskTitle": "Aufgabe löschen?",
+  "deleteTaskBody": "Diese Aufgabe wird dauerhaft entfernt.",
+  "tasksEmptyHint": "Aufgaben aus deinen Einträgen landen hier — oder tippe auf +.",
+  "taskManualSource": "Selbst hinzugefügt",
+  "taskFromEntry": "aus Eintrag",
+  "taskFromEntryDated": "aus Eintrag · {date}",
+  "@taskFromEntryDated": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "obTitle1": "Sprich einfach los",
+  "obTitle2": "Automatisch bereinigt",
+  "obTitle3": "Von selbst einsortiert",
+  "obTitle4": "Aufgaben inklusive",
+  "obTitle5": "Alles bleibt privat",
+  "obText1": "Statt zu tippen sprichst du frei aus, was dir durch den Kopf geht. Die App hört direkt auf dem Gerät zu.",
+  "obText2": "Füllwörter und Versprecher fliegen raus — dein Text bleibt, nur klarer und lesbarer.",
+  "obText3": "Deine Gedanken landen in farbigen Lebensbereichen. Die KI ordnet nur — sie bewertet und coacht nicht.",
+  "obText4": "Was du erledigen willst, sammelst du im Aufgaben-Tab und hakst es ab.",
+  "obText5": "Kein Konto, keine Cloud, kein Tracking. Alles wird verschlüsselt auf deinem Gerät gespeichert.",
+  "skipLabel": "Überspringen",
+  "nextLabel": "Weiter",
+  "letsGoLabel": "Los geht's",
+  "obCleanFillerA": "ähm",
+  "obCleanKeepA": "heute Morgen war ich",
+  "obCleanFillerB": "so irgendwie",
+  "obCleanKeepB": "nervös",
+  "obCleanResult": "Heute Morgen war ich nervös vor der Präsentation.",
+  "obSortA": "Heute war ich ",
+  "obSortB": "nervös",
+  "obSortC": " — danach die ",
+  "obSortD": "Schicht am Café",
+  "obSortE": " klären.",
+  "obTagFeelings": "Gefühle",
+  "obTagWork": "Arbeit",
+  "obTaskSentence": "…ich muss noch im Café anrufen wegen der Schicht.",
+  "obTaskItem": "Im Café anrufen",
+  "obTaskBadge": "Aufgabe",
+  "discardChangesTitle": "Änderungen verwerfen?",
+  "discardChangesBody": "Du hast Markierungen oder Text geändert. Ohne „Fertig\" gehen sie verloren.",
+  "keepEditing": "Weiter bearbeiten",
+  "actionFailed": "{action} fehlgeschlagen: {error}",
+  "@actionFailed": {
+    "placeholders": {
+      "action": {
+        "type": "String"
+      },
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "addCategoryTitle": "Kategorie hinzufügen",
+  "addCategorySubtitle": "Danach Wörter antippen, um sie zuzuordnen.",
+  "deleteEntryTitle": "Eintrag löschen?",
+  "deleteEntryBody": "Dieser Eintrag wird dauerhaft entfernt.",
+  "entryLoadFailed": "Konnte Eintrag nicht laden.",
+  "doneLabel": "Fertig",
+  "editLabel": "Bearbeiten",
+  "flowTextLabel": "Fließtext",
+  "markdownLabel": "Markdown",
+  "markdownCopied": "Markdown kopiert",
+  "viewLabel": "Ansicht",
+  "sourceLabel": "Quelltext",
+  "copyMarkdown": "Markdown kopieren",
+  "brushHintPrefix": "Wörter antippen oder wischen für ",
+  "editHint": "Tag antippen zum Markieren · Text antippen zum Bearbeiten",
+  "categoryChipLabel": "Kategorie",
+  "bulletsLabel": "Stichpunkte",
+  "regenEmptyHint": "Nach dem Bearbeiten hier neu generieren, um die Stichpunkte an den geänderten Text und die Kategorien anzupassen.",
+  "generatingLabel": "Wird generiert …",
+  "regenerateLabel": "Neu generieren",
+  "pickSubcategoryHint": "Optional — wähle eine Unterkategorie.",
+  "withoutSubcategory": "Ohne Unterkategorie",
+  "noCategories": "Keine Kategorien",
+  "noSummary": "Keine Zusammenfassung.",
+  "privacyBannerTitle": "Alles bleibt auf deinem Gerät",
+  "privacyBannerBody": "Keine Cloud, keine Konten, kein Tracking.",
+  "sectionAppearance": "Darstellung",
+  "appearanceTile": "Erscheinungsbild",
+  "sectionProcessing": "Verarbeitung",
+  "aiModelTile": "KI-Modell",
+  "aiModelValue": "On-Device · Mittel",
+  "manageCategories": "Kategorien verwalten",
+  "sectionDataSecurity": "Daten & Sicherheit",
+  "encryptionTile": "Verschlüsselung",
+  "backupTile": "Backup & Export",
+  "backupPlaceholderBody": "Verschlüsseltes Backup (.dpn), Export und Gerätekopplung kommen mit dem Sync (Phase 2/3).",
+  "localStorageTile": "Lokaler Speicher",
+  "onDeviceValue": "auf dem Gerät",
+  "sectionHelp": "Hilfe",
+  "howItWorksTile": "So funktioniert die App",
+  "viewIntroTile": "Einführung ansehen",
+  "settingsFooter": "Lokal · Offline · verschlüsselt",
+  "onBadge": "An",
+  "helpTitle": "So funktioniert's",
+  "helpSubtitle": "Das Wichtigste in Kürze. Tippe eine Frage an.",
+  "helpFooter": "Noch unsicher? Die App entscheidet nie endgültig — du kannst jede Zuordnung im Eintrag anpassen.",
+  "faqQ1": "Wie nehme ich etwas auf?",
+  "faqA1": "Tippe auf der Startseite auf das Mikrofon und sprich frei. Beim Stopp wird die Aufnahme transkribiert, bereinigt und automatisch einsortiert.",
+  "faqQ2": "Was passiert mit meiner Aufnahme?",
+  "faqA2": "Alles läuft on-device: Transkription, Bereinigung und Einordnung. Nichts verlässt dein Gerät; gespeichert wird nur verschlüsselt.",
+  "faqQ3": "Kann ich die Zuordnung korrigieren?",
+  "faqA3": "Ja. Öffne den Eintrag, tippe auf „Bearbeiten\" und dann auf eine farbige Stelle im Bereinigt-Tab, um ihre Kategorie zu ändern.",
+  "faqQ4": "Kann ich die Aufnahme auf eine Kategorie beschränken?",
+  "faqA4": "Auf der Startseite unter dem Mikrofon: „Auf Kategorie beschränken\" wählen. Dann wird nur diese Kategorie berücksichtigt.",
+  "faqQ5": "Warum ist manchmal keine Kategorie zugeordnet?",
+  "faqA5": "Neutrale oder inhaltsarme Sätze bleiben bewusst ohne Kategorie — die App ordnet nur, wenn sie sich sicher genug ist.",
+  "faqQ6": "Sind meine Daten sicher?",
+  "faqA6": "Die lokale Datenbank ist mit AES-256 (SQLCipher) verschlüsselt. Es gibt keine Cloud, keine Konten und kein Tracking.",
+  "categoriesSubtitle": "Von der App automatisch erkannt und angelegt. Unterkategorien entstehen mit der Zeit.",
+  "noSubcategoriesYet": "Noch keine Unterkategorien",
+  "newCategoryTitle": "Neue Kategorie",
+  "editCategoryTitle": "Kategorie bearbeiten",
+  "categoryNameHint": "Name der Kategorie",
+  "colorFieldLabel": "FARBE",
+  "subcategoriesFieldLabel": "UNTERKATEGORIEN",
+  "subcategoryHint": "Unterkategorie",
+  "addSubcategory": "Unterkategorie hinzufügen",
+  "savingLabel": "Speichert …",
+  "deleteCategoryLabel": "Kategorie löschen",
+  "lastCategoryHint": "Mindestens eine Kategorie muss bleiben.",
+  "deleteCategoryTitle": "„{name}\" löschen?",
+  "@deleteCategoryTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteCategoryBody": "Zugeordnete Textstellen wandern zu „{name}\". Das lässt sich nicht rückgängig machen.",
+  "@deleteCategoryBody": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "appearanceSubtitle": "Wähle, wie die App aussehen soll.",
+  "accentColorLabel": "AKZENTFARBE",
+  "calmAccentHint": "In der Ruhe-Ansicht zeigt die App alles in Graustufen — ganz ohne Akzentfarbe.",
+  "autoAccentHint": "In diesem Modus wählt die App die Akzentfarbe automatisch.",
+  "themeDark": "Dunkel",
+  "themeDarkDesc": "Warmes Dunkel, wie jetzt.",
+  "themeLight": "Hell",
+  "themeLightDesc": "Heller, klarer Tagmodus.",
+  "themePaper": "Papier",
+  "themePaperDesc": "Tinte auf cremefarbenem Papier.",
+  "themeMood": "Stimmungsfarbe",
+  "themeMoodDesc": "Akzent passt sich deiner Stimmung an.",
+  "themeCalm": "Ruhe",
+  "themeCalmDesc": "Reduziert, ganz ohne Farben (E-Ink).",
+  "themeDaynight": "Tagesverlauf",
+  "themeDaynightDesc": "Folgt der Uhr — hell bei Tag, dunkel bei Nacht.",
+  "mdDateLabel": "Datum",
+  "mdEntryLabel": "Eintrag",
+  "mdTimeSuffix": " Uhr"
+}

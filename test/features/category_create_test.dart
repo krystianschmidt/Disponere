@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/in_memory_repository.dart';
+import '../support/l10n_app.dart';
 
 void main() {
   testWidgets('Anlege-Modus: Titel „Neue Kategorie", kein Löschen', (tester) async {
@@ -17,7 +18,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(
       overrides: [repositoryProvider.overrideWithValue(repo)],
-      child: const MaterialApp(home: EditCategoryScreen()),
+      child: l10nApp(const EditCategoryScreen()),
     ));
     await tester.pump();
 
@@ -33,7 +34,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(
       overrides: [repositoryProvider.overrideWithValue(repo)],
-      child: const MaterialApp(home: EditCategoryScreen()),
+      child: l10nApp(const EditCategoryScreen()),
     ));
     await tester.pump();
 
@@ -66,7 +67,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(
       overrides: [repositoryProvider.overrideWithValue(repo)],
-      child: const MaterialApp(home: EditCategoryScreen()),
+      child: l10nApp(const EditCategoryScreen()),
     ));
     await tester.pump();
 

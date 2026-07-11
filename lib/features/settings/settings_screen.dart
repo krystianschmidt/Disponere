@@ -4,13 +4,17 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/di/providers.dart';
 import '../../core/diagnostics.dart';
+import '../../core/lang/language_controller.dart';
 import '../../core/result.dart';
 import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/theme_controller.dart';
+import '../../core/theme/theme_l10n.dart';
 import '../../domain/models/category.dart';
+import '../../l10n/app_localizations.dart';
 import '../onboarding/onboarding_screen.dart';
 import 'appearance_screen.dart';
+import 'language_screen.dart';
 
 // Einstellungen-Tab — gruppierte Struktur wie im Design-Mockup (Stimme.dc.html).
 // Kategorien + Hilfe + Einführung + Erscheinungsbild sind echt; Backup bleibt Platzhalter.
@@ -26,17 +30,19 @@ class SettingsScreen extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeName = kThemes
-        .firstWhere((t) => t.id == ref.watch(themeSettingsProvider).themeId,
-            orElse: () => kThemes.first)
-        .name;
+    final l10n = AppLocalizations.of(context)!;
+    final themeName = themeDisplayName(
+        l10n,
+        kThemes.firstWhere(
+            (t) => t.id == ref.watch(themeSettingsProvider).themeId,
+            orElse: () => kThemes.first));
     return Scaffold(
       backgroundColor: context.colors.bg,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 12, 22, 28),
           children: [
-            Text('Einstellungen',
+            Text(l10n.settingsTitle,
                 style: TextStyle(fontSize: 26, fontWeight: FontWeight.w600,
                     letterSpacing: -0.3, color: context.colors.text)),
             const SizedBox(height: 18),
@@ -55,59 +61,64 @@ class SettingsScreen extends ConsumerWidget {
                 Expanded(
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
-                    children: const [
-                      Text('Alles bleibt auf deinem Gerät',
-                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFBCD6B5))),
-                      SizedBox(height: 1),
-                      Text('Keine Cloud, keine Konten, kein Tracking.',
-                          style: TextStyle(fontSize: 13, color: Color(0xFF8AA085))),
+                    children: [
+                      Text(l10n.privacyBannerTitle,
+                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: Color(0xFFBCD6B5))),
+                      const SizedBox(height: 1),
+                      Text(l10n.privacyBannerBody,
+                          style: const TextStyle(fontSize: 13, color: Color(0xFF8AA085))),
                     ],
                   ),
                 ),
               ]),
             ),
 
-            _Section(label: 'Darstellung', rows: [
+            _Section(label: l10n.sectionAppearance, rows: [
               _SettingsTile(
-                label: 'Erscheinungsbild',
+                label: l10n.appearanceTile,
                 value: themeName,
                 onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const AppearanceScreen())),
               ),
             ]),
 
-            _Section(label: 'Verarbeitung', rows: [
-              const _SettingsTile(label: 'Sprache', value: 'Deutsch'),
-              const _SettingsTile(label: 'KI-Modell', value: 'On-Device · Mittel'),
+            _Section(label: l10n.sectionProcessing, rows: [
               _SettingsTile(
-                label: 'Kategorien verwalten',
+                label: l10n.settingsLanguage,
+                value: kLanguageNames[ref.watch(languageProvider)] ?? 'Deutsch',
+                onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(builder: (_) => const LanguageScreen())),
+              ),
+              _SettingsTile(label: l10n.aiModelTile, value: l10n.aiModelValue),
+              _SettingsTile(
+                label: l10n.manageCategories,
                 onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const CategoriesScreen())),
               ),
             ]),
 
-            _Section(label: 'Daten & Sicherheit', rows: [
-              const _SettingsTile(
-                label: 'Verschlüsselung',
-                trailing: _OnBadge(),
+            _Section(label: l10n.sectionDataSecurity, rows: [
+              _SettingsTile(
+                label: l10n.encryptionTile,
+                trailing: const _OnBadge(),
               ),
               _SettingsTile(
-                label: 'Backup & Export',
+                label: l10n.backupTile,
                 value: 'E2E',
-                onTap: () => _placeholder(context, 'Backup & Export',
-                    'Verschlüsseltes Backup (.dpn), Export und Gerätekopplung kommen mit dem Sync (Phase 2/3).'),
+                onTap: () => _placeholder(
+                    context, l10n.backupTile, l10n.backupPlaceholderBody),
               ),
-              const _SettingsTile(label: 'Lokaler Speicher', value: 'auf dem Gerät'),
+              _SettingsTile(label: l10n.localStorageTile, value: l10n.onDeviceValue),
             ]),
 
-            _Section(label: 'Hilfe', rows: [
+            _Section(label: l10n.sectionHelp, rows: [
               _SettingsTile(
-                label: 'So funktioniert die App',
+                label: l10n.howItWorksTile,
                 onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(builder: (_) => const HelpScreen())),
               ),
               _SettingsTile(
-                label: 'Einführung ansehen',
+                label: l10n.viewIntroTile,
                 onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (ctx) => OnboardingScreen(onDone: () => Navigator.of(ctx).pop()))),
               ),
@@ -124,7 +135,7 @@ class SettingsScreen extends ConsumerWidget {
 
             const SizedBox(height: 24),
             Center(
-              child: Text('Lokal · Offline · verschlüsselt',
+              child: Text(l10n.settingsFooter,
                   style: TextStyle(fontSize: 12, color: context.colors.textFaint)),
             ),
           ],
@@ -299,7 +310,7 @@ class _OnBadge extends StatelessWidget {
         border: Border.all(color: context.colors.greenBorder),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Text('An',
+      child: Text(AppLocalizations.of(context)!.onBadge,
           style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: AppColors.offlineGreen)),
     );
   }
@@ -317,44 +328,40 @@ class HelpScreen extends StatefulWidget {
 class _HelpScreenState extends State<HelpScreen> {
   int? _open;
 
-  static const _faq = <(String, String)>[
-    ('Wie nehme ich etwas auf?',
-        'Tippe auf der Startseite auf das Mikrofon und sprich frei. Beim Stopp wird die Aufnahme transkribiert, bereinigt und automatisch einsortiert.'),
-    ('Was passiert mit meiner Aufnahme?',
-        'Alles läuft on-device: Transkription, Bereinigung und Einordnung. Nichts verlässt dein Gerät; gespeichert wird nur verschlüsselt.'),
-    ('Kann ich die Zuordnung korrigieren?',
-        'Ja. Öffne den Eintrag, tippe auf „Bearbeiten" und dann auf eine farbige Stelle im Bereinigt-Tab, um ihre Kategorie zu ändern.'),
-    ('Kann ich die Aufnahme auf eine Kategorie beschränken?',
-        'Auf der Startseite unter dem Mikrofon: „Auf Kategorie beschränken" wählen. Dann wird nur diese Kategorie berücksichtigt.'),
-    ('Warum ist manchmal keine Kategorie zugeordnet?',
-        'Neutrale oder inhaltsarme Sätze bleiben bewusst ohne Kategorie — die App ordnet nur, wenn sie sich sicher genug ist.'),
-    ('Sind meine Daten sicher?',
-        'Die lokale Datenbank ist mit AES-256 (SQLCipher) verschlüsselt. Es gibt keine Cloud, keine Konten und kein Tracking.'),
-  ];
+  List<(String, String)> _faq(AppLocalizations l10n) => [
+        (l10n.faqQ1, l10n.faqA1),
+        (l10n.faqQ2, l10n.faqA2),
+        (l10n.faqQ3, l10n.faqA3),
+        (l10n.faqQ4, l10n.faqA4),
+        (l10n.faqQ5, l10n.faqA5),
+        (l10n.faqQ6, l10n.faqA6),
+      ];
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
+    final faq = _faq(l10n);
     return Scaffold(
       backgroundColor: context.colors.bg,
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
           children: [
-            const _BackHeader(label: 'Einstellungen'),
+            _BackHeader(label: l10n.settingsTitle),
             const SizedBox(height: 8),
-            Text("So funktioniert's",
+            Text(l10n.helpTitle,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600,
                     letterSpacing: -0.3, color: context.colors.text)),
             const SizedBox(height: 2),
-            Text('Das Wichtigste in Kürze. Tippe eine Frage an.',
+            Text(l10n.helpSubtitle,
                 style: TextStyle(fontSize: 14, color: context.colors.textMut)),
             const SizedBox(height: 16),
-            for (var i = 0; i < _faq.length; i++)
+            for (var i = 0; i < faq.length; i++)
               Padding(
                 padding: const EdgeInsets.only(bottom: 9),
                 child: _FaqItem(
-                  question: _faq[i].$1,
-                  answer: _faq[i].$2,
+                  question: faq[i].$1,
+                  answer: faq[i].$2,
                   open: _open == i,
                   onTap: () => setState(() => _open = _open == i ? null : i),
                 ),
@@ -368,8 +375,8 @@ class _HelpScreenState extends State<HelpScreen> {
                 borderRadius: BorderRadius.circular(14),
               ),
               child: Text(
-                'Noch unsicher? Die App entscheidet nie endgültig — du kannst jede Zuordnung im Eintrag anpassen.',
-                style: TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFF8AA085)),
+                l10n.helpFooter,
+                style: const TextStyle(fontSize: 13.5, height: 1.5, color: Color(0xFF8AA085)),
               ),
             ),
           ],
@@ -439,13 +446,13 @@ class CategoriesScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 6, 22, 24),
           children: [
-            const _BackHeader(label: 'Einstellungen'),
+            _BackHeader(label: AppLocalizations.of(context)!.settingsTitle),
             const SizedBox(height: 8),
-            Text('Kategorien',
+            Text(AppLocalizations.of(context)!.categoriesLabel,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600,
                     letterSpacing: -0.3, color: context.colors.text)),
             const SizedBox(height: 2),
-            Text('Von der App automatisch erkannt und angelegt. Unterkategorien entstehen mit der Zeit.',
+            Text(AppLocalizations.of(context)!.categoriesSubtitle,
                 style: TextStyle(fontSize: 14, color: context.colors.textMut)),
             const SizedBox(height: 18),
             for (final c in cats) _CategoryRow(category: c),
@@ -453,7 +460,7 @@ class CategoriesScreen extends ConsumerWidget {
             // Neue Kategorie: Name/Farbe/Unterkategorien; der Classifier-Prototyp
             // wird aus Name + Unterkategorien abgeleitet (leere description).
             _DashedButton(
-              label: 'Kategorie hinzufügen',
+              label: AppLocalizations.of(context)!.addCategoryTitle,
               onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: (_) => const EditCategoryScreen())),
             ),
@@ -505,7 +512,7 @@ class _CategoryRow extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     category.subcategories.isEmpty
-                        ? 'Noch keine Unterkategorien'
+                        ? AppLocalizations.of(context)!.noSubcategoriesYet
                         : category.subcategories.map((s) => '› $s').join('  '),
                     style: TextStyle(fontSize: 13, color: context.colors.textDim),
                   ),
@@ -616,7 +623,9 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
     if (res.isErr) {
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Konnte nicht speichern: ${res.error}')),
+        SnackBar(
+            content: Text(AppLocalizations.of(context)!
+                .actionFailed(AppLocalizations.of(context)!.save, '${res.error}'))),
       );
       return;
     }
@@ -633,7 +642,7 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
     final others = cats.where((c) => c.id != cat.id).toList();
     if (others.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Mindestens eine Kategorie muss bleiben.')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.lastCategoryHint)),
       );
       return;
     }
@@ -653,7 +662,9 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
     if (res.isErr) {
       setState(() => _saving = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Konnte nicht löschen: ${res.error}')),
+        SnackBar(
+            content: Text(AppLocalizations.of(context)!
+                .actionFailed(AppLocalizations.of(context)!.delete, '${res.error}'))),
       );
       return;
     }
@@ -670,9 +681,12 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 6, 22, 24),
           children: [
-            const _BackHeader(label: 'Kategorien'),
+            _BackHeader(label: AppLocalizations.of(context)!.categoriesLabel),
             const SizedBox(height: 8),
-            Text(_isNew ? 'Neue Kategorie' : 'Kategorie bearbeiten',
+            Text(
+                _isNew
+                    ? AppLocalizations.of(context)!.newCategoryTitle
+                    : AppLocalizations.of(context)!.editCategoryTitle,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600,
                     letterSpacing: -0.3, color: context.colors.text)),
             const SizedBox(height: 20),
@@ -705,7 +719,7 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
                     decoration: InputDecoration(
                       isCollapsed: true,
                       border: InputBorder.none,
-                      hintText: 'Name der Kategorie',
+                      hintText: AppLocalizations.of(context)!.categoryNameHint,
                       hintStyle: TextStyle(color: context.colors.textDim),
                     ),
                     onChanged: (_) => setState(() {}),
@@ -714,7 +728,7 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
               ),
             ]),
             const SizedBox(height: 24),
-            Text('FARBE',
+            Text(AppLocalizations.of(context)!.colorFieldLabel,
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
                     letterSpacing: 0.5, color: context.colors.textDim)),
             const SizedBox(height: 12),
@@ -743,7 +757,7 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
               ],
             ),
             const SizedBox(height: 24),
-            Text('UNTERKATEGORIEN',
+            Text(AppLocalizations.of(context)!.subcategoriesFieldLabel,
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
                     letterSpacing: 0.5, color: context.colors.textDim)),
             const SizedBox(height: 12),
@@ -768,7 +782,8 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
                         decoration: InputDecoration(
                           isCollapsed: true,
                           border: InputBorder.none,
-                          hintText: 'Unterkategorie',
+                          hintText:
+                              AppLocalizations.of(context)!.subcategoryHint,
                           hintStyle: TextStyle(color: context.colors.textDim),
                         ),
                       ),
@@ -803,7 +818,7 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
                 child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                   Icon(Icons.add_rounded, size: 16, color: context.colors.textMut),
                   const SizedBox(width: 7),
-                  Text('Unterkategorie hinzufügen',
+                  Text(AppLocalizations.of(context)!.addSubcategory,
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500, color: context.colors.textMut)),
                 ]),
               ),
@@ -817,7 +832,10 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
                   color: _name.text.trim().isEmpty ? context.colors.surface2 : context.colors.text,
                   borderRadius: BorderRadius.circular(15),
                 ),
-                child: Text(_saving ? 'Speichert …' : 'Speichern',
+                child: Text(
+                    _saving
+                        ? AppLocalizations.of(context)!.savingLabel
+                        : AppLocalizations.of(context)!.save,
                     textAlign: TextAlign.center,
                     style: TextStyle(
                         fontSize: 16, fontWeight: FontWeight.w600,
@@ -829,13 +847,13 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
               GestureDetector(
                 onTap: _saving ? null : _delete,
                 behavior: HitTestBehavior.opaque,
-                child: const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 13),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 13),
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-                    Icon(Icons.delete_outline_rounded, size: 17, color: AppColors.coral),
-                    SizedBox(width: 7),
-                    Text('Kategorie löschen',
-                        style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.coral)),
+                    const Icon(Icons.delete_outline_rounded, size: 17, color: AppColors.coral),
+                    const SizedBox(width: 7),
+                    Text(AppLocalizations.of(context)!.deleteCategoryLabel,
+                        style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: AppColors.coral)),
                   ]),
                 ),
               ),
@@ -871,10 +889,10 @@ class _DeleteCatDialog extends StatelessWidget {
               child: Icon(Icons.delete_outline_rounded, size: 24, color: AppColors.coral),
             ),
             const SizedBox(height: 14),
-            Text('„$name" löschen?',
+            Text(AppLocalizations.of(context)!.deleteCategoryTitle(name),
                 style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: context.colors.text)),
             const SizedBox(height: 6),
-            Text('Zugeordnete Textstellen wandern zu „$fallbackName". Das lässt sich nicht rückgängig machen.',
+            Text(AppLocalizations.of(context)!.deleteCategoryBody(fallbackName),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 14, height: 1.5, color: context.colors.textMut)),
             const SizedBox(height: 20),
@@ -888,7 +906,7 @@ class _DeleteCatDialog extends StatelessWidget {
                       border: Border.all(color: context.colors.border3),
                       borderRadius: BorderRadius.circular(13),
                     ),
-                    child: Text('Abbrechen',
+                    child: Text(AppLocalizations.of(context)!.cancel,
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text2)),
                   ),
@@ -901,7 +919,7 @@ class _DeleteCatDialog extends StatelessWidget {
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     decoration: BoxDecoration(color: AppColors.coral, borderRadius: BorderRadius.circular(13)),
-                    child: Text('Löschen',
+                    child: Text(AppLocalizations.of(context)!.delete,
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.onAccent)),
                   ),
@@ -930,9 +948,9 @@ class _PlaceholderScreen extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Padding(
-              padding: EdgeInsets.fromLTRB(22, 6, 22, 0),
-              child: _BackHeader(label: 'Einstellungen'),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(22, 6, 22, 0),
+              child: _BackHeader(label: AppLocalizations.of(context)!.settingsTitle),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(22, 8, 22, 0),

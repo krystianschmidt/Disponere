@@ -24,16 +24,19 @@ class CleanupResult {
 
 abstract interface class CleanupService {
   /// Bereinigt das Rohtranskript zu zusammenhängendem Text und liefert die zu
-  /// klassifizierenden Phrasen. Klassifiziert NICHT selbst.
-  Future<Result<CleanupResult>> clean(String rawText);
+  /// klassifizierenden Phrasen. Klassifiziert NICHT selbst. [language] wählt
+  /// die Sprach-Config (Prompt, Füllwörter, Guards) — Default Deutsch.
+  Future<Result<CleanupResult>> clean(String rawText, {String language = 'de'});
 
-  /// Verdichtet die (bereits eingeordneten) Kernaussagen zu je einem knappen,
-  /// deutschen Stichpunkt — „auf den Punkt gebracht". Reihenfolge und Anzahl
-  /// bleiben erhalten (Bullet i entspricht Satz i), damit die Pipeline die
-  /// Kategorie/Farbe pro Bullet behalten kann. Schlägt es fehl oder liefert es
-  /// unbrauchbar (falsche Anzahl, nicht Deutsch), fällt die Pipeline auf die
-  /// wörtlichen Sätze zurück — die Zusammenfassung bleibt also faithful.
-  Future<Result<List<String>>> summarize(List<String> keySentences);
+  /// Verdichtet die (bereits eingeordneten) Kernaussagen zu je einem knappen
+  /// Stichpunkt in der Sprache [language] — „auf den Punkt gebracht".
+  /// Reihenfolge und Anzahl bleiben erhalten (Bullet i entspricht Satz i),
+  /// damit die Pipeline die Kategorie/Farbe pro Bullet behalten kann. Schlägt
+  /// es fehl oder liefert es unbrauchbar (falsche Anzahl, übersetzt), fällt die
+  /// Pipeline auf die wörtlichen Sätze zurück — die Zusammenfassung bleibt
+  /// also faithful.
+  Future<Result<List<String>>> summarize(List<String> keySentences,
+      {String language = 'de'});
 
   Future<bool> isAvailable();
 }

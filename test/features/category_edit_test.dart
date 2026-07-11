@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/in_memory_repository.dart';
+import '../support/l10n_app.dart';
 
 void main() {
   testWidgets('Kategorie umbenennen speichert über das Repository', (tester) async {
@@ -23,7 +24,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(
       overrides: [repositoryProvider.overrideWithValue(repo)],
-      child: MaterialApp(home: EditCategoryScreen(category: arbeit)),
+      child: l10nApp(EditCategoryScreen(category: arbeit)),
     ));
     await tester.pump();
 
@@ -62,7 +63,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(
       overrides: [repositoryProvider.overrideWithValue(repo)],
-      child: MaterialApp(home: EditCategoryScreen(category: arbeit)),
+      child: l10nApp(EditCategoryScreen(category: arbeit)),
     ));
     await tester.pump();
 

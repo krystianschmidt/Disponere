@@ -13,11 +13,13 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/audio/silence_tracker.dart';
 import '../../core/di/providers.dart';
+import '../../core/lang/language_controller.dart';
 import '../../core/result.dart';
 import '../../core/theme/app_colors.dart';
 import '../../domain/models/category.dart';
 import '../../domain/services/classifier.dart';
 import '../../domain/services/transcription_service.dart';
+import '../../l10n/app_localizations.dart';
 import 'processing_screen.dart';
 
 /// Pegel (0..1) eines PCM16-LE-Chunks für die Wellenform: Effektivwert (RMS) der
@@ -110,6 +112,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // der Puffer geleert — KEIN Mid-Word-Schnitt, kein Wortverlust. NICHTS wird
   // persistiert — die maßgebliche raw_transcript entsteht beim Stopp über die WAV.
   LivePreviewTranscriber? _liveStt; // null → Service kann keine Vorschau
+  String _language = 'de'; // Verarbeitungssprache (aus Settings, s. initState)
   final BytesBuilder _audio = BytesBuilder(); // PCM seit letztem Commit (Pause/Start)
   // Schwelle 0,10 (Sprech-Lulls liegen am Gerät bei ~0,13–0,22, echte Pausen
   // darunter); 300 ms Pause reicht als Schnittgrenze. Am Gerät justierbar.
@@ -156,6 +159,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     final stt = ref.read(transcriptionProvider);
     _liveStt = stt is LivePreviewTranscriber ? stt as LivePreviewTranscriber : null;
     if (kLivePreviewCategories) _liveClassifier = ref.read(classifierProvider);
+    // Verarbeitungssprache dieser Aufnahme — einmal beim Start gelesen
+    // (innerhalb einer Aufnahme konstant; der Stopp-Lauf nutzt dieselbe).
+    _language = ref.read(languageProvider);
 
     WidgetsBinding.instance.addPostFrameCallback((_) => _initRecording());
     _startTimer();
@@ -240,7 +246,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     try {
       final bytes = _audio.toBytes();
       _lastDecodeBytes = _audio.length;
-      final res = await stt.transcribePreviewWindow(bytes);
+      final res = await stt.transcribePreviewWindow(bytes, language: _language);
       if (!mounted || res.isErr) return;
       final tail = res.value.trim();
 
@@ -283,10 +289,10 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       if (!_classifierReady) {
         _liveCategories = await ref.read(categoriesListProvider.future);
         if (_liveCategories.isEmpty) return;
-        await clf.warmUp(_liveCategories);
+        await clf.warmUp(_liveCategories, language: _language);
         _classifierReady = true;
       }
-      final res = await clf.classify(text, _liveCategories);
+      final res = await clf.classify(text, _liveCategories, language: _language);
       if (!mounted || res.isErr) return;
       final r = res.value;
       if (r.assign && r.categoryId.isNotEmpty) {
@@ -323,7 +329,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       if (!await _recorder.hasPermission()) {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Mikrofon-Zugriff verweigert')),
+          SnackBar(content: Text(AppLocalizations.of(context)!.micDenied)),
         );
         Navigator.of(context).pop();
         return;
@@ -363,7 +369,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Aufnahmefehler: $e')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.recordingError('$e'))),
       );
       Navigator.of(context).pop();
     }
@@ -397,7 +403,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Pause fehlgeschlagen: $e')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.pauseFailed('$e'))),
       );
     }
   }
@@ -447,7 +453,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       if (path == null) {
         setState(() => _isStopping = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Kein Audio aufgezeichnet')),
+          SnackBar(content: Text(AppLocalizations.of(context)!.noAudioRecorded)),
         );
         return;
       }
@@ -463,7 +469,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       if (!mounted) return;
       setState(() => _isStopping = false);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Fehler beim Stoppen: $e')),
+        SnackBar(content: Text(AppLocalizations.of(context)!.stopFailed('$e'))),
       );
     }
   }
@@ -582,10 +588,10 @@ class _RecordingHeader extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             isStarting
-                ? 'STARTET …'
+                ? AppLocalizations.of(context)!.recStarting
                 : isPaused
-                    ? 'PAUSE'
-                    : 'AUFNAHME',
+                    ? AppLocalizations.of(context)!.recPaused
+                    : AppLocalizations.of(context)!.recRecording,
             style: TextStyle(
                 fontSize: 13,
                 fontWeight: FontWeight.w600,
@@ -628,7 +634,7 @@ class _RestrictChip extends StatelessWidget {
       child: Row(mainAxisSize: MainAxisSize.min, children: [
         Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
         const SizedBox(width: 6),
-        Text('Nur ${category.name}',
+        Text(AppLocalizations.of(context)!.onlyCategory(category.name),
             style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
       ]),
     );
@@ -687,7 +693,7 @@ class _LiveTranscriptAreaState extends State<_LiveTranscriptArea> {
         children: [
           Row(
             children: [
-              Text('LIVE-TRANSKRIPT',
+              Text(AppLocalizations.of(context)!.liveTranscriptLabel,
                   style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
@@ -700,7 +706,7 @@ class _LiveTranscriptAreaState extends State<_LiveTranscriptArea> {
                   decoration: BoxDecoration(
                       color: AppColors.offlineGreen, shape: BoxShape.circle)),
               const SizedBox(width: 5),
-              Text('auf dem Gerät',
+              Text(AppLocalizations.of(context)!.onDeviceLabel,
                   style: TextStyle(fontSize: 12, color: context.colors.textFaint)),
             ],
           ),
@@ -727,10 +733,10 @@ class _LiveTranscriptAreaState extends State<_LiveTranscriptArea> {
                     )
                   : Text(
                       widget.isStarting
-                          ? 'Bereite Aufnahme vor …'
+                          ? AppLocalizations.of(context)!.preparingRecording
                           : widget.available
-                              ? 'Hört zu …'
-                              : 'Transkript erscheint beim Stopp',
+                              ? AppLocalizations.of(context)!.listening
+                              : AppLocalizations.of(context)!.transcriptOnStop,
                       style: TextStyle(
                           fontSize: 17,
                           height: 1.7,
@@ -755,10 +761,11 @@ class _DetectedCategories extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text('WIRD ERKANNT',
+        Text(l10n.detectedLabel,
             style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
@@ -766,7 +773,7 @@ class _DetectedCategories extends StatelessWidget {
                 letterSpacing: 0.5)),
         const SizedBox(height: 9),
         if (categories.isEmpty)
-          Text('Sortiert sich beim Stopp automatisch ein',
+          Text(l10n.sortsOnStop,
               style: TextStyle(fontSize: 14, color: context.colors.textFaint))
         else
           Wrap(
@@ -774,7 +781,7 @@ class _DetectedCategories extends StatelessWidget {
             runSpacing: 8,
             children: [
               for (final c in categories) _CategoryChip(category: c),
-              Text('vorläufig',
+              Text(l10n.provisionalLabel,
                   style: TextStyle(
                       fontSize: 12,
                       fontStyle: FontStyle.italic,

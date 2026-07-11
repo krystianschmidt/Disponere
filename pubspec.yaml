@@ -9,6 +9,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  # UI-Lokalisierung (gen_l10n/ARB): eine Settings-Sprache steuert App-UI und
+  # Pipeline. intl als `any` — die Version pinnt flutter_localizations.
+  flutter_localizations:
+    sdk: flutter
+  intl: any
 
   # State Management
   flutter_riverpod: ^2.5.1
@@ -62,6 +67,8 @@ hooks:
 
 flutter:
   uses-material-design: true
+  # gen_l10n: erzeugt AppLocalizations aus lib/l10n/*.arb (siehe l10n.yaml).
+  generate: true
 
   # Lokal gebündelte Schrift (OFL) — KEIN Laufzeit-Download. Ersetzt google_fonts,
   # das die Schrift sonst von fonts.gstatic.com holen würde (verstößt gegen die

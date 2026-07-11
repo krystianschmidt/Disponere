@@ -11,6 +11,7 @@ import 'package:disponere/features/journal/journal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/l10n_app.dart';
 
 const _cats = [
   Category(id: 'c1', userId: 'local', name: 'Gefühle', colorValue: 0xFFEC9AB8, description: '', sortOrder: 0),
@@ -42,7 +43,7 @@ Future<void> _pump(WidgetTester tester) async {
       journalEntriesProvider.overrideWith((ref) => Stream.value(_entries)),
       categoriesListProvider.overrideWith((ref) async => _cats),
     ],
-    child: const MaterialApp(home: JournalScreen()),
+    child: l10nApp(const JournalScreen()),
   ));
   await tester.pumpAndSettle();
 }

@@ -83,8 +83,15 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
   LocalAgreement-2 + proportionales Zeit-Trimmen (sherpa/Whisper liefert keine Wort-Zeitstempel →
   Wörter verschwanden) und Slice-Commit (Mid-Word-Schnitte → Whisper zerfällt). **Live-Kategorie-Chips**
   optional/gegatet (`DISPONERE_LIVE_CATEGORIES`, Default AUS; e5 auf Main-Isolate, `TODO(phase2)`).
-- **Mehrsprachigkeit** — kompletter Plan in [Mehrsprachigkeit_Plan.md](Mehrsprachigkeit_Plan.md)
-  (`language`-Achse + Settings-Sprachauswahl; kein Modell-Retraining nötig).
+- **Mehrsprachigkeit v1** — ✅ **umgesetzt** (2026-07-11, Build `2026-07-11.36`; Geräte-Test EN
+  end-to-end steht aus). 6 Sprachen de/en/es/fr/it/pt: EINE Settings-Auswahl steuert UI
+  (gen_l10n/ARB, ~215 Keys, Wechsel ohne Neustart) und Pipeline (`LanguageConfig` in
+  [lib/core/lang/language_config.dart](../../lib/core/lang/language_config.dart): Whisper-Flag inkl.
+  Live-Vorschau + Recognizer-Rebuild, Cleanup-/Summary-Prompts nativ, Übersetzungs-/Echo-Guards,
+  Füllwörter, e5-Neutral-Referenz, Satz-Split). `recordings.language` (NULL→'de'), Seed-Sprache
+  einmalig persistiert (Sprachwechsel fasst Kategorien/Prototypen NIE an — sonst Klassifikations-
+  Drift bei Bestand). Deutsch **byte-identisch**. v1-Grenzen: Auto-Aufgaben de-only, non-de
+  unkalibriert. Details/Entscheidungen: [Mehrsprachigkeit_Plan.md](Mehrsprachigkeit_Plan.md).
 - **Transkription in ein Isolate** — Whisper-Decoding blockiert aktuell den Main-Isolate (UI-Ruckler).
 
 ---

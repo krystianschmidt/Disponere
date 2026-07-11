@@ -7,11 +7,11 @@ import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
 import 'package:disponere/features/journal/journal_screen.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/in_memory_repository.dart';
+import '../support/l10n_app.dart';
 
 void main() {
   testWidgets('Unterkategorie-Chips erscheinen und filtern die Timeline',
@@ -44,7 +44,7 @@ void main() {
 
     await tester.pumpWidget(ProviderScope(
       overrides: [repositoryProvider.overrideWithValue(repo)],
-      child: const MaterialApp(home: JournalScreen()),
+      child: l10nApp(const JournalScreen()),
     ));
     await tester.pumpAndSettle();
 

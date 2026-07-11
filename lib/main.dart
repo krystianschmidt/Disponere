@@ -1,5 +1,6 @@
 import 'package:disponere/app.dart';
 import 'package:disponere/core/diagnostics.dart';
+import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/theme/theme_controller.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_gemma/flutter_gemma.dart';
@@ -15,11 +16,16 @@ void main() async {
   // LLM (Qwen) für Spike 2 Cleanup. Embeddings (Spike 3) laufen über onnxruntime
   // (e5-small), nicht über flutter_gemma — daher keine embeddingBackends nötig.
   await FlutterGemma.initialize(inferenceEngines: [MediaPipeEngine()]);
-  // Gespeicherte Theme-Wahl VOR dem ersten Frame laden → kein Theme-Flash.
+  // Gespeicherte Theme- und Sprachwahl VOR dem ersten Frame laden → kein
+  // Theme-/Sprach-Flash beim Kaltstart.
   final themeSettings = await ThemeSettingsStore().load();
+  final language = await LanguageSettingsStore().load();
   runApp(
     ProviderScope(
-      overrides: [themeSettingsInitProvider.overrideWithValue(themeSettings)],
+      overrides: [
+        themeSettingsInitProvider.overrideWithValue(themeSettings),
+        languageInitProvider.overrideWithValue(language),
+      ],
       child: const DisponereApp(),
     ),
   );

@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/theme_controller.dart';
+import '../../core/theme/theme_l10n.dart';
+import '../../l10n/app_localizations.dart';
 
 /// Darstellung — Erscheinungsbild (6 Themes) + Akzentfarbe (6 Swatches).
 /// 1:1 zum Design-Mockup (Stimme.dc.html, Screen „Darstellung"). Auto-Themes
@@ -13,6 +15,7 @@ class AppearanceScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
+    final l10n = AppLocalizations.of(context)!;
     final settings = ref.watch(themeSettingsProvider);
     final resolved = resolvePalette(settings.themeId, settings.accentId, DateTime.now());
 
@@ -22,12 +25,12 @@ class AppearanceScreen extends ConsumerWidget {
         child: ListView(
           padding: const EdgeInsets.fromLTRB(22, 6, 22, 28),
           children: [
-            _BackHeader(label: 'Einstellungen', color: c.textMut),
+            _BackHeader(label: l10n.settingsTitle, color: c.textMut),
             const SizedBox(height: 8),
-            Text('Darstellung',
+            Text(l10n.sectionAppearance,
                 style: TextStyle(fontSize: 24, fontWeight: FontWeight.w600, letterSpacing: -0.3, color: c.text)),
             const SizedBox(height: 2),
-            Text('Wähle, wie die App aussehen soll.',
+            Text(l10n.appearanceSubtitle,
                 style: TextStyle(fontSize: 14, color: c.textMut)),
             const SizedBox(height: 18),
 
@@ -57,7 +60,7 @@ class AppearanceScreen extends ConsumerWidget {
             ),
 
             const SizedBox(height: 28),
-            Text('AKZENTFARBE',
+            Text(l10n.accentColorLabel,
                 style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, letterSpacing: 0.5, color: c.textDim)),
             const SizedBox(height: 12),
             Opacity(
@@ -82,8 +85,8 @@ class AppearanceScreen extends ConsumerWidget {
               const SizedBox(height: 11),
               Text(
                 settings.themeId == 'calm'
-                    ? 'In der Ruhe-Ansicht zeigt die App alles in Graustufen — ganz ohne Akzentfarbe.'
-                    : 'In diesem Modus wählt die App die Akzentfarbe automatisch.',
+                    ? l10n.calmAccentHint
+                    : l10n.autoAccentHint,
                 style: TextStyle(fontSize: 12.5, height: 1.5, color: c.textDim),
               ),
             ],
@@ -191,10 +194,10 @@ class _ThemeCard extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(option.name,
+                  Text(themeDisplayName(AppLocalizations.of(context)!, option),
                       style: TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600, color: labelColor)),
                   const SizedBox(height: 2),
-                  Text(option.desc,
+                  Text(themeDisplayDesc(AppLocalizations.of(context)!, option),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 11.5, height: 1.35, color: subColor)),

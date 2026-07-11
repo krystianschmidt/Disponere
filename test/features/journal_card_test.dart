@@ -9,6 +9,7 @@ import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/features/journal/journal_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import '../support/l10n_app.dart';
 
 final _cats = [
   const Category(id: 'c1', userId: 'local', name: 'Gefühle', colorValue: 0xFFEC9AB8, description: '', sortOrder: 0),
@@ -34,7 +35,7 @@ JournalEntry _entry({List<SummaryBullet> summary = const [], String cleaned = 'B
 }
 
 Future<void> _pump(WidgetTester tester, JournalEntry entry) => tester.pumpWidget(
-      MaterialApp(home: Scaffold(body: JournalEntryCard(entry: entry, catMap: _catMap))),
+      l10nApp(Scaffold(body: JournalEntryCard(entry: entry, catMap: _catMap))),
     );
 
 bool _richContains(String needle) =>

@@ -14,6 +14,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/fakes.dart';
 import '../support/in_memory_repository.dart';
+import '../support/l10n_app.dart';
 
 void main() {
   testWidgets('Tippen → speichern → Eintrag landet im Result-Screen',
@@ -35,7 +36,7 @@ void main() {
         repositoryProvider.overrideWithValue(repo),
         pipelineProvider.overrideWithValue(pipeline),
       ],
-      child: const MaterialApp(home: TypingScreen()),
+      child: l10nApp(const TypingScreen()),
     ));
     await tester.pumpAndSettle();
 
@@ -84,8 +85,8 @@ void main() {
         repositoryProvider.overrideWithValue(repo),
         pipelineProvider.overrideWithValue(pipeline),
       ],
-      child: const MaterialApp(
-        home: ProcessingScreen(rawText: 'Ich war heute joggen.'),
+      child: l10nApp(
+        const ProcessingScreen(rawText: 'Ich war heute joggen.'),
       ),
     ));
     await tester.pump();
