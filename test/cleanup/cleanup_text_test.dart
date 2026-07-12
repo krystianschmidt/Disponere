@@ -75,6 +75,22 @@ void main() {
       const t = 'wunderschöner Abend';
       expect(GemmaCleanupService.fixMojibake(t), t);
     });
+
+    test('repariert romanische Akzent-Mojibake (es/fr/it — Geräte-Befund 2026-07-11)', () {
+      expect(GemmaCleanupService.fixMojibake('empezÃ³'), 'empezó');
+      expect(GemmaCleanupService.fixMojibake('levantÃ©'), 'levanté');
+      expect(GemmaCleanupService.fixMojibake('increÃŃble'), 'increíble');
+      expect(GemmaCleanupService.fixMojibake('CaffÃ¨'), 'Caffè');
+      expect(GemmaCleanupService.fixMojibake('ÃĪ stata'), 'È stata');
+      expect(GemmaCleanupService.fixMojibake('espaÃ±ol franÃ§ais'),
+          'español français');
+    });
+
+    test('gemischter Text: korrekte Akzente bleiben, nur Mojibake wird gefixt', () {
+      // Der reale Fall am Gerät: „días" korrekt, „empezÃ³" kaputt — in EINEM Text.
+      expect(GemmaCleanupService.fixMojibake('días con empezÃ³'),
+          'días con empezó');
+    });
   });
 
   group('GemmaCleanupService.stripFillers', () {

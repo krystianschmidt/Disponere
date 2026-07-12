@@ -359,7 +359,8 @@ void main() {
       const raw = 'Ich muss noch die Stromrechnung bezahlen.';
       final pipeline = _pipeline(
         transcription: FakeTranscriptionService.single(raw),
-        cleanup: FakeCleanupService(),
+        // Deutsch nutzt jetzt den LLM-Task-Schritt; die Aufgabe kommt über den Fake.
+        cleanup: FakeCleanupService(taskIndices: [0]),
         classifier: KeywordClassifier(),
         repo: repo,
       );

@@ -23,8 +23,10 @@ class ClassificationResult {
 }
 
 abstract interface class Classifier {
-  /// [language] wählt die Neutral-Referenz der Sprache (Floskel-Centroid);
-  /// die Kategorie-Prototypen kommen aus den [categories] selbst.
+  /// [language] = Sprache der Aufnahme. Sie wählt die Neutral-Referenz (Floskel-
+  /// Centroid) UND — für unveränderte Default-Kategorien — den nativen Prototyp
+  /// derselben Sprache, damit e5 gleichsprachig klassifiziert (WP-1). Umbenannte/
+  /// eigene Kategorien nutzen ihren eigenen (cross-lingualen) Prototyp.
   Future<Result<ClassificationResult>> classify(
     String statement,
     List<Category> categories, {

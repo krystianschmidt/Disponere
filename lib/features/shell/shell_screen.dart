@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 
 import '../../l10n/app_localizations.dart';
@@ -7,14 +8,14 @@ import '../journal/journal_screen.dart';
 import '../settings/settings_screen.dart';
 import '../tasks/tasks_screen.dart';
 
-class ShellScreen extends StatefulWidget {
+class ShellScreen extends ConsumerStatefulWidget {
   const ShellScreen({super.key});
 
   @override
-  State<ShellScreen> createState() => _ShellScreenState();
+  ConsumerState<ShellScreen> createState() => _ShellScreenState();
 }
 
-class _ShellScreenState extends State<ShellScreen> {
+class _ShellScreenState extends ConsumerState<ShellScreen> {
   int _index = 0;
 
   @override
@@ -26,7 +27,14 @@ class _ShellScreenState extends State<ShellScreen> {
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _index != 0) setState(() => _index = 0);
+        if (didPop) return;
+        // In einer Aufgaben-Kategorie: erst zurueck zur Aufgaben-Uebersicht
+        // (nicht direkt auf Aufnehmen springen).
+        if (_index == 2 && ref.read(tasksOpenListProvider) != null) {
+          ref.read(tasksOpenListProvider.notifier).state = null;
+          return;
+        }
+        if (_index != 0) setState(() => _index = 0);
       },
       child: Scaffold(
         backgroundColor: context.colors.bg,
@@ -41,7 +49,17 @@ class _ShellScreenState extends State<ShellScreen> {
         ),
         bottomNavigationBar: _NavBar(
           currentIndex: _index,
-          onTap: (i) => setState(() => _index = i),
+          onTap: (i) {
+            // Re-Tap auf den Aufgaben-Tab in einer Kategorie -> zurueck zur
+            // Uebersicht (statt nichts zu tun).
+            if (i == 2 &&
+                _index == 2 &&
+                ref.read(tasksOpenListProvider) != null) {
+              ref.read(tasksOpenListProvider.notifier).state = null;
+              return;
+            }
+            setState(() => _index = i);
+          },
         ),
       ),
     );

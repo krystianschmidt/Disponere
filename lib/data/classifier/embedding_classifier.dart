@@ -80,11 +80,13 @@ const kFinanceCategoryNames = {
 };
 
 /// Neutral-Vorsprung, den [categoryName] mindestens braucht, um eingeordnet zu
-/// werden. Finanzen strenger (siehe [kFinanzenNeutralMargin]).
-double neutralMarginFor(String categoryName) =>
+/// werden. Finanzen strenger (siehe [kFinanzenNeutralMargin]); sonst der
+/// optionale Sprach-Override ([LanguageConfig.neutralMargin]) bzw. die globale
+/// [kNeutralMargin]. Für Deutsch ist der Override null → unverändert.
+double neutralMarginFor(String categoryName, [String language = 'de']) =>
     kFinanceCategoryNames.contains(categoryName)
         ? kFinanzenNeutralMargin
-        : kNeutralMargin;
+        : (languageConfigFor(language).neutralMargin ?? kNeutralMargin);
 
 /// Prototyp-Text einer Kategorie. Für die App-Defaults ist das die handgetunte
 /// [Category.description] (mehrere Beispielsätze). **Nutzer-angelegte** Kategorien
@@ -99,6 +101,16 @@ String prototypeTextFor(Category c) {
       .where((s) => s.isNotEmpty)
       .join('. ');
 }
+
+/// Prototyp-Text in der AUFNAHME-Sprache [language]. Ist [c] eine unveränderte
+/// Default-Kategorie, wird ihr **nativer** Prototyp in [language] genutzt
+/// ([nativeDefaultDescription]) → e5 klassifiziert gleichsprachig (Query + Prototyp
+/// + Neutral in einer Sprache), was die non-de-Über-Ablehnung behebt (WP-1).
+/// Umbenannte/eigene Kategorien fallen auf den bisherigen (cross-lingualen)
+/// Prototyp zurück. Für [language] == Seed-Sprache ist das Ergebnis IDENTISCH zu
+/// [prototypeTextFor] → Deutsch (de-Seed, de-Aufnahme) bleibt byte-identisch.
+String prototypeTextForLanguage(Category c, String language) =>
+    nativeDefaultDescription(c.description, language) ?? prototypeTextFor(c);
 
 class EmbeddingClassifier implements Classifier {
   // OrtEnv darf über die gesamte App-Laufzeit nur einmal initialisiert werden.
@@ -170,14 +182,19 @@ class EmbeddingClassifier implements Classifier {
       {String language = 'de'}) async {
     await _ensureLoaded();
 
-    // Sprache in der Signatur: ein Sprachwechsel baut die Neutral-Referenz
-    // (sprach-spezifisch) neu — sonst bliebe der alte Centroid gecacht.
+    // Sprache in der Signatur: ein Sprachwechsel baut die (sprach-spezifische)
+    // Neutral-Referenz UND die nativen Kategorie-Prototypen neu — sonst bliebe der
+    // alte Centroid gecacht. Prototyp-Text = f(Beschreibung [im _signature],
+    // language) → beide sind im Schlüssel, Cache bleibt korrekt.
     final sig = '$language¶${_signature(categories)}';
-    if (sig == _protoSig) return; // Prototypen sind aktuell (inkl. Name/Subs/Beschreibung)
+    if (sig == _protoSig) return; // aktuell (inkl. Name/Subs/Beschreibung + Sprache)
 
     _prototypes.clear();
     for (final cat in categories) {
-      _prototypes[cat.id] = _embedPrototype(prototypeTextFor(cat));
+      // NATIV (WP-1): Default-Kategorien werden mit ihrem Prototyp in der
+      // AUFNAHME-Sprache eingebettet → gleichsprachig zu Query + Neutral.
+      _prototypes[cat.id] =
+          _embedPrototype(prototypeTextForLanguage(cat, language));
       // Mikro-Yield: hält den Event-Loop während des CPU-intensiven Bettenens offen
       await Future<void>.delayed(Duration.zero);
     }
@@ -232,7 +249,7 @@ class EmbeddingClassifier implements Classifier {
         confidence: gap,
         score: topScore,
         neutralScore: neutralScore,
-        assign: (topScore - neutralScore) >= neutralMarginFor(topName),
+        assign: (topScore - neutralScore) >= neutralMarginFor(topName, language),
       ));
     } catch (e, st) {
       return Err(e, stackTrace: st);

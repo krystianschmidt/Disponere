@@ -154,7 +154,8 @@ class _TypingScreenState extends State<TypingScreen> {
                     child: Text(AppLocalizations.of(context)!.sortAndSave,
                         textAlign: TextAlign.center,
                         style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600,
-                            color: context.colors.onAccent)),
+                            // c.text-Button → Label c.bg (onAccent war dunkel/dunkel).
+                            color: context.colors.bg)),
                   ),
                 ),
               ),

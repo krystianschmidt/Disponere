@@ -15,6 +15,11 @@ import 'package:disponere/core/lang/language_config.dart';
 /// [language] wählt die Sprach-Muster (Satzanfangs-Zeichenklasse, Konjunktions-/
 /// Adverb-Listen) aus der LanguageConfig — Default Deutsch, dort byte-identisch
 /// zu den früheren Regexen dieses Files.
+// TODO(phase3, eigener Branch): Aufzaehlungen mit GEMISCHTEN Kategorien
+//   (Beispiel: einkaufen + Waesche waschen + Stromrechnung bezahlen) feiner
+//   splitten, damit Klassifikation/Faerbung/Aufgaben JEDES Item einzeln behandeln
+//   (Ansatz A, beschlossen 2026-07-12). Nur ENUMERATIONEN (Komma + Konjunktion,
+//   kurze Items) trennen; normale Saetze unangetastet; danach Gold-Set neu pruefen.
 List<String> splitSentences(String text, {String language = 'de'}) {
   final cfg = languageConfigFor(language);
   final sentences = text

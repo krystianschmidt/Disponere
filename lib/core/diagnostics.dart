@@ -27,10 +27,17 @@ void vlog(String message) {
 const bool kLivePreviewCategories =
     bool.fromEnvironment('DISPONERE_LIVE_CATEGORIES', defaultValue: false);
 
+/// Gate für die **Auto-Aufgaben-Erkennung**. Deutsch nutzt die instant-Regex;
+/// andere Sprachen einen kurzen zusätzlichen Qwen-Call (~5–12 s, Modell warm,
+/// WP-2). Default an; für schnellere Verarbeitung abschaltbar:
+///   flutter build apk --release --dart-define=DISPONERE_AUTO_TASKS=false
+const bool kAutoTasks =
+    bool.fromEnvironment('DISPONERE_AUTO_TASKS', defaultValue: true);
+
 /// Build-Tag — menschenlesbares Etikett, WAS dieser Build enthält. Bei jedem
 /// Build mit relevanten Änderungen hochzählen. Wird im Log UND auf der Startseite
 /// angezeigt (zusammen mit [kBuildTime]).
-const String kBuildTag = '2026-07-11.36 (Mehrsprachigkeit v1: 6 Sprachen de/en/es/fr/it/pt — Settings-Sprachauswahl steuert UI (gen_l10n/ARB, ~215 Keys, Wechsel ohne Neustart) UND Pipeline (LanguageConfig: Whisper-Flag inkl. Live-Vorschau, Cleanup/Summary-Prompts, Guards, Füllwörter, e5-Neutral-Referenz, Satz-Split; recordings.language; Seed-Sprache persistiert; Auto-Aufgaben de-only). Deutsch byte-identisch)';
+const String kBuildTag = '2026-07-12.42 (Kontrast-Fix: primäre Aktions-Buttons ("Im Journal speichern", "Fertig" im Bearbeiten-Modus, "sortieren & speichern") nutzten c.text als Fill + c.onAccent als Label → auf hellen Themes (Hell/Papier/Ruhe/Tagesverlauf-Tag) dunkel auf dunkel = unsichtbar. Label jetzt c.bg (Inverses; auf dunklen Themes no-op). Enthält .41 (Aufgaben-Hybrid) + .38/.39/.40. Deutsch byte-identisch)';
 
 /// Build-ZEITSTEMPEL — der TRUST-ANKER für „welcher Build läuft?". Wird beim
 /// Bauen automatisch injiziert:

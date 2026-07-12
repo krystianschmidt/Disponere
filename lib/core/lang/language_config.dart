@@ -20,6 +20,9 @@ class LanguageConfig {
     required this.code,
     required this.cleanupPrompt,
     required this.summaryPrompt,
+    required this.taskMarkers,
+    required this.taskExcludeMarkers,
+    required this.taskBinaryPrompt,
     required this.fillerPatterns,
     required this.stopWords,
     required this.wordSplitPattern,
@@ -31,6 +34,7 @@ class LanguageConfig {
     required this.runOnBoundaryPattern,
     required this.neutralExamples,
     required this.autoTasks,
+    this.neutralMargin,
   });
 
   /// ISO-639-1 — zugleich das Whisper-`language`-Flag (sherpa/OpenAI-Codes).
@@ -41,6 +45,18 @@ class LanguageConfig {
 
   /// Summary-Prompt mit Platzhaltern {{N}} und {{SAETZE}} (1:1-Verdichtung).
   final String summaryPrompt;
+
+  /// Intent-Marker (Modalverben etc.) fuer den Aufgaben-VORFILTER (Hybrid). Hohe
+  /// Recall: ueberselektiert bewusst Kandidaten; der LLM-ja/nein entscheidet endgueltig.
+  final RegExp taskMarkers;
+
+  /// Ausschluss fuer Kandidaten, die trotz Marker keine Aufgabe sind (Redewendung
+  /// "muss sagen"). Minimal — den Rest macht der LLM-ja/nein.
+  final RegExp taskExcludeMarkers;
+
+  /// Binaer-Prompt (Platzhalter {{SATZ}}) — der LLM antwortet 1 (Aufgabe) / 0 (keine)
+  /// je Kandidat. Zuverlaessiger als das Herauspicken aus einer Liste (1.5B, Geraet).
+  final String taskBinaryPrompt;
 
   /// Deterministisch zu entfernende Füllwörter/Zögerlaute (stripFillers) —
   /// bewusst konservativ: NUR inhaltsleere Muster, der Rest bleibt dem Prompt.
@@ -75,9 +91,18 @@ class LanguageConfig {
   /// Floskel-/Meta-Sätze als Neutral-Referenz des e5-Classifiers (Centroid).
   final String neutralExamples;
 
-  /// Ob die deterministische Aufgaben-Extraktion (Regex) diese Sprache trägt.
-  /// v1: nur Deutsch — TODO(phase3): LLM-Task-Schritt macht das sprachfrei.
+  /// **Vestigial (2026-07-12):** war das Gate „Regex (de) vs. LLM (non-de)". Seit
+  /// alle Sprachen den Hybrid-LLM-Schritt (`extractTasks`) nutzen, ist dies bei
+  /// ALLEN Sprachen `false` und der Regex-Zweig unerreichbar — bleibt nur als
+  /// Rollback-Schalter. TODO(phase3): entfernen (mit task_extraction.dart), sobald
+  /// der Hybrid am Gerät breit bestätigt ist.
   final bool autoTasks;
+
+  /// Optionaler Sprach-Override der Neutral-Marge des Classifiers (Default: die
+  /// globale `kNeutralMargin`). Nur setzen, wenn ein Gold-Set der Sprache zeigt,
+  /// dass sie eine andere Marge braucht (WP-4) — die PC-Smoke-Messung (2026-07-11)
+  /// trug 0.004 für de/it/es/fr. Finanzen behält seine strengere Sondermarge.
+  final double? neutralMargin;
 }
 
 /// Config für [code]; unbekannte Codes fallen auf Deutsch zurück (Quellsprache).
@@ -161,6 +186,17 @@ Sätze:
 
 Antworte NUR mit dem JSON-Array.
 ''',
+    taskMarkers: RegExp(
+        r'\b(muss|müssen|musst|will|willst|wollen|möchte|möchten|möchtest|soll|sollst|sollen|sollte|solltest|werde|wirst|werden|plane|planen|brauche|vorhabe|vorhaben)\b|\bnicht vergessen\b|\bhabe? vor\b',
+        caseSensitive: false),
+    taskExcludeMarkers: RegExp(
+        r'\b(muss|müssen|musst)\b[^,.!?]*\b(sagen|zugeben|gestehen|ehrlich)\b',
+        caseSensitive: false),
+    taskBinaryPrompt: '''
+Entscheide, ob dieser Satz eine konkrete, noch offene AUFGABE ist — etwas, das die Person in Zukunft noch erledigen will, muss oder möchte (z. B. anrufen, einkaufen, bezahlen, hingehen). Bereits Erledigtes/Vergangenes, Redewendungen, bloße Wünsche oder Zustände und Fragen sind KEINE Aufgabe.
+Antworte NUR mit 1 (Aufgabe) oder 0 (keine).
+Satz: "{{SATZ}}"
+''',
     fillerPatterns: [
       // Denkpausen-/Zögerlaute — eigene Buchstaben-Grenzen MIT Umlauten
       // (Dart-\b ist ASCII-only; Details s. frühere stripFillers-Doku).
@@ -201,7 +237,10 @@ Antworte NUR mit dem JSON-Array.
         'Ich halte kurz fest, wie mein Tag heute so war. Ich fange mal ganz vorne an zu erzählen. '
         'Wie gesagt, ich erzähle jetzt einfach ein bisschen von meinem Tag. '
         'Das kann ich auf jeden Fall so sagen.',
-    autoTasks: true,
+    // Deutsch nutzt jetzt EBENFALLS den LLM-Task-Schritt (Entscheidung 2026-07-12:
+    // die Regex fand am Gerät nur 1 von 4 To-dos, der LLM 3). Regex-Code bleibt für
+    // Rollback, bis der LLM am Gerät ≥ Regex bestätigt ist. Dann task_extraction.dart löschen.
+    autoTasks: false,
   ),
 
   // ───────────────────────────── ENGLISCH ─────────────────────────────
@@ -240,6 +279,17 @@ Sentences:
 {{SAETZE}}
 
 Reply ONLY with the JSON array.
+''',
+    taskMarkers: RegExp(
+        r'\b(have to|has to|need to|needs to|want to|wants to|must|should|ought to|going to|gonna|will|plan to|remember to)\b|\bdon.?t forget\b',
+        caseSensitive: false),
+    taskExcludeMarkers: RegExp(
+        r'\b(have to|must)\b[^,.!?]*\b(say|admit)\b',
+        caseSensitive: false),
+    taskBinaryPrompt: '''
+Decide whether this sentence is a concrete, still-open TASK — something the person still needs, wants or intends to do (e.g. call, buy, pay, go somewhere). Already-done/past things, figures of speech, mere wishes or states, and questions are NOT tasks.
+Answer ONLY with 1 (task) or 0 (not).
+Sentence: "{{SATZ}}"
 ''',
     fillerPatterns: [
       RegExp(r'\b(?:u+h+m*|u+m+|e+r+m+|h+m+m*|mhm+)\b', caseSensitive: false),
@@ -311,6 +361,17 @@ Frases:
 {{SAETZE}}
 
 Responde SOLO con el array JSON.
+''',
+    taskMarkers: RegExp(
+        r'\b(tengo que|tienes que|hay que|quiero|quieres|debo|debes|debería|deberías|voy a|vas a|no olvidar|no olvides|tengo pensado)\b',
+        caseSensitive: false),
+    taskExcludeMarkers: RegExp(
+        r'\b(tengo que|debo)\b[^,.!?]*\bdecir\b',
+        caseSensitive: false),
+    taskBinaryPrompt: '''
+Decide si esta frase es una TAREA concreta y aún pendiente — algo que la persona todavía tiene que, quiere o piensa hacer (p. ej. llamar, comprar, pagar, ir). Lo ya hecho/pasado, las frases hechas, los meros deseos o estados y las preguntas NO son tareas.
+Responde SOLO con 1 (tarea) o 0 (no).
+Frase: "{{SATZ}}"
 ''',
     fillerPatterns: [
       RegExp(r'(?<![a-záéíóúüñ])(?:e+h+m*|m+m+m*|mhm+)(?![a-záéíóúüñ])',
@@ -386,6 +447,17 @@ Phrases :
 
 Réponds UNIQUEMENT avec le tableau JSON.
 ''',
+    taskMarkers: RegExp(
+        r'\b(dois|doit|il faut|faut que|veux|veut|devrais|devrait|vais|va|ne pas oublier|prévois)\b',
+        caseSensitive: false),
+    taskExcludeMarkers: RegExp(
+        r'\bdois\b[^,.!?]*\bdire\b',
+        caseSensitive: false),
+    taskBinaryPrompt: '''
+Décide si cette phrase est une TÂCHE concrète encore à faire — quelque chose que la personne doit, veut ou compte encore faire (p. ex. appeler, acheter, payer, aller). Ce qui est déjà fait/passé, les expressions toutes faites, les simples souhaits ou états et les questions ne sont PAS des tâches.
+Réponds UNIQUEMENT avec 1 (tâche) ou 0 (non).
+Phrase : "{{SATZ}}"
+''',
     fillerPatterns: [
       RegExp(r'(?<![a-zàâäéèêëîïôöùûüÿç])(?:e+u+h+|h+e+m+|h+m+m*|mhm+)(?![a-zàâäéèêëîïôöùûüÿç])',
           caseSensitive: false),
@@ -460,10 +532,23 @@ Frasi:
 
 Rispondi SOLO con l'array JSON.
 ''',
+    taskMarkers: RegExp(
+        r'\b(devo|deve|bisogna|voglio|vuole|dovrei|dovrebbe|vado a|non dimenticare|ho intenzione)\b',
+        caseSensitive: false),
+    taskExcludeMarkers: RegExp(
+        r'\bdevo\b[^,.!?]*\bdire\b',
+        caseSensitive: false),
+    taskBinaryPrompt: '''
+Decidi se questa frase è un COMPITO concreto ancora da fare — qualcosa che la persona deve, vuole o intende ancora fare (es. chiamare, comprare, pagare, andare). Ciò che è già fatto/passato, i modi di dire, i semplici desideri o stati e le domande NON sono compiti.
+Rispondi SOLO con 1 (compito) o 0 (no).
+Frase: "{{SATZ}}"
+''',
     fillerPatterns: [
       RegExp(r'(?<![a-zàèéìòù])(?:e+h+m+|u+h+m+|h+m+m*|mhm+)(?![a-zàèéìòù])',
           caseSensitive: false),
-      RegExp(r'\bcioè\b', caseSensitive: false),
+      // Dart-\b ist ASCII-only → um „cioè" (endet auf „è") eigene Grenzen mit
+      // der italienischen Zeichenklasse (sonst greift der Trailing-\b nicht).
+      RegExp(r'(?<![a-zàèéìòù])cioè(?![a-zàèéìòù])', caseSensitive: false),
       RegExp(r'\binsomma\b', caseSensitive: false),
     ],
     stopWords: const {
@@ -534,10 +619,23 @@ Frases:
 
 Responde APENAS com o array JSON.
 ''',
+    taskMarkers: RegExp(
+        r'\b(tenho que|tenho de|preciso|quero|queres|devo|deves|deveria|vou|hei de|não esquecer|tenho pensado)\b',
+        caseSensitive: false),
+    taskExcludeMarkers: RegExp(
+        r'\b(tenho que|tenho de|devo)\b[^,.!?]*\bdizer\b',
+        caseSensitive: false),
+    taskBinaryPrompt: '''
+Decide se esta frase é uma TAREFA concreta ainda por fazer — algo que a pessoa ainda tem de, quer ou tenciona fazer (p. ex. telefonar, comprar, pagar, ir). O que já está feito/passado, as expressões feitas, os meros desejos ou estados e as perguntas NÃO são tarefas.
+Responde APENAS com 1 (tarefa) ou 0 (não).
+Frase: "{{SATZ}}"
+''',
     fillerPatterns: [
       RegExp(r'(?<![a-záàâãéêíóôõúç])(?:e+h+m+|h+u+m+|u+h+m*|mhm+)(?![a-záàâãéêíóôõúç])',
           caseSensitive: false),
-      RegExp(r'\bné\b', caseSensitive: false),
+      // Dart-\b ist ASCII-only → um „né" (endet auf „é") eigene Grenzen mit der
+      // portugiesischen Zeichenklasse (sonst greift der Trailing-\b nicht).
+      RegExp(r'(?<![a-záàâãéêíóôõúç])né(?![a-záàâãéêíóôõúç])', caseSensitive: false),
       RegExp(r'\bou seja\b', caseSensitive: false),
     ],
     stopWords: const {

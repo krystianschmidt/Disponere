@@ -135,3 +135,33 @@ List<({String name, int color, String description})> defaultCategoriesFor(
       return defaultCategories;
   }
 }
+
+/// Sprachen, für die [defaultCategoriesFor] native Kategorien liefert. MUSS mit
+/// `kSupportedLanguages` (core/lang/language_controller.dart) übereinstimmen — ein
+/// WP-3-Test hält beide synchron. Bewusst hier dupliziert, damit dieses reine
+/// Domain-Modell nicht von der (riverpod-/storage-lastigen) Sprach-Steuerung abhängt.
+const kDefaultCategoryLanguages = ['de', 'en', 'es', 'fr', 'it', 'pt'];
+
+/// Zu einer **unveränderten Default-Beschreibung** [description] die entsprechende
+/// Beschreibung in [language] finden (native Klassifikation, WP-1). [description]
+/// wird in den Defaults ALLER Sprachen gesucht (Kategorie-Identität = Index, über
+/// alle Sprachen gleich); Treffer → native Beschreibung derselben Kategorie in
+/// [language]. Kein Treffer (leer / umbenannt / eigene Kategorie) → null (der Caller
+/// nutzt dann den bisherigen cross-lingualen Prototyp).
+///
+/// Zweck: e5 soll gleichsprachig klassifizieren (Query + Prototyp + Neutral in der
+/// Aufnahme-Sprache). Sonst gewinnt die gleichsprachige Neutral-Referenz systematisch
+/// gegen fremdsprachige Prototypen → Über-Ablehnung (Geräte-Befund 2026-07-11;
+/// PC-Messung: DE-Prototyp + native Query = 0 % Treffer, nativ = 100 %).
+String? nativeDefaultDescription(String description, String language) {
+  if (description.trim().isEmpty) return null;
+  for (final seed in kDefaultCategoryLanguages) {
+    final idx =
+        defaultCategoriesFor(seed).indexWhere((c) => c.description == description);
+    if (idx >= 0) {
+      final rec = defaultCategoriesFor(language);
+      return idx < rec.length ? rec[idx].description : null;
+    }
+  }
+  return null;
+}

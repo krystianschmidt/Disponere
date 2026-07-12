@@ -84,23 +84,36 @@ class FakeTranscriptionService
 /// segmentiert in Sätze und baut knappe Stichpunkte. Funktioniert für beliebigen
 /// Input (kein Lookup nötig). Mit `failWith` erzwingt man einen Cleanup-Fehler.
 class FakeCleanupService implements CleanupService {
-  FakeCleanupService({this.failWith, this.available = true, this.scripted});
+  FakeCleanupService(
+      {this.failWith,
+      this.available = true,
+      this.scripted,
+      this.taskIndices = const []});
 
   /// Erzwingt für die Pipeline-Fehlerpfade einen Cleanup-Fehler.
   FakeCleanupService.failing(Object error)
       : failWith = error,
         available = true,
-        scripted = null;
+        scripted = null,
+        taskIndices = const [];
 
   /// Liefert für jeden Input exakt dieses Ergebnis (volle Kontrolle im Test).
   FakeCleanupService.result(CleanupResult result)
       : failWith = null,
         available = true,
-        scripted = result;
+        scripted = result,
+        taskIndices = const [];
 
   final Object? failWith;
   final bool available;
   final CleanupResult? scripted;
+
+  /// WP-2: Segment-Indizes (0-basiert), die [extractTasks] als Aufgabe liefert.
+  final List<int> taskIndices;
+
+  /// Sprache des letzten [extractTasks]-Aufrufs — Routing-Prüfung im Test
+  /// (bleibt null, wenn die Pipeline den de-Regex-Pfad genommen hat).
+  String? lastTaskLanguage;
 
   static const _fillers = <String>{
     'äh', 'ähm', 'ehm', 'halt', 'irgendwie', 'sozusagen', 'also', 'quasi',
@@ -136,6 +149,22 @@ class FakeCleanupService implements CleanupService {
     // Reihenfolge (so bleibt die Kategorie-Zuordnung pro Bullet erhalten).
     return Ok([
       for (final s in keySentences) s.trim().replaceAll(RegExp(r'[.!?]+$'), ''),
+    ]);
+  }
+
+  @override
+  Future<Result<List<String>>> extractTasks(List<String> cleanedSegments,
+      {String language = 'de'}) async {
+    lastTaskLanguage = language;
+    if (failWith != null) return Err(failWith!);
+    final segs = cleanedSegments
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    // Aufgabentext = wörtlich das Segment (wie die echte Impl. per Index-Mapping).
+    return Ok([
+      for (final i in taskIndices)
+        if (i >= 0 && i < segs.length) segs[i],
     ]);
   }
 

@@ -11,6 +11,12 @@
 // Tab spülen. Nur eindeutige Absichts-Marker im PRÄSENS zählen; Erzähl-
 // Vergangenheit („ich musste …") und Redewendungen („ich muss sagen …") nicht.
 
+// TODO(phase3): VESTIGIAL — seit 2026-07-12 nutzen ALLE Sprachen den Hybrid-LLM-
+//   Task-Schritt (gemma_cleanup_service.extractTasks). Diese Regex laeuft NICHT mehr
+//   (LanguageConfig.autoTasks ueberall false) und bleibt nur als Rollback. Entfernen
+//   (diese Datei + autoTasks + task_extraction_test), sobald der Hybrid am Geraet
+//   breit bestaetigt ist.
+
 /// Ausnahmen — Sätze, die trotz Marker KEINE Aufgabe sind:
 final List<RegExp> _exclusions = [
   // Redewendung: „muss/müssen [Verstärker] sagen/zugeben/gestehen/ehrlich …"

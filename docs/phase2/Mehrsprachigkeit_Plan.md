@@ -175,20 +175,20 @@ Weg; Runtime-Locale-Wechsel ohne Neustart via `MaterialApp.locale`).
   63/65 · 29/29; Geräte-Build (`kBuildTag`++): Sprachwechsel in Settings → UI sofort umgestellt,
   Aufnahme auf EN → englisches Roh/Cleaned/Summary, DE-Aufnahme unverändert gut.
 
-## Bekannte Grenzen v1 (dokumentiert, kein Bug)
+## Bekannte Grenzen (Stand nach dem Fix 2026-07-11)
 
-- Auto-Aufgaben nur Deutsch (`TODO(phase3)` LLM-Weg).
-- Klassifikations-Qualität non-de unkalibriert (kein Gold-Set) — Korrektur wie immer Edit-Modus.
-  **Am Gerät konkretisiert, siehe § Geräte-Befund 2026-07-11: es ist nicht nur „unkalibriert",
-  sondern bei Seed-Sprache ≠ Aufnahme-Sprache eine strukturelle Über-Ablehnung.**
-- Kategorie-Namen wechseln die Sprache **nicht** mit (sind Nutzer-Daten; nur Neu-Seeds lokalisiert).
+- ~~Klassifikation bei Seed-Sprache ≠ Aufnahme-Sprache lehnt über-ab~~ → **behoben** (native
+  Klassifikation, s. § „✅ Behoben"). Offen: nur die **Feinkalibrierung** je Sprache (Geräte-int8-Drift,
+  volles Gold-Set) — `TODO(phase3)`, nicht mehr strukturell.
+- ~~Auto-Aufgaben nur Deutsch~~ → **non-de über LLM-Schritt** umgesetzt; Deutsch bleibt Regex bis am
+  Gerät LLM ≥ Regex belegt ist (dann ein Pfad).
+- ~~Tests decken nur Deutsch ab~~ → **Sprach-Tests über alle 6 Configs** ergänzt (`language_config_test`,
+  `native_prototype_test`, `arb_parity_test`, `tasks_language_test`, `extract_tasks_test`). Der
+  Config-Integritäts-Test fängt halb-hinzugefügte Sprachen ab; die ARB-Parität fehlende Übersetzungen.
+- Kategorie-Namen wechseln die Sprache **nicht** mit (Nutzer-Daten; nur Neu-Seeds lokalisiert). Die
+  **Klassifikation** ist davon jetzt unabhängig (native Prototypen kommen aus `defaultCategoriesFor`,
+  nicht aus dem gespeicherten Namen).
 - Kein Whisper-Auto-Detect (Sprache = Einstellung); Code-Switching außen vor (wie im Plan oben).
-- **Tests decken nur Deutsch ab** — alle Harnesses defaulten `language='de'`, der Widget-Harness
-  (`test/support/l10n_app.dart`) pumpt `Locale('de')`. Die 5 non-de-`LanguageConfig`s (Prompts,
-  Regexe, Marker, Neutral-Sätze) haben **keinen** automatisierten Test; sie sind nur über
-  `flutter analyze` (kompiliert) + Geräte-Aufnahmen geprüft. Günstiger Phase-3-Gewinn: Host-Tests
-  für die reinen Funktionen (`looksLikeLanguage`, `splitSentences`, `stripFillers`) über alle 6
-  Configs (kein ONNX/LLM nötig).
 
 ## Geräte-Befund 2026-07-11 (Build `.36`, de-geseedeter Bestand)
 
@@ -221,11 +221,28 @@ oft richtig), sondern eine **strukturelle Asymmetrie**:
 **Sauber testen lässt sich Klassifikation nur mit** (a) tagebuch-artigem Inhalt (nicht Märchen)
 **und** (b) entweder Aufnahme in der Seed-Sprache **oder** Kategorien in der Zielsprache neu angelegt.
 
-**Empfohlener Fix (Phase 3 — NICHT jetzt, erst mit Gold-Set je Sprache messen):**
-1. **Neutral-Referenz an die PROTOTYP-Sprache binden** statt an die Aufnahme-Sprache: dann sind
-   Prototyp und Neutral gleichsprachig, die Query ist zu beiden cross-lingual → kein Neutral-Home-
-   Advantage. **Deutsch bleibt exakt identisch** (Seed=de, Aufnahme=de → dieselbe Config). Minimal-
-   invasiv, aber unvalidiert → erst am Gold-Set der Zielsprache prüfen (`real_suite.py`-Methodik).
-2. Alternativ Prototypen bei Sprachwechsel in die neue Sprache re-seeden — löst die Asymmetrie
-   vollständig, fasst aber Nutzer-Daten an (widerspricht der Seed-Persistenz-Entscheidung).
-Beides ist `TODO(phase3)` und hängt am fehlenden Gold-Set je Sprache.
+## ✅ Behoben 2026-07-11 — native Klassifikation + LLM-Aufgaben (Branch `feature/pipeline-multilingual`)
+
+Nach dem Geräte-Befund umgesetzt (Plan „Pipeline mehrsprachig stabil & universell"):
+
+- **Klassifikation läuft jetzt NATIV in der Aufnahme-Sprache** (WP-1). `warmUp` bettet für eine
+  unveränderte Default-Kategorie ihren Prototyp in der Aufnahme-Sprache ein
+  ([`nativeDefaultDescription`](../../lib/domain/models/category.dart) / `prototypeTextForLanguage`) —
+  Query + Prototyp + Neutral sind damit gleichsprachig, der Bias ist weg. **Kein Interface-/DB-/
+  Pipeline-Umbau** (die Seed-Sprache wird nicht durchgereicht, sondern per Beschreibungs-Match über
+  alle Sprachen erkannt). Umbenannte/eigene Kategorien → cross-lingualer Fallback wie bisher.
+  - **PC-Messung** (`scratchpad/_native_classify_probe.py`, echtes e5): auf nativen IT/ES/FR-
+    Tagebuch-Gold-Sätzen **BROKEN 0/14 → NATIV 14/14** (Neutral weiter 3/3 abgelehnt). Die zuvor
+    erwogene „neutral-align"-Ein-Zeilen-Variante (DE-Prototyp + DE-Neutral) blieb bei **0/14** —
+    Cross-Lingual-DE→nativ ist zu schwach; native Prototypen sind der richtige Fix.
+  - **Deutsch byte-identisch**: de-Aufnahme auf de-Seed → nativer Prototyp = stored `description`.
+- **Auto-Aufgaben universell (HYBRID, `.41`)** via bestehendem Qwen (WP-2). `CleanupService.extractTasks`:
+  deterministischer Intent-Marker-Vorfilter je Sprache (`taskMarkers` minus `taskExcludeMarkers`) + LLM-
+  ja/nein je Kandidat (Ausgabe 1/0). Aufgabentext bleibt wörtlich das Segment; ALLE Sprachen (auch de);
+  die alte de-Regex ist vestigial (Rollback). Toggle `DISPONERE_AUTO_TASKS`.
+- **Optionale Per-Sprache-Marge** (`LanguageConfig.neutralMargin`, Default null → global 0.004) für
+  spätere Feinabstimmung ohne Code-Änderung.
+
+**Fast-Follow (Phase 3):** volles 65er-Gold + Margen-Sweep je Sprache am Gerät (die native
+Klassifikation trägt vermutlich die globale Marge — PC-Smoke bestätigt; Geräte-int8-Drift noch offen).
+Deutsch-Aufgaben auf LLM vereinheitlichen, sobald der LLM am Gerät ≥ Regex belegt ist.
