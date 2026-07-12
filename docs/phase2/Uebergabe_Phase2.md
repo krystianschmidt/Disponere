@@ -7,7 +7,7 @@
 > [Implementierung_Phase2_MultiDevice-E2EE.md](Implementierung_Phase2_MultiDevice-E2EE.md);
 > dieses Dokument doppelt ihn nicht, es verortet den Stand.
 
-**Erstellt:** 2026-07-08 · **Basis-Build:** `2026-07-08.29` · **Tests:** 226 grün · `flutter analyze` sauber
+**Erstellt:** 2026-07-08 · **Aktualisiert:** 2026-07-12 · **Basis-Build:** `2026-07-12.42` · **Tests:** 287 grün · `flutter analyze` sauber
 
 ---
 
@@ -24,8 +24,9 @@ sechs QC-Runden gehärtet und abgenommen — DoD-Checkliste in
   deterministisch raus; Über-Kondensations-Guard + wörtlicher Fallback.
 - **Klassifikation:** multilingual-e5-base, Centroid-Prototypen + Neutral-Referenz; globale Marge
   0,004, **Finanzen-eigene Marge 0,009** gegen Geräte-Drift. Gold **63/65**, Neutral **29/29** (PC).
+  **→ in Phase 2 auf NATIV pro Aufnahme-Sprache umgestellt (§3, „Pipeline stabilisiert").**
 - **Zusammenfassung:** LLM-Verdichtung mit Guards, immer vorhanden, hängt nicht am Klassifikations-Erfolg.
-- **Aufgaben:** deterministische Extraktion (Regex-Marker/Ausschlüsse), erben Kategorie des Quell-Segments.
+- **Aufgaben:** deterministische Extraktion (Regex). **→ in Phase 2 durch den Hybrid-LLM-Schritt für ALLE Sprachen ersetzt (§3); die Regex ist nur noch vestigialer Rollback.**
 
 **Akzeptierte Rest-Grenze:** inhaltlich mehrdeutige Reflexionssätze können am Gerät eine knapp
 danebenliegende Kategorie bekommen (Geräte-int8-Drift, PC klassifiziert korrekt) — bewiesen nicht
@@ -90,8 +91,48 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
   Live-Vorschau + Recognizer-Rebuild, Cleanup-/Summary-Prompts nativ, Übersetzungs-/Echo-Guards,
   Füllwörter, e5-Neutral-Referenz, Satz-Split). `recordings.language` (NULL→'de'), Seed-Sprache
   einmalig persistiert (Sprachwechsel fasst Kategorien/Prototypen NIE an — sonst Klassifikations-
-  Drift bei Bestand). Deutsch **byte-identisch**. v1-Grenzen: Auto-Aufgaben de-only, non-de
-  unkalibriert. Details/Entscheidungen: [Mehrsprachigkeit_Plan.md](Mehrsprachigkeit_Plan.md).
+  Drift bei Bestand). Deutsch **byte-identisch**. Die v1-Grenzen (Auto-Aufgaben de-only, non-de-
+  Klassifikation instabil) wurden 2026-07-12 gehoben — s. 'Pipeline stabilisiert' direkt unten.
+  Details/Entscheidungen: [Mehrsprachigkeit_Plan.md](Mehrsprachigkeit_Plan.md).
+- **Pipeline mehrsprachig stabilisiert** — ✅ (2026-07-12, Builds `.37`–`.42`, Branch
+  `feature/pipeline-multilingual`, gepusht `c01db0a`). Nach dem Geräte-Test der 6 Sprachen behoben:
+  - **Klassifikation läuft NATIV pro Aufnahme-Sprache** — native Default-Prototypen aus
+    `defaultCategoriesFor` → Query + Prototyp + Neutral gleichsprachig. Behebt die non-de-Über-
+    Ablehnung (bei Seed ≠ Aufnahme-Sprache gewann sonst die gleichsprachige Neutral-Referenz gegen
+    die fremdsprachigen Prototypen). PC-Messung IT/ES/FR **0 → 100 %**. Deutsch byte-identisch, kein
+    Interface-/DB-/Pipeline-Umbau (Sprache per Beschreibungs-Match erkannt).
+    Mechanik: `nativeDefaultDescription` / `prototypeTextForLanguage`.
+  - **Auto-Aufgaben = HYBRID für ALLE Sprachen** (ersetzt de-only-Regex): deterministischer
+    Intent-Marker-Vorfilter (`LanguageConfig.taskMarkers` minus `taskExcludeMarkers`) + LLM-ja/nein
+    je Kandidat (`extractTasks`, Ausgabe 1/0). PC de 6/6 · es 3/3 Recall+Precision. Nur Kandidaten
+    gehen an den LLM (Latenz). Verworfen: LLM-Listen-Auswahl (instabil/unvollständig), reines
+    LLM-Splitting (1.5B erfindet).
+  - **Zeichenfehler behoben:** `fixMojibake` deckt jetzt ALLE Latin-Akzente ab (Qwen reicht
+    byte-level-BPE-Platzhalter durch: í→ÃŃ, ß→ÃŁ, È→ÃĪ; generiert `scratchpad/genmoji.py`).
+  - **UI:** Aufgaben-Tab-Navigation (Re-Tap / Android-Zurück in einer Kategorie → Übersicht statt
+    Aufnehmen, `tasksOpenListProvider`); Kontrast-Fix der primären Buttons (`c.text`-Fill → Label
+    `c.bg` statt `onAccent`; waren auf hellen Themes „Im Journal speichern"/„Fertig" unsichtbar).
+  - **Sprach-Tests über alle 6 Configs** (`language_config_test`, `native_prototype_test`,
+    `arb_parity_test`, `tasks_language_test`, `extract_tasks_test`). Aufgeräumt: die überholte
+    Listen-Auswahl (`parseTaskIndices`, `taskPrompt`) entfernt.
+  - **Verifikations-Harnesses (PC):** `scratchpad/task_hybrid.py` (Aufgaben-Hybrid),
+    `scratchpad/_native_classify_probe.py` (native Klassifikation), `scratchpad/es_investigate.py`
+    (Prototyp-Trennung je Sprache), `scratchpad/split_classify.py` (Ansatz A).
+
+  **Offen aus der Pipeline — eigene Branches / Phase 3 (NICHT vergessen):**
+  1. **Aufzählungs-Split (Ansatz A) — eigener Branch.** Aufzählungen mit gemischten Kategorien
+     (Beispiel: einkaufen + Wäsche waschen + Stromrechnung bezahlen) bei der SEGMENTIERUNG feiner
+     trennen, damit Klassifikation/Färbung/Aufgaben JEDES Item einzeln behandeln. `TODO(phase3)` in
+     `text_utils.splitSentences`. Nur echte ENUMERATIONEN (Komma + Konjunktion, kurze Items) trennen;
+     normale Sätze unangetastet; Gold-Set danach neu prüfen. (LLM-Split verworfen: 1.5B erfindet.)
+  2. **Kategorie-Feinkalibrierung je Sprache.** non-de-Prototypen sind übersetzt, aber unkalibriert;
+     ES war am Gerät wackelig (Prototypen trennen kaum, int8-Drift kippt alles auf Trabajo). Gold-Set
+     + Prototyp-Nachschärfung + Margen-Sweep je Sprache. Start: `scratchpad/es_investigate.py`. `TODO(phase3)`.
+  3. **Geschwindigkeit.** Lange Einträge 3–4,5 min; größter Hebel ist das **Bereinigen** (nicht STT,
+     Geräte-Logs). Nutzer-Idee „Roh-STT via Live-Transkript überspringen" real (~40 %), aber
+     Architektur-Umbau + Qualitätsrisiko (Live committet an 8-s-Kappung → Bruchstellen). Eigener Plan + A/B.
+  4. **de-Regex endgültig entfernen** (`task_extraction.dart` + `autoTasks` + Tests), sobald der
+     Hybrid am Gerät breit bestätigt ist. Aktuell `autoTasks` überall `false` → Regex unerreichbar.
 - **Transkription in ein Isolate** — Whisper-Decoding blockiert aktuell den Main-Isolate (UI-Ruckler).
 
 ---
@@ -109,7 +150,9 @@ kippt Grenzfälle mit hauchdünnen Margen (0,003–0,02). Konsequenzen:
 
 **SYNC-Paare — beide Seiten ändern, sonst driftet die Wahrheit:**
 - `lib/domain/models/category.dart` ↔ `scratchpad/e5_classifier.py` (Prototypen + Margen)
-- `lib/core/text/task_extraction.dart` ↔ `scratchpad/quality_suite.py` (Task-Marker/Ausschlüsse)
+- `lib/core/text/task_extraction.dart` ↔ `scratchpad/quality_suite.py` (Task-Marker/Ausschlüsse) —
+  **VESTIGIAL:** Regex nur noch Rollback; aktive Aufgaben = Hybrid in `gemma_cleanup_service.dart`
+  (`taskMarkers`/`taskBinaryPrompt` je `LanguageConfig`), Proxy `scratchpad/task_hybrid.py`.
 - Cleanup-/Summary-Prompts ↔ `scratchpad/cleanup_probe.py`
 
 **Weitere Fallen:**
@@ -120,14 +163,32 @@ kippt Grenzfälle mit hauchdünnen Margen (0,003–0,02). Konsequenzen:
   `kBuildTag` hochzählen und die Nummer melden. Ein alter Zeitstempel am Gerät = alter Build.
 - **Qwen/Ollama ist nicht-deterministisch** (Prompt-A/B nie über Einzelläufe bewerten; seed pinnen).
 
+**Mehrsprachige Pipeline (2026-07-12) — nicht neu lernen:**
+- **e5 hat eine Same-Language-Bias.** Bei Seed ≠ Aufnahme-Sprache gewinnt die gleichsprachige
+  Neutral-Referenz gegen fremdsprachige Prototypen → alles „ohne Kategorie". Fix = ALLES in EINER
+  Sprache vergleichen (native Prototypen). Gemessen: DE-Prototyp + native Query = **0 %**; die
+  „neutral-align"-Ein-Zeile (DE-Prototyp + DE-Neutral) ebenfalls **0 %**; nativ = **100 %** — also
+  NICHT die Ein-Zeilen-Abkürzung nehmen (`scratchpad/_native_classify_probe.py`).
+- **e5 NICHT durch einen LLM-Klassifikator ersetzen** — kleine LLMs (auch 7B) schlagen Embeddings bei
+  Zero-Shot-Klassifikation nicht (BTZSC-Benchmark); ein 1.5B wäre schlechter + JSON-unzuverlässig.
+- **Mojibake aus Qwen = byte-level-BPE-Platzhalter** (nicht nur Latin-1): í→ÃŃ (U+0143), ß→ÃŁ (U+0141),
+  È→ÃĪ. `fixMojibake`-Map deckt beide Schemata ab, generiert via `scratchpad/genmoji.py`.
+- **Aufgaben mit dem 1.5B:** es kann NICHT zuverlässig aus einer Liste picken ODER eine Aufzählung
+  splitten (erfindet/lässt weg — am Gerät + Ollama belegt). Zuverlässig ist der **Hybrid**:
+  deterministischer Marker-Vorfilter + binäres ja/nein (1/0) je Kandidat.
+- **non-de-Prototypen sind unkalibriert** — ES trennt am Gerät kaum (Scores ~0,86, Ties kippen auf
+  Trabajo, int8-Drift entscheidet). Braucht ein Gold-Set je Sprache (wie de 63/65) — Phase 3.
+
 ---
 
 ## 5. Weiterarbeiten & verifizieren
 
 ```powershell
-flutter analyze && flutter test                       # 226 grün, deterministisch
+flutter analyze && flutter test                       # 287 grün, deterministisch
 python scratchpad/real_suite.py --gold                # echtes e5, Gold 63/65 · Neutral 29/29
 python scratchpad/quality_suite.py                    # Cleanup-Proxy (Ollama qwen2.5:1.5b)
+python scratchpad/task_hybrid.py                      # Aufgaben-Hybrid (Marker + LLM-ja/nein)
+python scratchpad/_native_classify_probe.py           # native Klassifikation (nativ vs. cross-lingual)
 # Build (immer mit Zeitstempel):
 flutter build apk --release "--dart-define=DISPONERE_BUILD_TIME=$(Get-Date -Format 'yyyy-MM-dd HH:mm')" "--dart-define=DISPONERE_VERBOSE=true"
 # Geräte-Diagnose:
