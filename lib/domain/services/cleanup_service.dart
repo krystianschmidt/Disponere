@@ -38,5 +38,15 @@ abstract interface class CleanupService {
   Future<Result<List<String>>> summarize(List<String> keySentences,
       {String language = 'de'});
 
+  /// Wählt aus [cleanedSegments] (Segmente in [language]) die aus, die eine
+  /// konkrete, noch offene Aufgabe sind — sprach-agnostisch per LLM (WP-2, statt
+  /// der de-only-Regex). Das Modell liefert die INDIZES; der zurückgegebene
+  /// Aufgabentext bleibt dadurch WÖRTLICH das jeweilige Segment (nichts erfunden,
+  /// keine Übersetzung). Konservativ: im Zweifel leer. Fail-soft — bei Modell-/
+  /// Parse-Fehler `Err` (die Pipeline speichert dann keine Auto-Aufgaben). Für
+  /// Deutsch nutzt die Pipeline weiter die kalibrierte Regex (Validierungs-Gate).
+  Future<Result<List<String>>> extractTasks(List<String> cleanedSegments,
+      {String language = 'de'});
+
   Future<bool> isAvailable();
 }

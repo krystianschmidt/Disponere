@@ -173,6 +173,78 @@ class GemmaCleanupService implements CleanupService {
     }
   }
 
+  @override
+  Future<Result<List<String>>> extractTasks(List<String> cleanedSegments,
+      {String language = 'de'}) async {
+    try {
+      final cfg = languageConfigFor(language);
+      final segments = cleanedSegments
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+      if (segments.isEmpty) return const Ok([]);
+      // Hybrid (Entscheidung 2026-07-12): (1) deterministischer Kandidaten-Vorfilter
+      // (Intent-Marker minus Redewendungs-Ausschluss), (2) der LLM entscheidet je
+      // Kandidat BINÄR (1/0). Zuverlässiger als das Herauspicken aus einer Liste
+      // (1.5B, Geräte-Befund: unvollständig/instabil). Kein Kandidat -> keine LLM-Calls.
+      final candidates = taskCandidateIndices(segments, cfg);
+      if (candidates.isEmpty) return const Ok([]);
+      if (!await isAvailable()) {
+        return Err(StateError('Qwen-Modell nicht installiert'));
+      }
+
+      final model = await FlutterGemma.getActiveModel(
+        maxTokens: 1024,
+        preferredBackend: PreferredBackend.cpu,
+      );
+
+      final tasks = <String>[];
+      for (final i in candidates) {
+        final prompt = cfg.taskBinaryPrompt.replaceFirst('{{SATZ}}', segments[i]);
+        var raw = '';
+        final session = await model.createSession();
+        try {
+          await session.addQueryChunk(Message.text(text: prompt, isUser: true));
+          final buffer = StringBuffer();
+          await for (final c in session.getResponseAsync()) {
+            // ignore: dead_null_aware_expression, dead_code
+            buffer.write(c ?? '');
+          }
+          raw = buffer.toString();
+        } finally {
+          await session.close();
+        }
+        // Aufgabentext = WÖRTLICH das Segment (kein Erfinden).
+        if (isTaskAnswer(raw)) tasks.add(segments[i]);
+      }
+      debugPrint('[GemmaTasks] ${tasks.length}/${candidates.length} Kandidaten '
+          '(von ${segments.length} Segmenten) als Aufgabe bestätigt');
+      return Ok(tasks);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  /// Vorfilter des Hybrid-Aufgaben-Schritts: Indizes der Segmente mit einem
+  /// Intent-Marker ([LanguageConfig.taskMarkers]) MINUS Redewendungs-Ausschluss
+  /// ([LanguageConfig.taskExcludeMarkers]). Bewusst hohe Recall — der LLM-ja/nein
+  /// entscheidet endgültig. Rein/deterministisch -> host-testbar. Öffentlich.
+  static List<int> taskCandidateIndices(
+          List<String> segments, LanguageConfig cfg) =>
+      [
+        for (var i = 0; i < segments.length; i++)
+          if (cfg.taskMarkers.hasMatch(segments[i]) &&
+              !cfg.taskExcludeMarkers.hasMatch(segments[i]))
+            i,
+      ];
+
+  /// Interpretiert die binäre Modell-Antwort: die erste `0`/`1` in der Ausgabe
+  /// zählt (robust gegen Zusatztext) — `1` = Aufgabe. Öffentlich für Unit-Tests.
+  static bool isTaskAnswer(String raw) {
+    final m = RegExp(r'[01]').firstMatch(raw);
+    return m != null && m.group(0) == '1';
+  }
+
   /// Entscheidet für EIN Cleanup-Stück, ob die Modell-Ausgabe brauchbar ist,
   /// sonst behält es das Rohstück WÖRTLICH. Genau diese Logik ruft `clean()` pro
   /// Chunk auf — hier ausgelagert, damit Host-Tests denselben Pfad prüfen
@@ -307,16 +379,33 @@ class GemmaCleanupService implements CleanupService {
   /// Unit-Tests. Idempotent: sauberer Text bleibt unverändert.
   static String fixMojibake(String s) {
     if (!s.contains('Ã') && !s.contains('â')) return s;
-    const map = {
-      'Ã¤': 'ä', 'Ã¶': 'ö', 'Ã¼': 'ü',
-      'Ã„': 'Ä', 'Ã–': 'Ö', 'Ãœ': 'Ü',
-      'ÃŸ': 'ß', 'Ã': 'ß',
-      'â‚¬': '€', 'â€ž': '„', 'â€œ': '“', 'â€™': '’', 'â€“': '–', 'â€¦': '…',
-    };
     var out = s;
-    map.forEach((bad, good) => out = out.replaceAll(bad, good));
+    _mojibakeMap.forEach((bad, good) => out = out.replaceAll(bad, good));
     return out;
   }
+
+  // Mojibake-Sequenz -> korrektes Zeichen. flutter_gemma (Qwen) reicht bei
+  // Akzentzeichen die byte-level-BPE-Platzhalter durch: das UTF-8-Byte-Paar
+  // 0xC3 0xNN erscheint als bpe(0xC3)+bpe(0xNN) - teils klassisches Latin-1
+  // (é -> "Ã©"), teils Latin-Extended-A-Platzhalter fuer die "Gap"-Bytes
+  // (í -> "ÃŃ", ß -> "ÃŁ", È -> "ÃĪ"). Der Text ist GEMISCHT (manche Zeichen
+  // korrekt), darum eine gezielte Sequenz-Map statt Neu-Dekodieren. Generiert
+  // (scratchpad/genmoji.py), gegen Geraete-Beobachtung 2026-07-11 verifiziert.
+  static const Map<String, String> _mojibakeMap = {
+    'ÃĢ': 'À', 'Ãģ': 'Á', 'ÃĤ': 'Â', 'Ãĥ': 'Ã', 'ÃĦ': 'Ä', 'Ãħ': 'Å',
+    'Ãĩ': 'Ç', 'ÃĪ': 'È', 'Ãī': 'É', 'ÃĬ': 'Ê', 'Ãĭ': 'Ë', 'ÃĮ': 'Ì',
+    'Ãį': 'Í', 'Ãİ': 'Î', 'Ãı': 'Ï', 'Ãĳ': 'Ñ', 'ÃĴ': 'Ò', 'Ãĵ': 'Ó',
+    'ÃĶ': 'Ô', 'Ãķ': 'Õ', 'Ãĸ': 'Ö', 'ÃĻ': 'Ù', 'Ãļ': 'Ú', 'ÃĽ': 'Û',
+    'Ãľ': 'Ü', 'ÃŁ': 'ß', 'Ãł': 'à', 'Ã¡': 'á', 'Ã¢': 'â', 'Ã£': 'ã',
+    'Ã¤': 'ä', 'Ã¥': 'å', 'Ã§': 'ç', 'Ã¨': 'è', 'Ã©': 'é', 'Ãª': 'ê',
+    'Ã«': 'ë', 'Ã¬': 'ì', 'ÃŃ': 'í', 'Ã®': 'î', 'Ã¯': 'ï', 'Ã±': 'ñ',
+    'Ã²': 'ò', 'Ã³': 'ó', 'Ã´': 'ô', 'Ãµ': 'õ', 'Ã¶': 'ö', 'Ã¹': 'ù',
+    'Ãº': 'ú', 'Ã»': 'û', 'Ã¼': 'ü', 'Ã¿': 'ÿ',
+    // aeltere ß-Variante (Latin-1/Win-1252-artig) zusaetzlich absichern:
+    'ÃŸ': 'ß',
+    // Satzzeichen:
+    'â‚¬': '€', 'â€ž': '„', 'â€œ': '“', 'â€™': '’', 'â€“': '–', 'â€¦': '…',
+  };
 
   /// Entfernt Geräusch-/Regie-Anmerkungen (*…*, […]) als Sicherheitsnetz, falls
   /// das Modell sie doch durchlässt (z.B. Whispers „*Sie schreit*"). Ebenso

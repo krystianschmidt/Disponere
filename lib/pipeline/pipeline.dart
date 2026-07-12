@@ -373,12 +373,25 @@ class JournalPipeline {
     // Herkunfts-Kategorie je Segmenttext (Aufgabe erbt Kategorie/Unterkategorie
     // ihres Quell-Segments — der Aufgaben-Tab ist nach Kategorie gruppiert). Der
     // Kandidat ist WÖRTLICH ein Segment (task_extraction), daher Text-Match.
-    // v1: Auto-Aufgaben nur für Sprachen mit kalibrierter Regex (Deutsch) —
-    // sonst lieber KEINE Auto-Aufgaben als falsche (LanguageConfig.autoTasks).
-    // Manuelle Aufgaben gehen in jeder Sprache. TODO(phase3): LLM-Task-Schritt.
-    final taskCandidates = languageConfigFor(language).autoTasks
-        ? extractTaskCandidates(segments)
-        : const <String>[];
+    // Auto-Aufgaben: ALLE Sprachen nutzen den Hybrid-LLM-Task-Schritt (extractTasks
+    // liefert Indizes -> Aufgabentext bleibt woertlich das Segment). Die deutsche
+    // Regex ist deaktiviert (autoTasks ueberall false, VESTIGIAL — nur Rollback;
+    // TODO(phase3): Regex-Zweig + task_extraction.dart entfernen, sobald der Hybrid
+    // am Geraet breit bestaetigt ist). Gate DISPONERE_AUTO_TASKS. Manuelle Aufgaben gehen in jeder
+    // Sprache; ein Fehler hier gefaehrdet den fertigen Eintrag nicht (fail-soft).
+    List<String> taskCandidates = const [];
+    if (kAutoTasks) {
+      if (languageConfigFor(language).autoTasks) {
+        taskCandidates = extractTaskCandidates(segments);
+      } else {
+        final taskRes = await cleanup.extractTasks(segments, language: language);
+        if (taskRes.isOk) {
+          taskCandidates = taskRes.value;
+        } else {
+          vlog('[Pipeline] Aufgaben-Extraktion fehlgeschlagen: ${taskRes.error}');
+        }
+      }
+    }
     final stmtByText = <String, Statement>{};
     for (final s in kept) {
       stmtByText.putIfAbsent(s.text, () => s);

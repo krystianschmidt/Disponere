@@ -21,10 +21,11 @@ import '../support/fakes.dart';
 import '../support/in_memory_repository.dart';
 import '../support/test_data.dart';
 
-JournalPipeline _pipeline(InMemoryJournalRepository repo, String raw) =>
+JournalPipeline _pipeline(InMemoryJournalRepository repo, String raw,
+        {List<int> taskIndices = const []}) =>
     JournalPipeline(
       transcription: FakeTranscriptionService.single(raw),
-      cleanup: FakeCleanupService(),
+      cleanup: FakeCleanupService(taskIndices: taskIndices),
       classifier: KeywordClassifier(),
       repository: repo,
     );
@@ -114,7 +115,7 @@ void main() {
       const raw = 'Ich war heute beim Arzt. '
           'Ich muss diese Woche noch die Stromrechnung zahlen.';
 
-      await _pipeline(repo, raw)
+      await _pipeline(repo, raw, taskIndices: [1])
           .run(audioPath: 'x.wav', userId: 'local', categories: testCategories)
           .toList();
 
@@ -148,7 +149,7 @@ void main() {
       const raw = 'Abends war ich noch eine große Runde joggen im Park, '
           'und ich muss unbedingt noch die Stromrechnung zahlen.';
 
-      await _pipeline(repo, raw)
+      await _pipeline(repo, raw, taskIndices: [1])
           .run(audioPath: 'x.wav', userId: 'local', categories: testCategories)
           .toList();
 
@@ -163,7 +164,7 @@ void main() {
       addTearDown(repo.dispose);
       final pipeline = JournalPipeline(
         transcription: FakeTranscriptionService(failWith: 'STT darf nicht laufen'),
-        cleanup: FakeCleanupService(),
+        cleanup: FakeCleanupService(taskIndices: [1]),
         classifier: KeywordClassifier(),
         repository: repo,
       );

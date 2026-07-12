@@ -578,7 +578,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                             : AppLocalizations.of(context)!.editLabel,
                         style: TextStyle(
                             fontSize: 13, fontWeight: FontWeight.w700,
-                            color: _editMode ? context.colors.onAccent : context.colors.textMut)),
+                            // „Fertig" liegt auf c.text-Fill → Label c.bg (onAccent
+                            // war auf hellen Themes dunkel auf dunkel).
+                            color: _editMode ? context.colors.bg : context.colors.textMut)),
                   ]),
                 ),
               ),

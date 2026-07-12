@@ -536,7 +536,9 @@ class _ActionButtons extends StatelessWidget {
                 style: TextStyle(
                     fontSize: 16,
                     fontWeight: FontWeight.w600,
-                    color: context.colors.onAccent)),
+                    // Label auf dem c.text-gefüllten Button = c.bg (Inverses).
+                    // onAccent kollidierte auf hellen Themes (dunkel auf dunkel).
+                    color: context.colors.bg)),
           ),
         ),
         const SizedBox(height: 11),

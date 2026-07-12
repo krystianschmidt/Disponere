@@ -7,7 +7,7 @@
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
 **Letztes Update:** 2026-07-11 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 begonnen**
-**Basis-Build:** `2026-07-11.36` · **238 Tests grün** · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Basis-Build:** `2026-07-12.42` · **287 Tests grün** · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
@@ -32,10 +32,56 @@ Phase-2-Kern beginnen — Reihenfolge in der [Übergabe](phase2/Uebergabe_Phase2
 [Implementierung](phase2/Implementierung_Phase2_MultiDevice-E2EE.md) (AP-0…AP-8):
 **AP-0 stabile User-Identität → AP-1 Crypto-Layer → AP-2 E2EE-Repräsentation** (alles ohne
 Backend testbar), dann Sync/Backend/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
-Mehrsprachigkeit v1 ✅ und Live-Transkript ✅ sind fertig; **Geräte-Test Mehrsprachigkeit
-durchgeführt (2026-07-11, EN/ES/FR/IT):** STT + Cleanup in allen vier Sprachen funktionsfähig
-(muttersprachlich, keine Übersetzung); **Klassifikation bei Sprachwechsel ist der offene Punkt**
-(strukturelle Über-Ablehnung, s.u. + [Mehrsprachigkeit_Plan §Geräte-Befund](phase2/Mehrsprachigkeit_Plan.md)).
+Mehrsprachigkeit v1 ✅, Live-Transkript ✅ und die **Pipeline-Stabilisierung** (native Klassifikation +
+LLM-Aufgaben, Build `.37`) sind umgesetzt. **Geräte-Test des Fix steht aus:** IT tagebuch-artig
+sprechen (z. B. „Oggi ho litigato con mia moglie per i soldi, poi sono andato a correre" → Relazioni +
+Salute; „Devo pagare la bolletta" → Aufgabe) + DE-Regression prüfen. Danach: Feinkalibrierung je
+Sprache (Phase 3).
+
+## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
+
+Gleicher Text in 6 Sprachen aufgenommen, Logs analysiert:
+- **Roh-Transkript (Whisper) in JEDER Sprache perfekt** (null Zeichenfehler). Cleanup/Summary/Kategorien
+  in allen Sprachen brauchbar; native Klassifikation wirkt (Kategorien werden vergeben).
+- **Zeichenfehler behoben:** Qwen reichte bei Akzenten byte-level-BPE-Platzhalter durch (í→ÃŃ, ß→ÃŁ,
+  È→ÃĪ; teils Latin-1 é→Ã©). `fixMojibake` deckte nur de-Umlaute → jetzt **alle Latin-Akzente**
+  (generiert+verifiziert, gemischter Text bleibt heil).
+- **Aufgaben-Parser gehärtet:** ES/IT/FR-Task-Extraktion schlug fehl („kein JSON-Array") — das 1.5B-Qwen
+  gab Prosa/bare Zahlen statt `[…]`. der damalige Parser akzeptierte auch bare Zahlen (in `.41` dann ganz durch die Hybrid-Erkennung ersetzt). **Rest-Grenze:**
+  liefert das Modell reine Prosa, gibt es weiter 0 Aufgaben; EN neigt zu Über-Selektion (1 von 2 Tasks
+  unpassend). Non-de-Task-Qualität bleibt geräte-abhängig (`TODO(phase3)` Prompt-Tuning).
+- **Offen — Geschwindigkeit (eigenes Thema):** lange Einträge dauern 3–4,5 min. Transkribieren 2–3 min
+  **und** Bereinigen 2–4 min. Nutzer-Idee „Roh-STT via Live-Transkript überspringen" ist real (~40 %),
+  aber Architektur-Umbau mit Qualitäts-Risiko (Live committet bei Dauerreden an 8-s-Kappung → Bruchstellen);
+  **größerer Hebel wäre das Bereinigen.** Braucht einen eigenen Plan + Geräte-A/B.
+
+## Update Build `.39`/`.40`/`.41`/`.42` (2026-07-12)
+
+- **Aufgaben: LLM für ALLE Sprachen** (inkl. Deutsch). Der gleiche Text ergab de=1 Aufgabe (Regex),
+  EN/ES=3 (LLM) — die Regex unterschätzt. Deutsch nutzt jetzt auch `extractTasks`; die Regex ist
+  deaktiviert (`autoTasks:false`), bleibt für Rollback bis zur Geräte-Bestätigung (dann löschen).
+- **`.41` Aufgaben-Erkennung ist jetzt HYBRID:** deterministischer Intent-Marker-Vorfilter je
+  Sprache (`LanguageConfig.taskMarkers` minus `taskExcludeMarkers`, hohe Recall) + LLM-ja/nein je
+  Kandidat (`extractTasks`, Ausgabe 1/0). Löst die instabile Listen-Auswahl ab (verpasste am Gerät
+  die Finanzen-Aufgabe). PC-Messung de 6/6 · es 3/3 Recall UND Precision (fängt die möchte-/
+  einkaufen-Aufgabe, weist Vergangenheit/Redewendung/Wunsch ab); nur Kandidaten gehen an den LLM
+  (spart Zeit). Verifizieren via `scratchpad/task_hybrid.py`.
+- **Aufgaben-Tab-Navigation** (`tasksOpenListProvider`): Re-Tap auf den Tab in einer Kategorie führt
+  zur Übersicht; Android-Zurück in einer Kategorie geht erst zur Übersicht, nicht auf Aufnehmen.
+- **Kategorien non-de:** Nutzer-Entscheid = **native Per-Sprache-Kalibrierung (Phase 3)**. PC-Befund:
+  die ES-Prototypen trennen kaum (Scores ~0,86, Trabajo *ties* den Sieger in 3/5 Sätzen) → Geräte-
+  int8-Drift kippt alles auf Trabajo. Pivot-zu-Deutsch wurde erwogen und verworfen. TODO(phase3):
+  Gold-Set + Prototyp-Nachschärfung + Margen-Sweep je Sprache (`scratchpad/es_investigate.py` als Start).
+
+- **`.42` Kontrast-Fix:** primäre Aktions-Buttons ('Im Journal speichern', 'Fertig' im Bearbeiten-
+  Modus, 'sortieren & speichern') nutzten `c.text` als Fill + `c.onAccent` als Label → auf hellen
+  Themes (Hell/Papier/Ruhe/Tagesverlauf-Tag) dunkel auf dunkel. Label jetzt `c.bg` (auf dunklen no-op).
+- **`.42` Aufräumen:** die überholte Listen-Auswahl (`parseTaskIndices`, `taskPrompt`) entfernt; die
+  de-Regex (`task_extraction.dart`/`autoTasks`) als vestigialer Rollback mit `TODO(phase3)` markiert.
+- **Aufzählungs-Split (Ansatz A) = eigener Branch (offen):** eine Aufzählung mit gemischten Kategorien
+  ('einkaufen, Wäsche waschen und Stromrechnung bezahlen') soll bei der SEGMENTIERUNG feiner getrennt
+  werden, damit Klassifikation/Färbung/Aufgaben jedes Item einzeln behandeln (LLM-Split verworfen: das
+  1.5B erfindet). `TODO(phase3)` in `text_utils.splitSentences`.
 
 ## Bekannte Lücken / Baustellen (weiterhin offen)
 
@@ -56,14 +102,14 @@ durchgeführt (2026-07-11, EN/ES/FR/IT):** STT + Cleanup in allen vier Sprachen 
 - **`cleanupOldModels()` ist best-effort** — bei stillem Fehlschlag alte Modell-Dateien manuell (App-Deinstall).
 - **Klassifikator-Rest-Grenze** — mehrdeutige Einzelsätze kippen am Gerät durch int8-Drift knapp
   daneben; nicht schwellbar, Korrektur via Edit-Modus (siehe [Übergabe](phase2/Uebergabe_Phase2.md) §4).
-- **Mehrsprachigkeit v1-Grenzen** (dokumentiert, kein Bug): Auto-Aufgaben nur Deutsch
-  (`TODO(phase3)` LLM-Task-Schritt); Kategorie-Namen wechseln bei Sprachwechsel nicht mit
-  (Nutzer-Daten, Seed-Sprache persistiert); Tests decken nur Deutsch ab (non-de-`LanguageConfig`s
-  ohne Auto-Test). **Klassifikation bei Seed-Sprache ≠ Aufnahme-Sprache (Geräte-Befund 2026-07-11):**
-  Prototypen bleiben in der Seed-Sprache, Neutral-Referenz/Query wechseln → gleichsprachige Neutral-
-  Referenz gewinnt systematisch → non-de-Aufnahmen fast alle „ohne Kategorie". Fix + sauberer Test-
-  weg in [Mehrsprachigkeit_Plan §Geräte-Befund](phase2/Mehrsprachigkeit_Plan.md) (Phase 3, erst mit
-  Gold-Set je Sprache). STT + Cleanup non-de dagegen **funktionsfähig** (Geräte-bestätigt).
+- **Mehrsprachige Pipeline stabilisiert** (Build `.37`, Branch `feature/pipeline-multilingual`):
+  Klassifikation läuft **nativ pro Aufnahme-Sprache** (behebt die non-de-Über-Ablehnung; PC-Messung
+  IT/ES/FR 0→100 %), Auto-Aufgaben **universell** (LLM-Schritt non-de, de=Regex bis validiert),
+  **Sprach-Tests über alle 6 Configs** (286 grün). Details:
+  [Mehrsprachigkeit_Plan §✅ Behoben](phase2/Mehrsprachigkeit_Plan.md). **Offen (Phase 3):**
+  Feinkalibrierung je Sprache am Gerät (volles Gold-Set/Margen-Sweep, int8-Drift); Deutsch-Aufgaben
+  auf LLM vereinheitlichen, sobald LLM ≥ Regex belegt; **Geräte-Test des Fix (IT tagebuch-artig +
+  DE-Regression) steht aus**.
 - **Diagnose-Logs geben Nutzerinhalt aus** — per `kVerboseLog` gegatet, Default an fürs Testen;
   Produktion: `--dart-define=DISPONERE_VERBOSE=false`.
 
