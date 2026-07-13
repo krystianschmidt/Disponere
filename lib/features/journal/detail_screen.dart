@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 import 'package:disponere/core/theme/app_palette.dart';
 
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/core/text/entry_markdown.dart';
 import 'package:disponere/core/text/text_utils.dart';
@@ -81,7 +82,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     final repo = ref.read(repositoryProvider);
     final recR = await repo.getRecording(widget.recordingId);
     final stmtR = await repo.getStatementsForRecording(widget.recordingId);
-    final catR = await repo.getCategories(userId: 'local');
+    final catR = await repo.getCategories(userId: ref.read(currentUserIdProvider));
     if (!mounted) return;
     setState(() {
       if (recR.isErr) {

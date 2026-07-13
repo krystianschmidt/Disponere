@@ -12,6 +12,7 @@ import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/domain/models/task.dart';
 import 'package:disponere/core/result.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -102,6 +103,53 @@ void main() {
     expect(loaded.name, 'Reisen');
     expect(loaded.description, '');
     expect(loaded.subcategories, ['Urlaub', 'Geschäftsreise']);
+  }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('PowerSync-Repo: migrateLocalUserId schreibt alle Tabellen um (AP-0)',
+      () async {
+    final opened = await _tryOpen();
+    if (opened == null) {
+      markTestSkipped('PowerSync native sqlite im Host-Test nicht verfügbar.');
+      return;
+    }
+    addTearDown(opened.cleanup);
+
+    final repo = PowerSyncJournalRepository(opened.db);
+    const target = 'user-abc-123';
+    final now = DateTime(2026, 7, 13, 10);
+
+    await repo.seedDefaultCategories('local');
+    final beruf = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.name == 'Arbeit').id;
+    await repo.saveRecording(Recording(
+      id: 'r1', userId: 'local', createdAt: now, updatedAt: now,
+      rawTranscript: 'roh', status: ProcessingStatus.done,
+    ));
+    await repo.saveStatement(Statement(
+      id: 's1', recordingId: 'r1', userId: 'local', text: 'Büro',
+      categoryId: beruf, confidence: 0.4, userConfirmed: false,
+      orderIndex: 0, createdAt: now, updatedAt: now,
+    ));
+    await repo.saveTask(Task(
+      id: 't1', userId: 'local', text: 'Zahnarzt anrufen', done: false,
+      createdAt: now, updatedAt: now,
+    ));
+
+    final res = await repo.migrateLocalUserId(to: target);
+    expect(res.isOk, isTrue, reason: '${res.isErr ? res.error : ''}');
+
+    // Alles unter der neuen ID …
+    expect((await repo.getCategories(userId: target)).value, hasLength(7));
+    expect(await repo.watchRecordings(userId: target).first, hasLength(1));
+    expect(await repo.watchStatements(userId: target).first, hasLength(1));
+    expect(await repo.watchTasks(userId: target).first, hasLength(1));
+    // … nichts mehr unter 'local'.
+    expect((await repo.getCategories(userId: 'local')).value, isEmpty);
+    expect(await repo.watchRecordings(userId: 'local').first, isEmpty);
+
+    // Idempotent: 2. Aufruf ändert nichts.
+    expect((await repo.migrateLocalUserId(to: target)).isOk, isTrue);
+    expect((await repo.getCategories(userId: target)).value, hasLength(7));
   }, timeout: const Timeout(Duration(seconds: 30)));
 }
 

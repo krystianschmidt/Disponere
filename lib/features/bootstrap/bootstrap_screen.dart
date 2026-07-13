@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:disponere/core/theme/app_palette.dart';
 
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/theme/app_colors.dart';
 import 'package:disponere/data/classifier/embedding_classifier.dart';
@@ -57,9 +58,15 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
       } else {
         seedLang = stored;
       }
+      // AP-0: Bestands-Zeilen (Phase 1, user_id='local') einmalig auf die stabile
+      // User-ID umschreiben — VOR dem Seed, sonst legt der Seed unter der neuen ID
+      // ein zweites Kategorie-Set an (die alten unter 'local' blieben verwaist).
+      // Idempotent: nach dem Umschreiben ist es ein No-op.
+      final userId = ref.read(currentUserIdProvider);
+      await ref.read(repositoryProvider).migrateLocalUserId(to: userId);
       await ref
           .read(repositoryProvider)
-          .seedDefaultCategories('local', language: seedLang);
+          .seedDefaultCategories(userId, language: seedLang);
 
       // Transiente Instanzen nur für Verfügbarkeits-Check / Download —
       // der Riverpod-Singleton bleibt unberührt; er initialisiert Session

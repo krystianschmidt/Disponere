@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/journal_entry.dart';
@@ -288,6 +289,31 @@ class PowerSyncJournalRepository implements JournalRepository {
           [ts, id],
         );
         await tx.execute('DELETE FROM categories WHERE id = ?', [id]);
+      });
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  @override
+  Future<Result<void>> migrateLocalUserId({required String to}) async {
+    // Kein Selbst-Update, wenn die Ziel-ID der Platzhalter ist (Default nicht
+    // überschrieben) — sonst schriebe man 'local' auf 'local'.
+    if (to == kLegacyLocalUserId) return const Ok(null);
+    try {
+      // Atomar über alle Tabellen: ein Abbruch mittendrin ließe sonst einen
+      // Teil der Zeilen unter 'local' zurück (halb-migrierter Bestand). Nach
+      // dem Lauf existieren keine 'local'-Zeilen mehr → 2. Aufruf = No-op.
+      await _db.writeTransaction((tx) async {
+        for (final table in const [
+          'categories', 'recordings', 'statements', 'tasks',
+        ]) {
+          await tx.execute(
+            'UPDATE $table SET user_id = ? WHERE user_id = ?',
+            [to, kLegacyLocalUserId],
+          );
+        }
       });
       return const Ok(null);
     } catch (e, st) {

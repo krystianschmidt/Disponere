@@ -1,4 +1,5 @@
 import 'package:disponere/core/db/database.dart';
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/data/classifier/embedding_classifier.dart';
 import 'package:disponere/data/cleanup/gemma_cleanup_service.dart';
@@ -49,12 +50,13 @@ final pipelineProvider = Provider<JournalPipeline>((ref) {
 final journalEntriesProvider =
     StreamProvider.autoDispose<List<JournalEntry>>((ref) {
   final repo = ref.watch(repositoryProvider);
-  return repo.watchJournalEntries(userId: 'local');
+  return repo.watchJournalEntries(userId: ref.watch(currentUserIdProvider));
 });
 
 final categoriesListProvider = FutureProvider<List<Category>>((ref) async {
   final repo = ref.watch(repositoryProvider);
-  final result = await repo.getCategories(userId: 'local');
+  final result =
+      await repo.getCategories(userId: ref.watch(currentUserIdProvider));
   if (result.isErr) return <Category>[];
   return result.value;
 });
@@ -62,5 +64,5 @@ final categoriesListProvider = FutureProvider<List<Category>>((ref) async {
 /// Aufgaben-Stream (Phase 2).
 final tasksProvider = StreamProvider.autoDispose<List<Task>>((ref) {
   final repo = ref.watch(repositoryProvider);
-  return repo.watchTasks(userId: 'local');
+  return repo.watchTasks(userId: ref.watch(currentUserIdProvider));
 });

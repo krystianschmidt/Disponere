@@ -221,6 +221,47 @@ void main() {
   test('setTaskDone auf unbekannte Aufgabe liefert Err', () async {
     expect((await repo.setTaskDone('nope', done: true)).isErr, isTrue);
   });
+
+  group('migrateLocalUserId (AP-0)', () {
+    test('schreibt alle Tabellen von local auf die neue ID um', () async {
+      const target = 'user-abc-123';
+      await repo.seedDefaultCategories('local');
+      final beruf = categoryIdByName('Arbeit');
+      await repo.saveRecording(_rec('r1'));
+      await repo.saveStatement(_stmt('s1', 'r1', beruf));
+      await repo.saveTask(_task('t1', 'Zahnarzt anrufen', DateTime(2026, 7, 5)));
+
+      final res = await repo.migrateLocalUserId(to: target);
+      expect(res.isOk, isTrue);
+
+      // Unter der neuen ID vollständig da …
+      expect((await repo.getCategories(userId: target)).value, hasLength(7));
+      expect(await repo.watchRecordings(userId: target).first, hasLength(1));
+      expect(await repo.watchStatements(userId: target).first, hasLength(1));
+      expect(await repo.watchTasks(userId: target).first, hasLength(1));
+      // … und unter 'local' nichts mehr.
+      expect((await repo.getCategories(userId: 'local')).value, isEmpty);
+      expect(await repo.watchRecordings(userId: 'local').first, isEmpty);
+      expect(await repo.watchStatements(userId: 'local').first, isEmpty);
+      expect(await repo.watchTasks(userId: 'local').first, isEmpty);
+    });
+
+    test('ist idempotent (2. Aufruf = No-op)', () async {
+      const target = 'user-abc-123';
+      await repo.seedDefaultCategories('local');
+      await repo.migrateLocalUserId(to: target);
+      final res = await repo.migrateLocalUserId(to: target);
+      expect(res.isOk, isTrue);
+      expect((await repo.getCategories(userId: target)).value, hasLength(7));
+    });
+
+    test('Ziel == local ist ein No-op (Default nicht überschrieben)', () async {
+      await repo.seedDefaultCategories('local');
+      final res = await repo.migrateLocalUserId(to: 'local');
+      expect(res.isOk, isTrue);
+      expect((await repo.getCategories(userId: 'local')).value, hasLength(7));
+    });
+  });
 }
 
 Task _task(String id, String text, DateTime now) => Task(
