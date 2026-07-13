@@ -4,6 +4,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/di/providers.dart';
 import '../../core/diagnostics.dart';
+import '../../core/identity/user_identity.dart';
 import '../../core/lang/language_controller.dart';
 import '../../core/result.dart';
 import '../../core/theme/app_colors.dart';
@@ -183,14 +184,15 @@ class _ClearEntriesTileState extends ConsumerState<_ClearEntriesTile> {
     if (ok != true) return;
     setState(() => _busy = true);
     final repo = ref.read(repositoryProvider);
+    final userId = ref.read(currentUserIdProvider);
     var recs = 0, tasks = 0;
     try {
-      final recordings = await repo.watchRecordings(userId: 'local').first;
+      final recordings = await repo.watchRecordings(userId: userId).first;
       for (final r in recordings) {
         final res = await repo.deleteRecording(r.id);
         if (res.isOk) recs++;
       }
-      final taskList = await repo.watchTasks(userId: 'local').first;
+      final taskList = await repo.watchTasks(userId: userId).first;
       for (final t in taskList) {
         final res = await repo.deleteTask(t.id);
         if (res.isOk) tasks++;
@@ -599,14 +601,15 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
       // Name + Unterkategorien (prototypeTextFor). So klassifiziert die neue
       // Kategorie sofort mit. Reihenfolge direkt aus dem Repo (immer aktuell),
       // nicht aus dem evtl. noch nicht aufgelösten FutureProvider-Cache.
-      final existingRes = await repo.getCategories(userId: 'local');
+      final userId = ref.read(currentUserIdProvider);
+      final existingRes = await repo.getCategories(userId: userId);
       if (!mounted) return;
       final existing = existingRes.isOk ? existingRes.value : const <Category>[];
       final maxOrder =
           existing.fold<int>(-1, (m, c) => c.sortOrder > m ? c.sortOrder : m);
       toSave = Category(
         id: _uuid.v4(),
-        userId: 'local',
+        userId: userId,
         name: name,
         colorValue: _color,
         description: '',
@@ -636,7 +639,9 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
   Future<void> _delete() async {
     final cat = widget.category;
     if (cat == null || _saving) return;
-    final catsRes = await ref.read(repositoryProvider).getCategories(userId: 'local');
+    final catsRes = await ref
+        .read(repositoryProvider)
+        .getCategories(userId: ref.read(currentUserIdProvider));
     if (!mounted) return;
     final cats = catsRes.isOk ? catsRes.value : const <Category>[];
     final others = cats.where((c) => c.id != cat.id).toList();

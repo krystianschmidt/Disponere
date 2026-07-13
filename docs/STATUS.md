@@ -6,8 +6,8 @@
 > **Vollständiges Arbeitsprotokoll Phase 0/1** (jede Runde, verworfene Ansätze, Geräte-Befunde):
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
-**Letztes Update:** 2026-07-11 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 begonnen**
-**Basis-Build:** `2026-07-12.42` · **287 Tests grün** · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-13 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 begonnen**
+**Basis-Build:** `2026-07-13.43` · **291 Tests grün** · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
@@ -28,15 +28,36 @@ Settings-Auswahl steuert UI + Pipeline; [Plan/Details](phase2/Mehrsprachigkeit_P
 
 ## Nächster Schritt
 
-Phase-2-Kern beginnen — Reihenfolge in der [Übergabe](phase2/Uebergabe_Phase2.md) §3 /
+Phase-2-Kern läuft. **AP-0 stabile User-Identität ✅ umgesetzt** (Branch `feature/user-identity`,
+Build `.43`) — s. Abschnitt direkt unten. Als Nächstes in der Reihenfolge der
 [Implementierung](phase2/Implementierung_Phase2_MultiDevice-E2EE.md) (AP-0…AP-8):
-**AP-0 stabile User-Identität → AP-1 Crypto-Layer → AP-2 E2EE-Repräsentation** (alles ohne
-Backend testbar), dann Sync/Backend/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
-Mehrsprachigkeit v1 ✅, Live-Transkript ✅ und die **Pipeline-Stabilisierung** (native Klassifikation +
-LLM-Aufgaben, Build `.37`) sind umgesetzt. **Geräte-Test des Fix steht aus:** IT tagebuch-artig
-sprechen (z. B. „Oggi ho litigato con mia moglie per i soldi, poi sono andato a correre" → Relazioni +
-Salute; „Devo pagare la bolletta" → Aufgabe) + DE-Regression prüfen. Danach: Feinkalibrierung je
-Sprache (Phase 3).
+**AP-1 Crypto-Layer (libsodium/Argon2id, isoliert testbar) → AP-2 E2EE-Repräsentation**, dann
+Backend/Sync/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
+**Geräte-Test AP-0 steht aus:** Upgrade eines Bestands-Geräts (Zeilen unter `user_id='local'`) →
+Migration greift beim Start, Einträge/Kategorien/Aufgaben bleiben sichtbar; Log `[Disponere] Build:
+2026-07-13.43`. Parallel offene Geräte-Tests: IT tagebuch-artig (Pipeline-Fix `.37`) + DE-Regression.
+
+## AP-0 — stabile User-Identität (2026-07-13, Build `.43`)
+
+Das harte `'local'` (Phase-1-Platzhalter) ist überall durch eine echte, geräteübergreifend gedachte
+User-ID ersetzt — Fundament für Sync/E2EE (AP-1…AP-8), komplett ohne Backend/2. Gerät testbar.
+- **Quelle:** `UserIdentityStore` ([lib/core/identity/user_identity.dart](../lib/core/identity/user_identity.dart))
+  erzeugt beim Erst-Setup eine UUID v4, persistiert im Secure Storage (Muster wie DB-Key/Sprache).
+  `main()` lädt sie und injiziert `currentUserIdProvider` (wie `languageInitProvider`).
+- **Verdrahtung:** `journalEntriesProvider`/`categoriesListProvider`/`tasksProvider` + processing/
+  detail/settings/bootstrap lesen `currentUserIdProvider` statt `'local'`.
+- **Migration:** `JournalRepository.migrateLocalUserId(to:)` schreibt Bestands-Zeilen
+  (categories/recordings/statements/tasks) einmalig beim Start von `'local'` auf die neue ID um —
+  **atomar + idempotent**, No-op wenn Ziel = `'local'`. Läuft in bootstrap VOR dem Seed (sonst
+  legte der Seed ein zweites Kategorie-Set an). Konstante `kLegacyLocalUserId` = Migrations-Quelle
+  UND Provider-Default (Tests seeden weiter unter `'local'` → kein Test-Umbau).
+- **Tests:** +4 (In-Memory-Migration ×3, echter SQL-Pfad ×1). 291 grün; der SQL-Pfad lief auf dem
+  Host **nicht** geskippt (native SQLite ladbar) → real verifiziert. Keine Klassifikations-/Pipeline-
+  Änderung → Deutsch byte-identisch, Gold unberührt.
+- **Account-Modell entschieden (2026-07-13): local-first, Account OPTIONAL, erst bei AP-3 (Sync).**
+  Kein Login beim Erststart; der Account autorisiert nur den Sync-Download, entsperrt keinen Inhalt
+  (Sicherheits-Anker = Passphrase, AP-1/AP-5). Lokale ID → Account-ID beim Anlegen via
+  `migrateLocalUserId`. Details: [Implementierung §11](phase2/Implementierung_Phase2_MultiDevice-E2EE.md).
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

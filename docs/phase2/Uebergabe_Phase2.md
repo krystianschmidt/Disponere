@@ -7,7 +7,7 @@
 > [Implementierung_Phase2_MultiDevice-E2EE.md](Implementierung_Phase2_MultiDevice-E2EE.md);
 > dieses Dokument doppelt ihn nicht, es verortet den Stand.
 
-**Erstellt:** 2026-07-08 · **Aktualisiert:** 2026-07-12 · **Basis-Build:** `2026-07-12.42` · **Tests:** 287 grün · `flutter analyze` sauber
+**Erstellt:** 2026-07-08 · **Aktualisiert:** 2026-07-13 · **Basis-Build:** `2026-07-13.43` · **Tests:** 291 grün · `flutter analyze` sauber
 
 ---
 
@@ -58,7 +58,16 @@ Sync-/Krypto-/Kopplungs-Teil.
 Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
 [Implementierung](Implementierung_Phase2_MultiDevice-E2EE.md) (AP-0…AP-8):
 
-1. **AP-0 Stabile User-Identität** — echte `user_id` statt `local` (Voraussetzung für alles).
+1. **AP-0 Stabile User-Identität** — ✅ **umgesetzt** (2026-07-13, Build `.43`, Branch
+   `feature/user-identity`). Echte, geräteübergreifend gedachte User-ID (UUID v4 im Secure Storage,
+   in `main()` geladen → `currentUserIdProvider`) ersetzt das harte `'local'` überall
+   (Provider/Screens/Pipeline). Bestands-Zeilen (categories/recordings/statements/tasks) werden beim
+   Start einmalig migriert (`JournalRepository.migrateLocalUserId`, atomar + idempotent, No-op wenn
+   Ziel = `'local'`), VOR dem Seed. `kLegacyLocalUserId` bleibt Migrations-Quelle + Provider-/Test-
+   Default. +4 Tests (In-Memory ×3, echter SQL-Pfad ×1, auf Host nicht geskippt = real verifiziert).
+   Keine Klassifikations-/Pipeline-Änderung → Deutsch byte-identisch. **Geräte-Test steht aus**
+   (Upgrade eines Bestands-Geräts: Migration greift, Einträge bleiben sichtbar). Später bindet AP-3
+   (Auth) / AP-6 (QR) / AP-5 (Recovery) dieselbe ID an den Account bzw. reicht sie mit.
 2. **AP-1 Crypto-Layer** — libsodium/Argon2id, Schlüssel-Hierarchie DB-Key/DEK/KEK (isoliert, ohne Sync).
 3. **AP-2 E2EE-Sync-Repräsentation** — Chiffrat-Zeilen an der Repository-Grenze; Klartext verlässt das Gerät nie.
 4. **AP-3 PowerSync-Backend** — self-hosted, dockerisiert.

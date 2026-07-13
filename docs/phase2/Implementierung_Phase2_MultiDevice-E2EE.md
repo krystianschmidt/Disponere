@@ -403,6 +403,13 @@ Zweitgerät mit altem Schema.
   lichkeit.
 - **Auth-Minimum für Phase 2** vs. voller Account-Tier (Phase 3). Wie schlank darf's sein,
   ohne Phase 3 zu verbauen?
+  → **Entschieden 2026-07-13: local-first, Account OPTIONAL.** Die App ist ohne Account voll
+  on-device nutzbar; ein Account wird erst bei **AP-3 (Sync)** angelegt — er autorisiert nur den
+  Download der eigenen Chiffrat-Zeilen, entsperrt keinen Inhalt (Sicherheits-Anker ist die
+  Passphrase → DEK, AP-1/AP-5). Die in AP-0 erzeugte lokale User-ID wird beim Account-Anlegen auf
+  die Account-ID umgeschrieben — **derselbe Mechanismus** `migrateLocalUserId`. Kein Login-Wall beim
+  Erststart. Account-Pflicht-ab-Start bewusst verworfen (Login schützt nichts vor Sync + widerspricht
+  dem on-device-Versprechen).
 - **Konfliktauflösung:** Last-Write-Wins pro Zeile ausreichend, oder braucht es Statement-
   Ebene-Merge (zwei Geräte editieren denselben Eintrag offline)?
 - **Audio-Sync:** `audio_path` verweist auf lokale Dateien — werden Audios überhaupt

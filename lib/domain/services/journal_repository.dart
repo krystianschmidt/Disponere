@@ -50,6 +50,13 @@ abstract interface class JournalRepository {
   /// (kein Datenverlust — die Textstellen behalten eine gültige Kategorie).
   Future<Result<void>> deleteCategory(String id, {required String reassignToId});
 
+  /// AP-0 (Phase 2): schreibt alle Zeilen mit der Phase-1-Platzhalter-ID
+  /// (`'local'`) auf die stabile [to]-User-ID um — einmalig beim Start nach dem
+  /// Upgrade. Idempotent (nach dem Umschreiben gibt es keine `'local'`-Zeilen
+  /// mehr) und atomar über alle Tabellen. Ein No-op, wenn [to] selbst die
+  /// Platzhalter-ID ist. Betrifft categories/recordings/statements/tasks.
+  Future<Result<void>> migrateLocalUserId({required String to});
+
   // Tasks (Phase 2)
   Future<Result<void>> saveTask(Task task);
   Stream<List<Task>> watchTasks({String? userId});

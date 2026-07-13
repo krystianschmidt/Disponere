@@ -1,4 +1,5 @@
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/diagnostics.dart';
@@ -91,7 +92,8 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
       if (!mounted) return;
 
       final repo = ref.read(repositoryProvider);
-      final catsResult = await repo.getCategories(userId: 'local');
+      final userId = ref.read(currentUserIdProvider);
+      final catsResult = await repo.getCategories(userId: userId);
       if (!mounted) return;
       if (catsResult.isErr) throw catsResult.error;
       _categories = catsResult.value;
@@ -103,7 +105,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
       final stream = _isText
           ? pipeline.runFromText(
               rawText: widget.rawText!,
-              userId: 'local',
+              userId: userId,
               categories: _categories,
               restrictCategoryId: widget.restrictCategoryId,
               restrictSubcategory: widget.restrictSubcategory,
@@ -111,7 +113,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
             )
           : pipeline.run(
               audioPath: widget.audioPath!,
-              userId: 'local',
+              userId: userId,
               categories: _categories,
               restrictCategoryId: widget.restrictCategoryId,
               restrictSubcategory: widget.restrictSubcategory,

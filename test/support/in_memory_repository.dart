@@ -6,6 +6,7 @@
 
 import 'dart:async';
 
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/journal_entry.dart';
@@ -227,6 +228,38 @@ class InMemoryJournalRepository implements JournalRepository {
       );
     }
     _categories.remove(id);
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
+  Future<Result<void>> migrateLocalUserId({required String to}) async {
+    if (to == kLegacyLocalUserId) return const Ok(null);
+    for (final r in _recordings.values
+        .where((r) => r.userId == kLegacyLocalUserId)
+        .toList()) {
+      _recordings[r.id] = r.copyWith(userId: to);
+    }
+    for (final s in _statements.values
+        .where((s) => s.userId == kLegacyLocalUserId)
+        .toList()) {
+      _statements[s.id] = s.copyWith(userId: to);
+    }
+    for (final c in _categories.values
+        .where((c) => c.userId == kLegacyLocalUserId)
+        .toList()) {
+      _categories[c.id] = c.copyWith(userId: to);
+    }
+    for (final t
+        in _tasks.values.where((t) => t.userId == kLegacyLocalUserId).toList()) {
+      // Task.copyWith führt userId nicht — bewusst neu aufbauen.
+      _tasks[t.id] = Task(
+        id: t.id, userId: to, text: t.text, done: t.done,
+        createdAt: t.createdAt, updatedAt: t.updatedAt,
+        recordingId: t.recordingId, categoryId: t.categoryId,
+        subcategory: t.subcategory,
+      );
+    }
     _changes.add(null);
     return const Ok(null);
   }
