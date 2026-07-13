@@ -33,9 +33,11 @@ Build `.43`) — s. Abschnitt direkt unten. Als Nächstes in der Reihenfolge der
 [Implementierung](phase2/Implementierung_Phase2_MultiDevice-E2EE.md) (AP-0…AP-8):
 **AP-1 Crypto-Layer (libsodium/Argon2id, isoliert testbar) → AP-2 E2EE-Repräsentation**, dann
 Backend/Sync/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
-**Geräte-Test AP-0 steht aus:** Upgrade eines Bestands-Geräts (Zeilen unter `user_id='local'`) →
-Migration greift beim Start, Einträge/Kategorien/Aufgaben bleiben sichtbar; Log `[Disponere] Build:
-2026-07-13.43`. Parallel offene Geräte-Tests: IT tagebuch-artig (Pipeline-Fix `.37`) + DE-Regression.
+**Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
+(Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
+nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`
+hat die Bestands-Zeilen real umgeschrieben (kein Datenverlust). Kategorien/Farben intakt, Badge weiter
+„Lokal · Offline". Parallel offene Geräte-Tests: IT tagebuch-artig (Pipeline-Fix `.37`) + DE-Regression.
 
 ## AP-0 — stabile User-Identität (2026-07-13, Build `.43`)
 
