@@ -65,8 +65,10 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
    Start einmalig migriert (`JournalRepository.migrateLocalUserId`, atomar + idempotent, No-op wenn
    Ziel = `'local'`), VOR dem Seed. `kLegacyLocalUserId` bleibt Migrations-Quelle + Provider-/Test-
    Default. +4 Tests (In-Memory ×3, echter SQL-Pfad ×1, auf Host nicht geskippt = real verifiziert).
-   Keine Klassifikations-/Pipeline-Änderung → Deutsch byte-identisch. **Geräte-Test steht aus**
-   (Upgrade eines Bestands-Geräts: Migration greift, Einträge bleiben sichtbar). Später bindet AP-3
+   Keine Klassifikations-/Pipeline-Änderung → Deutsch byte-identisch. **Geräte-Test ✅** (Build `.43`
+   auf R3CN910C7ZK: `.43` über den Bestand installiert → Eintrag vom 11. Juli, unter `'local'` angelegt,
+   bleibt nach dem Start sichtbar, obwohl die Timeline auf die neue UUID filtert = Migration greift real,
+   kein Datenverlust). Später bindet AP-3
    (Auth) / AP-6 (QR) / AP-5 (Recovery) dieselbe ID an den Account bzw. reicht sie mit.
 2. **AP-1 Crypto-Layer** — libsodium/Argon2id, Schlüssel-Hierarchie DB-Key/DEK/KEK (isoliert, ohne Sync).
 3. **AP-2 E2EE-Sync-Repräsentation** — Chiffrat-Zeilen an der Repository-Grenze; Klartext verlässt das Gerät nie.
