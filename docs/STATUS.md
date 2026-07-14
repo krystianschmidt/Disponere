@@ -29,10 +29,9 @@ Settings-Auswahl steuert UI + Pipeline; [Plan/Details](phase2/Mehrsprachigkeit_P
 ## Nächster Schritt
 
 Phase-2-Kern läuft. **AP-0 ✅** (Build `.43`, geräteverifiziert) und **AP-1 Crypto-Layer ✅
-implementiert** (Branch `feature/user-identity`) — s. Abschnitte unten. **Offen an AP-1: nur die
-Geräte-Verifikation** der Krypto (Host kann libsodium nicht laden → Integrationstest am Gerät;
-Telefon war zuletzt abgesteckt). Danach **AP-2 E2EE-Repräsentation** (Chiffrat an der Repository-
-Grenze), dann Backend/Sync/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
+geräteverifiziert** (Branch `feature/user-identity`) — s. Abschnitte unten. Als Nächstes **AP-2
+E2EE-Repräsentation** (Chiffrat an der Repository-Grenze — dort wird zum ersten Mal echter Inhalt
+verschlüsselt), dann Backend/Sync/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
 **Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
 (Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
 nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`
@@ -61,7 +60,7 @@ User-ID ersetzt — Fundament für Sync/E2EE (AP-1…AP-8), komplett ohne Backen
   (Sicherheits-Anker = Passphrase, AP-1/AP-5). Lokale ID → Account-ID beim Anlegen via
   `migrateLocalUserId`. Details: [Implementierung §11](phase2/Implementierung_Phase2_MultiDevice-E2EE.md).
 
-## AP-1 — Crypto-Layer (2026-07-14, implementiert · Geräte-Verifikation offen)
+## AP-1 — Crypto-Layer (2026-07-14, ✅ geräteverifiziert)
 
 Die Verschlüsselungs-Mechanik (isoliert, ohne Sync/DB — Implementierung §5). **Verschlüsselt noch
 nichts in der echten DB** (das ist AP-2); nur die Schlüssel-Hierarchie + Inhalts-Chiffre.
@@ -76,12 +75,13 @@ nichts in der echten DB** (das ist AP-2); nur die Schlüssel-Hierarchie + Inhalt
   (Passphrase-KEK + Recovery-Key); Inhalt = `secretbox_easy`, Blob `base64(nonce++cipher)`, frische
   Nonce je Aufruf. Passphrase-Wechsel wrappt nur den DEK neu (Daten unberührt).
 - **Tests:** Host-Unit-Tests (`test/crypto/crypto_test.dart`) überspringen SAUBER, wenn libsodium am
-  Host nicht lädt (wie das PowerSync-Repo) — bestätigt: lädt am Windows-Host NICHT. Die echte
-  Verifikation ist `integration_test/crypto_real_test.dart` (Round-trip, Passphrase-Wechsel,
-  Recovery, `.so`-Load auf arm64 + Argon2id-Dauer-Messung). **Noch nicht gelaufen** (Gerät war
-  abgesteckt). 291 Host-Tests grün + 4 Crypto übersprungen; `flutter analyze` sauber.
-- **Nächster Schritt AP-1:** Telefon verbinden → `flutter test integration_test/crypto_real_test.dart
-  -d <id>`. Grün = AP-1 fertig, weiter mit AP-2.
+  Host nicht lädt (wie das PowerSync-Repo) — bestätigt: lädt am Windows-Host NICHT. 291 Host-Tests
+  grün + 4 Crypto übersprungen; `flutter analyze` sauber.
+- **Geräte-Verifikation ✅** (`integration_test/crypto_real_test.dart` auf R3CN910C7ZK/arm64,
+  2026-07-14): `.so` lädt, Round-trip + frische Nonce + Manipulation-wirft, Passphrase-Wechsel (nur
+  DEK re-wrap, alte Daten lesbar, alte Passphrase sperrt aus), Recovery entsperrt denselben DEK —
+  **alle grün**. Gemessen: **Argon2id MODERATE createVault≈701 ms · unlock≈681 ms** (interaktiver
+  Unlock ok; auf dem schwächeren Floor-Gerät ggf. nachmessen — `KdfParams`-Override im `SodiumKeyManager`).
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 
