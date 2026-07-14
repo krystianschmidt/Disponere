@@ -70,7 +70,14 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
    bleibt nach dem Start sichtbar, obwohl die Timeline auf die neue UUID filtert = Migration greift real,
    kein Datenverlust). Später bindet AP-3
    (Auth) / AP-6 (QR) / AP-5 (Recovery) dieselbe ID an den Account bzw. reicht sie mit.
-2. **AP-1 Crypto-Layer** — libsodium/Argon2id, Schlüssel-Hierarchie DB-Key/DEK/KEK (isoliert, ohne Sync).
+2. **AP-1 Crypto-Layer** — ✅ **implementiert** (2026-07-14; Geräte-Verifikation offen). libsodium via
+   `sodium_libs` 3.4.6+4. Interfaces `KeyManager`/`ContentCipher` (`domain/services/`, sodium-frei) +
+   Modell `EncryptedVault`/`KdfParams` (`domain/models/crypto_vault.dart`, nur Wrapper) + Impl
+   `lib/core/crypto/` (Argon2id-KEK, DEK zweifach gewrappt Passphrase+Recovery, secretbox-Inhalt mit
+   Nonce pro Blob, Passphrase-Wechsel = nur DEK re-wrap). Host-Unit-Tests überspringen sauber
+   (libsodium lädt am Windows-Host nicht — bestätigt); echte Prüfung =
+   `integration_test/crypto_real_test.dart` am Gerät (Round-trip/Passphrase-Wechsel/Recovery/`.so`-Load
+   arm64 + Argon2id-Dauer). **Offen: dieser Geräte-Lauf** (Telefon war abgesteckt). 291 Host-Tests grün.
 3. **AP-2 E2EE-Sync-Repräsentation** — Chiffrat-Zeilen an der Repository-Grenze; Klartext verlässt das Gerät nie.
 4. **AP-3 PowerSync-Backend** — self-hosted, dockerisiert.
 5. **AP-4 Sync verdrahten** — `db.connect()`, `syncProvider`, Status-UI.

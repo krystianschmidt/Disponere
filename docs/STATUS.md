@@ -28,11 +28,11 @@ Settings-Auswahl steuert UI + Pipeline; [Plan/Details](phase2/Mehrsprachigkeit_P
 
 ## Nächster Schritt
 
-Phase-2-Kern läuft. **AP-0 stabile User-Identität ✅ umgesetzt** (Branch `feature/user-identity`,
-Build `.43`) — s. Abschnitt direkt unten. Als Nächstes in der Reihenfolge der
-[Implementierung](phase2/Implementierung_Phase2_MultiDevice-E2EE.md) (AP-0…AP-8):
-**AP-1 Crypto-Layer (libsodium/Argon2id, isoliert testbar) → AP-2 E2EE-Repräsentation**, dann
-Backend/Sync/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
+Phase-2-Kern läuft. **AP-0 ✅** (Build `.43`, geräteverifiziert) und **AP-1 Crypto-Layer ✅
+implementiert** (Branch `feature/user-identity`) — s. Abschnitte unten. **Offen an AP-1: nur die
+Geräte-Verifikation** der Krypto (Host kann libsodium nicht laden → Integrationstest am Gerät;
+Telefon war zuletzt abgesteckt). Danach **AP-2 E2EE-Repräsentation** (Chiffrat an der Repository-
+Grenze), dann Backend/Sync/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
 **Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
 (Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
 nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`
@@ -60,6 +60,28 @@ User-ID ersetzt — Fundament für Sync/E2EE (AP-1…AP-8), komplett ohne Backen
   Kein Login beim Erststart; der Account autorisiert nur den Sync-Download, entsperrt keinen Inhalt
   (Sicherheits-Anker = Passphrase, AP-1/AP-5). Lokale ID → Account-ID beim Anlegen via
   `migrateLocalUserId`. Details: [Implementierung §11](phase2/Implementierung_Phase2_MultiDevice-E2EE.md).
+
+## AP-1 — Crypto-Layer (2026-07-14, implementiert · Geräte-Verifikation offen)
+
+Die Verschlüsselungs-Mechanik (isoliert, ohne Sync/DB — Implementierung §5). **Verschlüsselt noch
+nichts in der echten DB** (das ist AP-2); nur die Schlüssel-Hierarchie + Inhalts-Chiffre.
+- **libsodium via `sodium_libs` 3.4.6+4** (`sodium` 3.4.6). Hinweis: `sodium_libs` ist auf pub.dev
+  „discontinued, replaced by sodium" — v4 ist mit unseren SDK-Constraints inkompatibel, v3-Paar
+  funktioniert. `TODO(phase3)`: auf `sodium` v4 migrieren, wenn Constraints es zulassen.
+- **Interfaces** (`domain/services/`, sodium-frei): `KeyManager` (Setup/Unlock/Recovery/Passphrase-
+  Wechsel) + `ContentCipher` (Feld ↔ Blob). **Modell** `domain/models/crypto_vault.dart`
+  (`EncryptedVault`+`KdfParams`+`KeySetupResult` — nur Wrapper, kein Klartext-Schlüssel; JSON-fähig,
+  spätere `user_keys`-Basis). **Impl** `lib/core/crypto/` gegen libsodium: `crypto_pwhash`
+  (Argon2id, MODERATE-Default, übersteuerbar) → KEK; DEK = `secretbox_keygen`, zweifach gewrappt
+  (Passphrase-KEK + Recovery-Key); Inhalt = `secretbox_easy`, Blob `base64(nonce++cipher)`, frische
+  Nonce je Aufruf. Passphrase-Wechsel wrappt nur den DEK neu (Daten unberührt).
+- **Tests:** Host-Unit-Tests (`test/crypto/crypto_test.dart`) überspringen SAUBER, wenn libsodium am
+  Host nicht lädt (wie das PowerSync-Repo) — bestätigt: lädt am Windows-Host NICHT. Die echte
+  Verifikation ist `integration_test/crypto_real_test.dart` (Round-trip, Passphrase-Wechsel,
+  Recovery, `.so`-Load auf arm64 + Argon2id-Dauer-Messung). **Noch nicht gelaufen** (Gerät war
+  abgesteckt). 291 Host-Tests grün + 4 Crypto übersprungen; `flutter analyze` sauber.
+- **Nächster Schritt AP-1:** Telefon verbinden → `flutter test integration_test/crypto_real_test.dart
+  -d <id>`. Grün = AP-1 fertig, weiter mit AP-2.
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

@@ -19,7 +19,7 @@ Disponere ist ein Flutter-App, bei der Nutzer frei sprechen statt schreiben: Aud
 | Embedding-Runtime | **onnxruntime** + dart_sentencepiece_tokenizer (Spike 3 ✓) | ^1.4.1 / ^1.3.2 |
 | Embedding-Modell | **intfloat/multilingual-e5-base** ONNX int8 (~266 MB, MIT) · Centroid-Prototypen **nativ pro Aufnahme-Sprache** + gleichsprachige Neutral-Referenz (Marge **0.004**, optional pro Sprache übersteuerbar → 87,5 % Treffer / 100 % Neutral-Ablehnung de; PC-Smoke IT/ES/FR 14/14). e5-large gemessen **schlechter** (73 % vs 80 %), e5-small zu schwach. LLM-Klassifikator geprüft & verworfen (kleine LLMs schlagen Embeddings nicht — BTZSC) | Test-gegated |
 | UUIDs | uuid | ^4.4.0 |
-| Phase 2+: E2EE | libsodium (sodium_libs), Argon2id | — |
+| Phase 2+: E2EE | **libsodium** via `sodium_libs` · Argon2id (AP-1 ✅ implementiert; `KeyManager`/`ContentCipher`, Passphrase→KEK→DEK, DEK zweifach gewrappt). `sodium_libs` ist „discontinued→sodium v4" (v4 SDK-inkompatibel, `TODO(phase3)`) | ^3.4.6 |
 | Phase 2+: Sync | PowerSync `connect()` | bereits im SDK |
 
 ---
