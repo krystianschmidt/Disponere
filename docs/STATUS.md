@@ -28,10 +28,12 @@ Settings-Auswahl steuert UI + Pipeline; [Plan/Details](phase2/Mehrsprachigkeit_P
 
 ## Nächster Schritt
 
-Phase-2-Kern läuft. **AP-0 ✅** (Build `.43`, geräteverifiziert) und **AP-1 Crypto-Layer ✅
-geräteverifiziert** (Branch `feature/user-identity`) — s. Abschnitte unten. Als Nächstes **AP-2
-E2EE-Repräsentation** (Chiffrat an der Repository-Grenze — dort wird zum ersten Mal echter Inhalt
-verschlüsselt), dann Backend/Sync/QR. Parallel möglich: Markdown-Export (AP-7-Rest).
+Phase-2-Kern läuft. **AP-0 ✅** (geräteverifiziert), **AP-1 Crypto-Layer ✅** (geräteverifiziert) und
+**AP-2 E2EE-Grenze ✅ isoliert gebaut** (Decorator + Tests, noch nicht live) — Branch
+`feature/user-identity`, s. Abschnitte unten. Als Nächstes **AP-3 Backend** (PowerSync-Service +
+schlankes Auth/Account — externe Infra, eigene Entscheidungen) und dann **AP-4** (Sync verdrahten +
+E2EE-Decorator live schalten inkl. Bestands-Migration Klartext→Chiffrat). Parallel möglich:
+Markdown-Export (AP-7-Rest). **Account-Modell** steht: local-first, optional, erst bei AP-3.
 **Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
 (Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
 nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`
@@ -82,6 +84,27 @@ nichts in der echten DB** (das ist AP-2); nur die Schlüssel-Hierarchie + Inhalt
   DEK re-wrap, alte Daten lesbar, alte Passphrase sperrt aus), Recovery entsperrt denselben DEK —
   **alle grün**. Gemessen: **Argon2id MODERATE createVault≈701 ms · unlock≈681 ms** (interaktiver
   Unlock ok; auf dem schwächeren Floor-Gerät ggf. nachmessen — `KdfParams`-Override im `SodiumKeyManager`).
+
+## AP-2 — E2EE-Grenze (2026-07-14, ✅ isoliert gebaut · noch nicht live)
+
+`EncryptedJournalRepository` ([lib/data/repository/encrypted_journal_repository.dart](../lib/data/repository/encrypted_journal_repository.dart))
+— ein **Decorator** um ein beliebiges `JournalRepository`, der Inhalt beim Schreiben ver- und beim
+Lesen entschlüsselt; Domain-Modelle bleiben nach außen Klartext, die Persistenz/der Server sieht nur
+Chiffrat.
+- **Verschlüsselt:** `recordings.rawTranscript/cleanedText/summary[].text`, `statements.text`,
+  `tasks.text`. **Klartext (Metadaten):** id/user_id/Zeitstempel/status/language/category_id/
+  subcategory/confidence/order_index. **Kategorien bleiben Klartext** (App-Config; `description` =
+  Classifier-Prototyp, den `seedDefaultCategories` in SQL vergleicht — Verschlüsselung bräche das;
+  Kategorie-Sensibilität ist offene Entscheidung, Implementierung §11).
+- **Schema-Präfix `enc:v1:`** vor dem Chiffrat → **tolerantes Lesen**: Werte ohne Präfix = Alt-Klartext
+  werden unverändert durchgereicht (additive Live-Migration später).
+- **Isoliert:** noch NICHT in `providers.dart` verdrahtet — App läuft weiter auf dem Klartext-Repo
+  (SQLCipher schützt at-rest). Live-Flip + Bestands-Migration Klartext→Chiffrat kommt mit AP-4
+  (zusammen mit Vault/Unlock). `TODO(ap4)` im Repo vermerkt.
+- **Tests:** `test/repository/encrypted_repository_test.dart` (8) über In-Memory-Repo + reversiblem
+  `FakeContentCipher` (libsodium lädt am Host nicht; echte Krypto ist AP-1-geräteverifiziert): Chiffrat
+  at-rest, Round-trip, `user_id`-Filter + `category_id`-Aggregation intakt, Alt-Klartext lesbar,
+  Kategorien Klartext. **299 Host-Tests grün** (+4 Crypto skip); `flutter analyze` sauber.
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

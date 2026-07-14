@@ -79,7 +79,15 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
    `integration_test/crypto_real_test.dart` am Gerät. **Geräte-Verifikation ✅** (R3CN910C7ZK/arm64,
    2026-07-14): `.so` lädt, Round-trip/Passphrase-Wechsel/Recovery alle grün; Argon2id MODERATE
    createVault≈701 ms · unlock≈681 ms. 291 Host-Tests grün.
-3. **AP-2 E2EE-Sync-Repräsentation** — Chiffrat-Zeilen an der Repository-Grenze; Klartext verlässt das Gerät nie.
+3. **AP-2 E2EE-Sync-Repräsentation** — ✅ **isoliert gebaut** (2026-07-14; noch nicht live).
+   `EncryptedJournalRepository` (Decorator um ein `JournalRepository`) verschlüsselt Inhalt beim
+   Schreiben, entschlüsselt beim Lesen; Domain-Modelle bleiben Klartext, Persistenz/Server sehen nur
+   Chiffrat. Verschlüsselt: `recordings.rawTranscript/cleanedText/summary[].text`, `statements.text`,
+   `tasks.text`; Metadaten (id/user_id/Zeitstempel/status/language/category_id/…) bleiben Klartext;
+   **Kategorien bleiben Klartext** (kollidiert sonst mit `seedDefaultCategories`-SQL; §11-Entscheidung
+   offen). Schema-Präfix `enc:v1:` → tolerantes Lesen von Alt-Klartext (additive Migration). **Nicht
+   verdrahtet** (App läuft auf Klartext-Repo); Live-Flip + Bestands-Migration Klartext→Chiffrat mit AP-4.
+   8 Host-Tests über In-Memory-Repo + `FakeContentCipher` (299 grün). `TODO(ap4)` im Repo.
 4. **AP-3 PowerSync-Backend** — self-hosted, dockerisiert.
 5. **AP-4 Sync verdrahten** — `db.connect()`, `syncProvider`, Status-UI.
 6. **AP-5 Recovery- & Onboarding-UX** — Schlüssel-Backup/Wiederherstellung.
