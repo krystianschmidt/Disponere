@@ -49,7 +49,8 @@ Sync-/Krypto-/Kopplungs-Teil.
 | **Navigation/UX** | ✅ Android-Zurück aus Tabs → „Aufnehmen"; Wellenform reagiert auf Mikro | — |
 | **Datenmodell** | ✅ sync-fähig ab Tag 1 (UUID-PK, `updated_at`, `user_id`='local') | AP-0-Vorarbeit |
 
-**Edit-Modus offen (AP-7-Rest):** **Markdown-Ansicht & Export** (Eintrag → Markdown, Teilen/Datei).
+**Edit-Modus komplett (AP-7 ✅):** Markdown-Ansicht + Kopieren + **Export/Teilen** als `.md` über das
+System-Teilen-Sheet (`share_plus`, Build `.44`). Damit ist der volle Edit-Modus fertig.
 
 ---
 
@@ -92,7 +93,8 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
 5. **AP-4 Sync verdrahten** — `db.connect()`, `syncProvider`, Status-UI.
 6. **AP-5 Recovery- & Onboarding-UX** — Schlüssel-Backup/Wiederherstellung.
 7. **AP-6 QR-Gerätekopplung** — DEK-Transfer.
-8. **AP-7-Rest Markdown-Ansicht & Export.**
+8. **AP-7-Rest Markdown-Ansicht & Export** — ✅ **erledigt** (2026-07-14, Build `.44`): Export/Teilen
+   als `.md` über das System-Teilen-Sheet (`share_plus`), Seam `markdownShareProvider`, host-getestet.
 9. **AP-8 Multi-Device-Verifikation** — zwei Geräte, Backend-Zeilen auf Chiffrat prüfen.
 
 **Zusätzlich (nicht in AP-0…8, aber Phase-2-Kandidaten):**

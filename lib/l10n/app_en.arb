@@ -165,6 +165,7 @@
   "viewLabel": "Preview",
   "sourceLabel": "Source",
   "copyMarkdown": "Copy Markdown",
+  "shareMarkdown": "Share Markdown",
   "brushHintPrefix": "Tap or swipe words for ",
   "editHint": "Tap a tag to mark · tap text to edit",
   "categoryChipLabel": "Category",

@@ -165,6 +165,7 @@
   "viewLabel": "Vista",
   "sourceLabel": "Código",
   "copyMarkdown": "Copiar Markdown",
+  "shareMarkdown": "Compartir Markdown",
   "brushHintPrefix": "Toca o desliza palabras para ",
   "editHint": "Toca una etiqueta para marcar · toca el texto para editar",
   "categoryChipLabel": "Categoría",

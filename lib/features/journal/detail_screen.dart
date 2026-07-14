@@ -4,6 +4,7 @@ import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/result.dart';
+import 'package:disponere/core/share/markdown_share.dart';
 import 'package:disponere/core/text/entry_markdown.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/core/text/word_marks.dart';
@@ -110,6 +111,22 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     }
     return out;
   }
+
+  // Markdown-Quelltext des Eintrags mit lokalisierten Überschriften — Quelle für
+  // Ansicht, Kopieren UND Export (deterministisch, s. [buildEntryMarkdown]).
+  String _entryMarkdown(Recording rec) => buildEntryMarkdown(
+        recording: rec,
+        categories: _entryCategories(),
+        language: rec.language,
+        labels: EntryMarkdownLabels(
+          date: AppLocalizations.of(context)!.mdDateLabel,
+          categories: AppLocalizations.of(context)!.categoriesLabel,
+          entry: AppLocalizations.of(context)!.mdEntryLabel,
+          summary: AppLocalizations.of(context)!.tabSummary,
+          cleaned: AppLocalizations.of(context)!.tabCleaned,
+          timeSuffix: AppLocalizations.of(context)!.mdTimeSuffix,
+        ),
+      );
 
   // Kategorie-Tag antippen → ihre Stellen im Text hervorheben (Toggle).
   // Reine Anzeige; Hervorhebung ist nur im Bereinigt-Tab sichtbar.
@@ -656,20 +673,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                         catFor: _catFor,
                         highlightCatId: _highlightCatId,
                         pulse: _pulseCtrl,
-                        markdown: buildEntryMarkdown(
-                          recording: rec,
-                          categories: _entryCategories(),
-                          language: rec.language,
-                          labels: EntryMarkdownLabels(
-                            date: AppLocalizations.of(context)!.mdDateLabel,
-                            categories:
-                                AppLocalizations.of(context)!.categoriesLabel,
-                            entry: AppLocalizations.of(context)!.mdEntryLabel,
-                            summary: AppLocalizations.of(context)!.tabSummary,
-                            cleaned: AppLocalizations.of(context)!.tabCleaned,
-                            timeSuffix:
-                                AppLocalizations.of(context)!.mdTimeSuffix,
-                          ),
+                        markdown: _entryMarkdown(rec),
+                        onShareMarkdown: () => ref.read(markdownShareProvider)(
+                          _entryMarkdown(rec),
+                          fileName: 'disponere-'
+                              '${rec.createdAt.toIso8601String().split('T').first}.md',
+                          subject: 'Disponere',
                         ),
                       ),
                 _Tab.raw => Text(rec.rawTranscript,
@@ -696,6 +705,7 @@ class _CleanTab extends StatefulWidget {
     required this.highlightCatId,
     required this.pulse,
     required this.markdown,
+    required this.onShareMarkdown,
   });
   final String text;
   final List<Statement> statements;
@@ -703,6 +713,7 @@ class _CleanTab extends StatefulWidget {
   final String? highlightCatId;
   final Animation<double> pulse;
   final String markdown;
+  final Future<void> Function() onShareMarkdown;
 
   @override
   State<_CleanTab> createState() => _CleanTabState();
@@ -731,7 +742,8 @@ class _CleanTabState extends State<_CleanTab> {
         ),
         const SizedBox(height: 13),
         if (_markdown)
-          _MarkdownView(markdown: widget.markdown)
+          _MarkdownView(
+              markdown: widget.markdown, onShare: widget.onShareMarkdown)
         else
           _HighlightableText(
             text: widget.text,
@@ -775,8 +787,11 @@ class _SubToggle extends StatelessWidget {
 /// Winziger zeilenweiser Renderer (wir erzeugen den Markdown selbst, Struktur ist
 /// einfach) — kein externer Parser.
 class _MarkdownView extends StatefulWidget {
-  const _MarkdownView({required this.markdown});
+  const _MarkdownView({required this.markdown, required this.onShare});
   final String markdown;
+
+  /// Öffnet das System-Teilen-Sheet mit dem Eintrag als `.md`-Datei.
+  final Future<void> Function() onShare;
 
   @override
   State<_MarkdownView> createState() => _MarkdownViewState();
@@ -791,6 +806,34 @@ class _MarkdownViewState extends State<_MarkdownView> {
       SnackBar(content: Text(AppLocalizations.of(context)!.markdownCopied)),
     );
   }
+
+  // Fire-and-forget: das System-Teilen-Sheet übernimmt die weitere UX
+  // (Abbruch = kein Fehler); der injizierte Sharer schreibt die .md + teilt.
+  void _share() {
+    widget.onShare();
+  }
+
+  Widget _actionChip(IconData icon, String label, VoidCallback onTap) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+          decoration: BoxDecoration(
+            color: context.colors.surface,
+            border: Border.all(color: context.colors.border),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 15, color: context.colors.text2),
+            const SizedBox(width: 8),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.text2)),
+          ]),
+        ),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -823,23 +866,13 @@ class _MarkdownViewState extends State<_MarkdownView> {
               : _MarkdownRendered(markdown: widget.markdown),
         ),
         const SizedBox(height: 13),
-        GestureDetector(
-          onTap: _copy,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-            decoration: BoxDecoration(
-              color: context.colors.surface,
-              border: Border.all(color: context.colors.border),
-              borderRadius: BorderRadius.circular(11),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(Icons.copy_rounded, size: 15, color: context.colors.text2),
-              const SizedBox(width: 8),
-              Text(AppLocalizations.of(context)!.copyMarkdown,
-                  style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: context.colors.text2)),
-            ]),
-          ),
-        ),
+        Row(children: [
+          _actionChip(Icons.copy_rounded,
+              AppLocalizations.of(context)!.copyMarkdown, _copy),
+          const SizedBox(width: 10),
+          _actionChip(Icons.share_rounded,
+              AppLocalizations.of(context)!.shareMarkdown, _share),
+        ]),
       ],
     );
   }
