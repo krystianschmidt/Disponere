@@ -165,6 +165,7 @@
   "viewLabel": "Pré-visualização",
   "sourceLabel": "Fonte",
   "copyMarkdown": "Copiar Markdown",
+  "shareMarkdown": "Partilhar Markdown",
   "brushHintPrefix": "Toca ou desliza nas palavras para ",
   "editHint": "Toca numa etiqueta para marcar · toca no texto para editar",
   "categoryChipLabel": "Categoria",

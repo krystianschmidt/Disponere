@@ -294,6 +294,7 @@
   "viewLabel": "Ansicht",
   "sourceLabel": "Quelltext",
   "copyMarkdown": "Markdown kopieren",
+  "shareMarkdown": "Markdown teilen",
   "brushHintPrefix": "Wörter antippen oder wischen für ",
   "editHint": "Tag antippen zum Markieren · Text antippen zum Bearbeiten",
   "categoryChipLabel": "Kategorie",

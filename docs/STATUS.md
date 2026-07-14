@@ -32,8 +32,9 @@ Phase-2-Kern läuft. **AP-0 ✅** (geräteverifiziert), **AP-1 Crypto-Layer ✅*
 **AP-2 E2EE-Grenze ✅ isoliert gebaut** (Decorator + Tests, noch nicht live) — Branch
 `feature/user-identity`, s. Abschnitte unten. Als Nächstes **AP-3 Backend** (PowerSync-Service +
 schlankes Auth/Account — externe Infra, eigene Entscheidungen) und dann **AP-4** (Sync verdrahten +
-E2EE-Decorator live schalten inkl. Bestands-Migration Klartext→Chiffrat). Parallel möglich:
-Markdown-Export (AP-7-Rest). **Account-Modell** steht: local-first, optional, erst bei AP-3.
+E2EE-Decorator live schalten inkl. Bestands-Migration Klartext→Chiffrat). **Account-Modell** steht:
+local-first, optional, erst bei AP-3. **Markdown-Export (AP-7-Rest) ✅** — s. Abschnitt unten;
+damit ist der Edit-Modus komplett.
 **Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
 (Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
 nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`
@@ -105,6 +106,16 @@ Chiffrat.
   `FakeContentCipher` (libsodium lädt am Host nicht; echte Krypto ist AP-1-geräteverifiziert): Chiffrat
   at-rest, Round-trip, `user_id`-Filter + `category_id`-Aggregation intakt, Alt-Klartext lesbar,
   Kategorien Klartext. **299 Host-Tests grün** (+4 Crypto skip); `flutter analyze` sauber.
+
+## Markdown-Export (AP-7-Rest, 2026-07-14, Build `.44`) — Edit-Modus komplett
+
+Detail → Bereinigt-Tab → „Markdown" → **„Markdown teilen"** exportiert den Eintrag als `.md` über
+das System-Teilen-Sheet (`share_plus`; Datei `disponere-<datum>.md`). Neben dem schon vorhandenen
+„Markdown kopieren". Verdrahtung über einen Riverpod-Seam `markdownShareProvider`
+([lib/core/share/markdown_share.dart](../lib/core/share/markdown_share.dart)) → host-testbar ohne
+Plattform-Kanal. 1 neuer Widget-Test (Sharer bekommt Markdown + `.md`-Name), +1 ARB-Key
+`shareMarkdown` in allen 6 Sprachen. **300 Host-Tests grün.** **Geräte-Test des Teilen-Sheets steht
+aus** (Build `.44`).
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

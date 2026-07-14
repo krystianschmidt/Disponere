@@ -6,7 +6,9 @@ list(APPEND FLUTTER_PLUGIN_LIST
   flutter_gemma
   flutter_secure_storage_windows
   record_windows
+  share_plus
   sodium_libs
+  url_launcher_windows
 )
 
 list(APPEND FLUTTER_FFI_PLUGIN_LIST
