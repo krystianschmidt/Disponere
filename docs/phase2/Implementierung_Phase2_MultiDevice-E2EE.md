@@ -417,6 +417,10 @@ Zweitgerät mit altem Schema.
   Transkript/Cleanup.)
 - **Gehostetes vs. self-hosted Backend** für Phase 2 (self-host ist eigentlich Phase 3 —
   aber die Sync-Rules sollten portabel bleiben).
+  → **Entschieden 2026-07-14: voll self-hosted ab Phase 2** (Postgres + GoTrue-Magic-Link +
+  PostgREST + PowerSync, EU-VPS, Docker). Zieht Phase-3-Self-Hosting bewusst vor (mehr Betrieb,
+  volle Datenhoheit). Client-Integration identisch zum managed-Supabase-Pfad (nur URLs). Details:
+  [AP3-Backend-Plan.md](AP3-Backend-Plan.md).
 - **KDF-Parameter-Migration:** Wie zieht man Argon2-Parameter nach (stärkere Hardware
   künftig), ohne alte Geräte auszusperren? → `kdf_params` in `user_keys` vorgesehen.
 

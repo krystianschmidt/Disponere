@@ -30,11 +30,13 @@ Settings-Auswahl steuert UI + Pipeline; [Plan/Details](phase2/Mehrsprachigkeit_P
 
 Phase-2-Kern läuft. **AP-0 ✅** (geräteverifiziert), **AP-1 Crypto-Layer ✅** (geräteverifiziert) und
 **AP-2 E2EE-Grenze ✅ isoliert gebaut** (Decorator + Tests, noch nicht live) — Branch
-`feature/user-identity`, s. Abschnitte unten. Als Nächstes **AP-3 Backend** (PowerSync-Service +
-schlankes Auth/Account — externe Infra, eigene Entscheidungen) und dann **AP-4** (Sync verdrahten +
-E2EE-Decorator live schalten inkl. Bestands-Migration Klartext→Chiffrat). **Account-Modell** steht:
-local-first, optional, erst bei AP-3. **Markdown-Export (AP-7-Rest) ✅** — s. Abschnitt unten;
-damit ist der Edit-Modus komplett.
+`feature/user-identity`, s. Abschnitte unten. **AP-3 Backend ✅ geplant** (2026-07-14):
+voll self-hosted · E-Mail Magic-Link · EU — Bauplan/DDL/Sync-Rules/Runbook in
+[AP3-Backend-Plan.md](phase2/AP3-Backend-Plan.md). **Als Nächstes:** du provisionierst die EU-Infra
+(Postgres + GoTrue + PostgREST + PowerSync, Docker; Runbook §3), ich baue die Repo-Artefakte
+(`server/schema.sql`, `sync_rules.yaml`, Connector-Gerüst). Dann **AP-4** (`connect()` + E2EE-Decorator
+live + Bestands-Migration Klartext→Chiffrat). **Account-Modell** steht: local-first, optional, erst bei
+AP-3. **Markdown-Export (AP-7-Rest) ✅**, Edit-Modus komplett.
 **Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
 (Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
 nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`

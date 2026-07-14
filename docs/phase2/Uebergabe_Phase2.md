@@ -89,7 +89,10 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
    offen). Schema-Präfix `enc:v1:` → tolerantes Lesen von Alt-Klartext (additive Migration). **Nicht
    verdrahtet** (App läuft auf Klartext-Repo); Live-Flip + Bestands-Migration Klartext→Chiffrat mit AP-4.
    8 Host-Tests über In-Memory-Repo + `FakeContentCipher` (299 grün). `TODO(ap4)` im Repo.
-4. **AP-3 PowerSync-Backend** — self-hosted, dockerisiert.
+4. **AP-3 PowerSync-Backend** — ✅ **geplant** (2026-07-14; Provisionierung offen). Entschieden:
+   **voll self-hosted** (Postgres + GoTrue-Magic-Link + PostgREST + PowerSync, EU-VPS, Docker),
+   Sync-Rules nur über `user_id`, RLS `user_id = auth.uid()`. Client-Integration = managed-Supabase-
+   Pfad (nur URLs). Bauplan + DDL + Sync-Rules + Runbook: [AP3-Backend-Plan.md](AP3-Backend-Plan.md).
 5. **AP-4 Sync verdrahten** — `db.connect()`, `syncProvider`, Status-UI.
 6. **AP-5 Recovery- & Onboarding-UX** — Schlüssel-Backup/Wiederherstellung.
 7. **AP-6 QR-Gerätekopplung** — DEK-Transfer.
