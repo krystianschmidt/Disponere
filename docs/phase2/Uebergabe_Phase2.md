@@ -76,8 +76,9 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
    `lib/core/crypto/` (Argon2id-KEK, DEK zweifach gewrappt Passphrase+Recovery, secretbox-Inhalt mit
    Nonce pro Blob, Passphrase-Wechsel = nur DEK re-wrap). Host-Unit-Tests überspringen sauber
    (libsodium lädt am Windows-Host nicht — bestätigt); echte Prüfung =
-   `integration_test/crypto_real_test.dart` am Gerät (Round-trip/Passphrase-Wechsel/Recovery/`.so`-Load
-   arm64 + Argon2id-Dauer). **Offen: dieser Geräte-Lauf** (Telefon war abgesteckt). 291 Host-Tests grün.
+   `integration_test/crypto_real_test.dart` am Gerät. **Geräte-Verifikation ✅** (R3CN910C7ZK/arm64,
+   2026-07-14): `.so` lädt, Round-trip/Passphrase-Wechsel/Recovery alle grün; Argon2id MODERATE
+   createVault≈701 ms · unlock≈681 ms. 291 Host-Tests grün.
 3. **AP-2 E2EE-Sync-Repräsentation** — Chiffrat-Zeilen an der Repository-Grenze; Klartext verlässt das Gerät nie.
 4. **AP-3 PowerSync-Backend** — self-hosted, dockerisiert.
 5. **AP-4 Sync verdrahten** — `db.connect()`, `syncProvider`, Status-UI.
