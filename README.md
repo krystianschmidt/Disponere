@@ -14,8 +14,12 @@ vollständig on-device; Daten verlassen das Gerät ausschließlich als Chiffrat.
 
 **Phase 1 (Lokaler MVP) ✅ abgeschlossen & am Gerät abgenommen** (2026-07-08). Die
 durchgehende Kette reden → farbige Timeline läuft on-device, verschlüsselt, offline.
-**Phase 2** (Multi-Device + E2EE + voller Edit-Modus) hat begonnen; das Geräte-
-Unabhängige (Edit-Modus, Aufgaben-Tab, Kategorien) steht bereits.
+**Phase 2** (Multi-Device + E2EE) läuft. Fertig: voller Edit-Modus (inkl.
+Markdown-Export), Aufgaben-Tab, Kategorien, Live-Transkript, Mehrsprachigkeit (6),
+und das **E2EE-Fundament** — stabile User-ID (AP-0), Crypto-Layer libsodium (AP-1,
+geräteverifiziert), verschlüsselnde Repository-Grenze (AP-2, isoliert). Das
+self-hostbare Sync-Backend ist geplant ([`self-host/`](self-host/README.md), AP-3);
+offen sind Sync live schalten (AP-4), Recovery-/Kopplungs-UX (AP-5/6).
 
 Aktueller On-Device-Stack (dimensioniert auf Mittelklasse ab ~2021, Android 12+):
 
