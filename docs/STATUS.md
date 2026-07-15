@@ -6,8 +6,8 @@
 > **Vollständiges Arbeitsprotokoll Phase 0/1** (jede Runde, verworfene Ansätze, Geräte-Befunde):
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
-**Letztes Update:** 2026-07-13 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 begonnen**
-**Basis-Build:** `2026-07-13.43` · **291 Tests grün** · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-14 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
+**Basis-Build:** `2026-07-14.44` · **300 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
