@@ -191,8 +191,9 @@ Gleicher Text in 6 Sprachen aufgenommen, Logs analysiert:
   Feinkalibrierung je Sprache am Gerät (volles Gold-Set/Margen-Sweep, int8-Drift); Deutsch-Aufgaben
   auf LLM vereinheitlichen, sobald LLM ≥ Regex belegt; **Geräte-Test des Fix (IT tagebuch-artig +
   DE-Regression) steht aus**.
-- **Diagnose-Logs geben Nutzerinhalt aus** — per `kVerboseLog` gegatet, Default an fürs Testen;
-  Produktion: `--dart-define=DISPONERE_VERBOSE=false`.
+- **Diagnose-Logs geben Nutzerinhalt aus** — per `kVerboseLog` gegatet, **Default AUS** (sichere
+  Produktions-Haltung). Zum Testen am Gerät explizit einschalten: `--dart-define=DISPONERE_VERBOSE=true`
+  (unsere Release-Builds tun das).
 
 ## Doku-Update fällig? (siehe CLAUDE.md → „Doku aktuell halten")
 

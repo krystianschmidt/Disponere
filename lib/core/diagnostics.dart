@@ -6,10 +6,11 @@ import 'package:flutter/foundation.dart' show debugPrint;
 /// logcat). Ein einzelnes Flag gatet sie — bewusst NICHT `kDebugMode`, weil wir
 /// am Gerät im Release testen.
 ///
-/// Standard: an. Für einen Produktions-Build ausschalten:
-///   flutter build apk --release --dart-define=DISPONERE_VERBOSE=false
+/// Standard: AUS (sichere Produktions-Haltung — kein Nutzerinhalt ins Log).
+/// Zum Testen am Gerät explizit einschalten (unsere Release-Builds tun das):
+///   flutter build apk --release --dart-define=DISPONERE_VERBOSE=true
 const bool kVerboseLog =
-    bool.fromEnvironment('DISPONERE_VERBOSE', defaultValue: true);
+    bool.fromEnvironment('DISPONERE_VERBOSE', defaultValue: false);
 
 /// Diagnose-Log mit potenziellem Nutzerinhalt — nur wenn [kVerboseLog] aktiv.
 void vlog(String message) {

@@ -52,7 +52,6 @@ flutter build apk --release "--dart-define=DISPONERE_BUILD_TIME=$(Get-Date -Form
 ```
 
 Die App zeigt die volle MVP-Oberfläche (Aufnehmen · Journal · Aufgaben · Einstellungen).
-Die alte Phase-0-Spike-Werkbank liegt noch unter `lib/features/spikes/`.
 
 ### Voraussetzungen
 - Flutter ≥ 3.44 (stable)
@@ -106,8 +105,7 @@ lib/
     ├── capture/              # Aufnahme → Processing → Ergebnis
     ├── journal/              # Timeline + Detail (3 Tabs, Edit-Modus)
     ├── tasks/                # Aufgaben-Tab (nach Kategorie)
-    ├── shell/                # Bottom-Nav (Aufnehmen · Journal · Aufgaben · Einstellungen)
-    └── spikes/               # Phase-0-Werkbank (Alt, für Einzeltests)
+    └── shell/                # Bottom-Nav (Aufnehmen · Journal · Aufgaben · Einstellungen)
 docs/                         # konzept/ · phase1/ · phase2/ · design/ (Übersicht: docs/README.md)
 ```
 
