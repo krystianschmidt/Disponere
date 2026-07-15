@@ -240,7 +240,7 @@ class SherpaTranscriptionService
     }
   }
 
-  // Identisch zur verifizierten Implementierung in features/spikes/spike1_stt.dart.
+  // Der in Phase 0 (Spike 1) verifizierte STT-Weg.
   // WAV-Header ist fix 44 Byte (PCM, 16 kHz, Mono — so nimmt record auf).
   // Läuft im Worker-Isolate; der Recognizer bleibt dort dauerhaft geladen.
   static String _decode(sherpa.OfflineRecognizer recognizer, String audioPath) {

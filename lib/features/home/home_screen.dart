@@ -1,6 +1,6 @@
 import 'package:disponere/core/di/providers.dart';
-import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/diagnostics.dart';
+import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -11,7 +11,6 @@ import '../../l10n/app_localizations.dart';
 import '../capture/recording_screen.dart';
 import '../capture/typing_screen.dart';
 import '../journal/journal_screen.dart';
-import '../spikes/spikes_shell.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -114,19 +113,6 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // Versteckter Dev-Zugang zu den Phase-0-Spikes (Long-Press aufs Offline-Badge)
-  // — nur bei aktiven Diagnose-Logs (kVerboseLog), damit ein Produktions-Build
-  // (--dart-define=DISPONERE_VERBOSE=false) keinen Zugriff auf die Spike-Screens
-  // hat. Die Spike-Implementierungen bleiben als verifizierte Referenz im Code
-  // (sherpa/e5-Kommentare verweisen darauf).
-  // TODO(phase3): Spikes vor dem Store-Release komplett entfernen (lib/features/spikes/).
-  void _openSpikes() {
-    if (!kVerboseLog) return;
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => const SpikesShell()),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -140,7 +126,7 @@ class _HomeScreenState extends State<HomeScreen>
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                _Header(greeting: _greeting, today: _today, onBadgeLongPress: _openSpikes),
+                _Header(greeting: _greeting, today: _today),
                 Expanded(child: _MicArea(
                   pulseScale: _pulseScale,
                   pulseOpacity: _pulseOpacity,
@@ -202,10 +188,9 @@ class _BuildBadge extends StatelessWidget {
 // ---- Sub-widgets ----
 
 class _Header extends StatelessWidget {
-  const _Header({required this.greeting, required this.today, required this.onBadgeLongPress});
+  const _Header({required this.greeting, required this.today});
   final String greeting;
   final String today;
-  final VoidCallback onBadgeLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +214,7 @@ class _Header extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          _OfflineBadge(onLongPress: onBadgeLongPress),
+          const _OfflineBadge(),
         ],
       ),
     );
@@ -237,14 +222,11 @@ class _Header extends StatelessWidget {
 }
 
 class _OfflineBadge extends StatelessWidget {
-  const _OfflineBadge({required this.onLongPress});
-  final VoidCallback onLongPress;
+  const _OfflineBadge();
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
-      onLongPress: onLongPress,
-      child: Container(
+    return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 6),
       decoration: BoxDecoration(
         color: context.colors.surface,
@@ -267,7 +249,6 @@ class _OfflineBadge extends StatelessWidget {
                   fontSize: 12, fontWeight: FontWeight.w600,
                   color: context.colors.textMut, letterSpacing: 0.2)),
         ],
-      ),
       ),
     );
   }

@@ -36,9 +36,6 @@ dependencies:
 
   # STT on-device: sherpa_onnx (Whisper small)
   sherpa_onnx: ^1.10.30
-  # NUR noch vom Phase-0-Spike 1 genutzt (tar.bz2-Entpacken) — die echte App
-  # streamt Modell-Einzeldateien. Fliegt mit den Spikes raus (TODO(phase3)).
-  archive: ^3.6.0
   flutter_gemma: ^1.1.1
   flutter_gemma_mediapipe: ^1.0.2
 

@@ -340,7 +340,7 @@ class EmbeddingClassifier implements Classifier {
   }
 
   // Tokenisieren → ONNX-Inferenz → Mean-Pooling mit Maske → L2-Norm.
-  // Identisch zur verifizierten Implementierung in features/spikes/spike3_embed.dart.
+  // Der in Phase 0 (Spike 3) verifizierte Embedding-Weg.
   List<double> _embed(String text) {
     final enc = _tokenizer!.encode(text, addSpecialTokens: true);
     final len = enc.ids.length;
