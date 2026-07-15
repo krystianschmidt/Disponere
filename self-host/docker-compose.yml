@@ -1,0 +1,133 @@
+# Disponere — self-hosted Sync-Backend (AP-3)
+#
+# Zero-Knowledge-Sync: der Server hält NUR Chiffrat + Metadaten. Stack:
+#   db        Postgres (Daten + Auth-Schema + RLS)          [supabase/postgres]
+#   auth      GoTrue — E-Mail-Magic-Link, gibt JWTs aus      [supabase/gotrue]
+#   rest      PostgREST — Upload-Weg (CRUD mit RLS)          [postgrest/postgrest]
+#   mongo     PowerSync-Bucket-Storage                       [mongo]
+#   powersync PowerSync-Service — Download-Stream, Sync-Rules[journeyapps/powersync-service]
+#   proxy     Caddy — TLS + Routing (optional; s. README)    [caddy]
+#
+# In Portainer als Stack laden (am besten "Repository"-Methode, damit die
+# ./-Bind-Mounts der Config-Dateien greifen — s. self-host/README.md).
+# Alle Geheimnisse/Domains kommen aus der .env (Portainer: Stack-Environment).
+#
+# ⚠ Erst-Deploy = Validierungslauf: Image-Tags und einzelne ENV-Keys gegen die
+#   aktuellen Image-Docs prüfen; Feinschliff über die Container-Logs.
+
+name: disponere
+
+x-common: &restart
+  restart: unless-stopped
+
+services:
+  db:
+    <<: *restart
+    image: supabase/postgres:15.8.1.020
+    # Logical Replication für PowerSync (+ Realtime-Defaults des Images).
+    command:
+      - postgres
+      - -c
+      - wal_level=logical
+      - -c
+      - max_replication_slots=8
+      - -c
+      - max_wal_senders=8
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-disponere}
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Init läuft NUR beim ersten Start (leeres Volume): Schema + RLS + PowerSync-Publication.
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d ${POSTGRES_DB:-disponere}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  auth:
+    <<: *restart
+    image: supabase/gotrue:v2.174.0
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: ${PUBLIC_AUTH_URL:?}          # z.B. https://sync.example.eu/auth
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-disponere}
+      GOTRUE_SITE_URL: ${APP_DEEP_LINK:-disponere://auth-callback}
+      GOTRUE_URI_ALLOW_LIST: ${APP_DEEP_LINK:-disponere://auth-callback}
+      GOTRUE_JWT_SECRET: ${JWT_SECRET:?}
+      GOTRUE_JWT_EXP: ${JWT_EXPIRY:-3600}
+      GOTRUE_JWT_AUD: authenticated
+      # Magic-Link: E-Mail an, Auto-Confirm AUS (Link ist erforderlich).
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: "true"
+      GOTRUE_MAILER_AUTOCONFIRM: "false"
+      GOTRUE_SMTP_HOST: ${SMTP_HOST:?}
+      GOTRUE_SMTP_PORT: ${SMTP_PORT:-587}
+      GOTRUE_SMTP_USER: ${SMTP_USER:?}
+      GOTRUE_SMTP_PASS: ${SMTP_PASS:?}
+      GOTRUE_SMTP_ADMIN_EMAIL: ${SMTP_SENDER:?}
+      GOTRUE_SMTP_SENDER_NAME: Disponere
+
+  rest:
+    <<: *restart
+    image: postgrest/postgrest:v12.2.12
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://authenticator:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-disponere}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: ${JWT_SECRET}
+      PGRST_APP_SETTINGS_JWT_SECRET: ${JWT_SECRET}
+
+  mongo:
+    <<: *restart
+    image: mongo:7
+    volumes:
+      - mongo-data:/data/db
+
+  powersync:
+    <<: *restart
+    image: journeyapps/powersync-service:latest
+    depends_on:
+      db:
+        condition: service_healthy
+      mongo:
+        condition: service_started
+    command: ["start", "-r", "unified"]
+    environment:
+      # In der config.yaml via !env referenziert (s. powersync/config.yaml).
+      PS_PG_URI: postgres://postgres:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-disponere}
+      PS_MONGO_URI: mongodb://mongo:27017/powersync
+      PS_JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - ./powersync:/config:ro
+
+  # Optional: TLS + Routing. Wer schon einen Reverse-Proxy (Traefik / NPM /
+  # Cloudflare Tunnel) betreibt, kann diesen Service weglassen und stattdessen
+  # die Ports von auth(9999)/rest(3000)/powersync(8080) dort einhängen.
+  proxy:
+    <<: *restart
+    image: caddy:2
+    depends_on: [auth, rest, powersync]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SYNC_DOMAIN: ${SYNC_DOMAIN:?}                    # z.B. sync.example.eu
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+volumes:
+  db-data:
+  mongo-data:
+  caddy-data:
+  caddy-config:

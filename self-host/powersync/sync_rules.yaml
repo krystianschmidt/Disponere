@@ -1,0 +1,16 @@
+# PowerSync-Sync-Rules — EIN Bucket pro Nutzer, gefiltert AUSSCHLIESSLICH über
+# user_id (Klartext-Metadatum). Der Server bucketet nie über Inhalt (er kann
+# Chiffrat nicht lesen). request.user_id() = "sub" aus dem validierten JWT.
+#
+# ⚠ Die Sync-Rules-DSL entwickelt sich — gegen die genutzte PowerSync-Version
+#   prüfen (request.user_id() / Bucket-Parameter-Syntax).
+
+bucket_definitions:
+  user_data:
+    parameters: select request.user_id() as user_id
+    data:
+      - select * from categories where user_id = bucket.user_id
+      - select * from recordings where user_id = bucket.user_id
+      - select * from statements where user_id = bucket.user_id
+      - select * from tasks      where user_id = bucket.user_id
+      - select * from user_keys  where user_id = bucket.user_id

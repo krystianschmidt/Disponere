@@ -98,7 +98,7 @@ Chiffrat-Zeilen", **nicht** „wer darf entschlüsseln" (das ist die Passphrase)
 
 ## 4. Artefakte (ich, im Repo — ohne Infra)
 
-### 4.1 Postgres-Schema + RLS (`server/schema.sql`)
+### 4.1 Postgres-Schema + RLS (`self-host/postgres/init/`)
 Tabellen spiegeln die App ([lib/core/db/schema.dart](../../lib/core/db/schema.dart)) 1:1
 (gleiche Spaltennamen). Inhalt-Spalten = `text` (tragen Chiffrat), Metadaten typisiert.
 Neu: `user_keys` (gesyncte Wrapper für den Multi-Device-Unlock, AP-5).
@@ -138,7 +138,7 @@ create policy own on categories using (user_id = auth.uid()) with check (user_id
 -- … je Tabelle; user_keys über user_id = auth.uid().
 ```
 
-### 4.2 Sync-Rules (`server/sync_rules.yaml`) — Bucket pro `user_id`, nur Metadaten
+### 4.2 Sync-Rules (`self-host/powersync/sync_rules.yaml`) — Bucket pro `user_id`, nur Metadaten
 ```yaml
 bucket_definitions:
   user_data:
@@ -155,10 +155,17 @@ bucket_definitions:
 > prüfen — die Sync-Rules-DSL entwickelt sich.
 
 ### 4.3 Weitere Artefakte
-- `server/docker-compose.yml` — Outline: Supabase-Core + PowerSync + Caddy.
-- `server/README.md` — der Runbook aus §3 als Schritt-für-Schritt.
+- `self-host/docker-compose.yml` — der komplette Portainer-ladbare Stack
+  (db + auth + rest + mongo + powersync + optional caddy), alles über `.env`.
+- `self-host/README.md` — Schritt-für-Schritt (Portainer-Repository-Methode,
+  Secrets erzeugen, verifizieren, URLs weitergeben). `.env.example` als Vorlage.
 - App-Config: `--dart-define` `DISPONERE_SUPABASE_URL`, `DISPONERE_SUPABASE_ANON_KEY`,
   `DISPONERE_POWERSYNC_URL` (Defaults leer → Sync bleibt aus, wenn nicht gesetzt).
+
+> **Materialisiert (2026-07-14):** Das komplette Bundle liegt unter
+> [`self-host/`](../../self-host/README.md) — Compose, `.env.example`, Init-SQL
+> (`postgres/init/`), PowerSync-Config + Sync-Rules, Caddyfile. **Nicht getestet**
+> (Multi-Container, nicht lokal fahrbar) → Erst-Deploy ist ein Validierungslauf.
 
 ---
 

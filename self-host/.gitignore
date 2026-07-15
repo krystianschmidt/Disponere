@@ -1,0 +1,4 @@
+# Niemals echte Secrets committen — nur .env.example ist versioniert.
+.env
+.env.*
+!.env.example
