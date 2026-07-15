@@ -25,9 +25,13 @@ Future<PowerSyncDatabase> openEncryptedDatabase() async {
     encryption: EncryptionOptions(key: key),
   );
   await db.initialize();
-  // Kein db.connect() in Phase 1 — bewusst offline.
-  // TODO(phase2): db.connect() für Multi-Device-Sync + app-seitige E2EE VOR dem
-  //   Sync (nur Chiffrat verlässt das Gerät). Siehe docs/Implementierung_Phase2.
+  // Noch kein db.connect() — bewusst offline.
+  // TODO(ap4): Sync live schalten — db.connect(SupabaseConnector()) NUR wenn
+  //   SyncConfig.isConfigured UND der E2EE-Decorator (EncryptedJournalRepository)
+  //   aktiv ist, damit ab der ersten Sekunde nur Chiffrat hochgeht (Implementierung
+  //   §9). Connector + Config stehen bereits (lib/data/sync/supabase_connector.dart,
+  //   lib/core/sync/sync_config.dart); es fehlen Supabase.initialize (main),
+  //   Magic-Link-Login + der Decorator-Flip (AP-4/AP-5).
   return db;
 }
 

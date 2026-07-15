@@ -5,6 +5,7 @@
 list(APPEND FLUTTER_PLUGIN_LIST
   flutter_gemma
   flutter_secure_storage_linux
+  gtk
   record_linux
   sodium_libs
   url_launcher_linux
