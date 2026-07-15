@@ -1,0 +1,25 @@
+# TLS + Routing (optional). Caddy holt automatisch Let's-Encrypt-Zertifikate
+# für {$SYNC_DOMAIN}. Ein Host, drei Dienste per Subpfad:
+#   /auth/*      → GoTrue   (Magic-Link, JWT)
+#   /rest/*      → PostgREST (Upload/CRUD)
+#   /powersync/* → PowerSync (Download-Stream, WebSocket)
+#
+# Wer schon einen Reverse-Proxy betreibt (Traefik / Nginx Proxy Manager /
+# Cloudflare Tunnel), lässt den proxy-Service weg und routet dort auf die
+# Container-Ports auth:9999, rest:3000, powersync:8080.
+
+{$SYNC_DOMAIN} {
+	handle_path /auth/* {
+		reverse_proxy auth:9999
+	}
+	handle_path /rest/* {
+		reverse_proxy rest:3000
+	}
+	handle_path /powersync/* {
+		# PowerSync nutzt WebSockets — Caddy reverse_proxy leitet sie transparent.
+		reverse_proxy powersync:8080
+	}
+	handle {
+		respond "Disponere sync backend" 200
+	}
+}

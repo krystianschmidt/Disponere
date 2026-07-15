@@ -1,0 +1,31 @@
+# PowerSync-Service-Konfiguration (self-hosted). Wird als /config/config.yaml
+# gemountet; !env zieht Werte aus den Container-ENV (docker-compose → .env).
+#
+# ⚠ Erst-Deploy prüfen: Die Config-Keys der PowerSync-Self-Host-Images ändern
+#   sich zwischen Versionen (v. a. client_auth). Gegen die Docs der genutzten
+#   Image-Version abgleichen; Feinschliff über die powersync-Container-Logs.
+
+replication:
+  connections:
+    - type: postgresql
+      uri: !env PS_PG_URI
+      # Internes Docker-Netz → kein TLS zwischen den Containern nötig.
+      sslmode: disable
+
+# Interner Bucket-Storage von PowerSync (nicht die Nutzerdaten — die liegen in
+# Postgres). MongoDB ist der dokumentierte Self-Host-Default.
+storage:
+  type: mongodb
+  uri: !env PS_MONGO_URI
+
+port: 8080
+
+sync_rules:
+  path: /config/sync_rules.yaml
+
+# Validierung der eingehenden Client-JWTs. GoTrue signiert HS256 mit JWT_SECRET,
+# aud="authenticated" → dieselbe Secret hier zur Prüfung.
+client_auth:
+  supabase: true
+  supabase_jwt_secret: !env PS_JWT_SECRET
+  audience: ["authenticated"]

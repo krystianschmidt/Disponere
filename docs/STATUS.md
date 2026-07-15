@@ -116,8 +116,8 @@ das System-Teilen-Sheet (`share_plus`; Datei `disponere-<datum>.md`). Neben dem 
 „Markdown kopieren". Verdrahtung über einen Riverpod-Seam `markdownShareProvider`
 ([lib/core/share/markdown_share.dart](../lib/core/share/markdown_share.dart)) → host-testbar ohne
 Plattform-Kanal. 1 neuer Widget-Test (Sharer bekommt Markdown + `.md`-Name), +1 ARB-Key
-`shareMarkdown` in allen 6 Sprachen. **300 Host-Tests grün.** **Geräte-Test des Teilen-Sheets steht
-aus** (Build `.44`).
+`shareMarkdown` in allen 6 Sprachen. **300 Host-Tests grün.** **Am Gerät bestätigt** (Build `.44`,
+2026-07-14: Teilen-Sheet öffnet mit der `.md`). Edit-Modus damit final abgeschlossen.
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 
