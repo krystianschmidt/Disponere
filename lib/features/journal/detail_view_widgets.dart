@@ -1,0 +1,592 @@
+part of 'detail_screen.dart';
+
+class _CleanTab extends StatefulWidget {
+  const _CleanTab({
+    required this.text,
+    required this.statements,
+    required this.catFor,
+    required this.highlightCatId,
+    required this.pulse,
+    required this.markdown,
+    required this.onShareMarkdown,
+  });
+  final String text;
+  final List<Statement> statements;
+  final Category? Function(String?) catFor;
+  final String? highlightCatId;
+  final Animation<double> pulse;
+  final String markdown;
+  final Future<void> Function() onShareMarkdown;
+
+  @override
+  State<_CleanTab> createState() => _CleanTabState();
+}
+
+class _CleanTabState extends State<_CleanTab> {
+  bool _markdown = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.text.isEmpty) {
+      return Text(AppLocalizations.of(context)!.noCleanedText,
+          style: TextStyle(fontSize: 16, height: 1.72, color: context.colors.textDim));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        // Fließtext / Markdown — rechtsbündig wie im Design-Mockup.
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _SubToggle(label: AppLocalizations.of(context)!.flowTextLabel, active: !_markdown, onTap: () => setState(() => _markdown = false)),
+            const SizedBox(width: 16),
+            _SubToggle(label: AppLocalizations.of(context)!.markdownLabel, active: _markdown, onTap: () => setState(() => _markdown = true)),
+          ],
+        ),
+        const SizedBox(height: 13),
+        if (_markdown)
+          _MarkdownView(
+              markdown: widget.markdown, onShare: widget.onShareMarkdown)
+        else
+          _HighlightableText(
+            text: widget.text,
+            statements: widget.statements,
+            catFor: widget.catFor,
+            highlightCatId: widget.highlightCatId,
+            pulse: widget.pulse,
+          ),
+      ],
+    );
+  }
+}
+
+class _SubToggle extends StatelessWidget {
+  const _SubToggle({required this.label, required this.active, required this.onTap});
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 14,
+          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          color: active ? context.colors.text : context.colors.textMut,
+          decoration: active ? TextDecoration.underline : TextDecoration.none,
+          decorationColor: context.colors.text,
+          decorationThickness: 2,
+        ),
+      ),
+    );
+  }
+}
+
+/// Markdown-Ansicht des Eintrags: „Ansicht" (aus dem Quelltext gerendert) ↔
+/// „Quelltext" (roher Markdown, auswählbar) + Kopieren. Quelle: [buildEntryMarkdown].
+/// Winziger zeilenweiser Renderer (wir erzeugen den Markdown selbst, Struktur ist
+/// einfach) — kein externer Parser.
+class _MarkdownView extends StatefulWidget {
+  const _MarkdownView({required this.markdown, required this.onShare});
+  final String markdown;
+
+  /// Öffnet das System-Teilen-Sheet mit dem Eintrag als `.md`-Datei.
+  final Future<void> Function() onShare;
+
+  @override
+  State<_MarkdownView> createState() => _MarkdownViewState();
+}
+
+class _MarkdownViewState extends State<_MarkdownView> {
+  bool _source = false;
+
+  void _copy() {
+    Clipboard.setData(ClipboardData(text: widget.markdown));
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context)!.markdownCopied)),
+    );
+  }
+
+  // Fire-and-forget: das System-Teilen-Sheet übernimmt die weitere UX
+  // (Abbruch = kein Fehler); der injizierte Sharer schreibt die .md + teilt.
+  void _share() {
+    widget.onShare();
+  }
+
+  Widget _actionChip(IconData icon, String label, VoidCallback onTap) =>
+      GestureDetector(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
+          decoration: BoxDecoration(
+            color: context.colors.surface,
+            border: Border.all(color: context.colors.border),
+            borderRadius: BorderRadius.circular(11),
+          ),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 15, color: context.colors.text2),
+            const SizedBox(width: 8),
+            Text(label,
+                style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.text2)),
+          ]),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.end,
+          children: [
+            _SubToggle(label: AppLocalizations.of(context)!.viewLabel, active: !_source, onTap: () => setState(() => _source = false)),
+            const SizedBox(width: 16),
+            _SubToggle(label: AppLocalizations.of(context)!.sourceLabel, active: _source, onTap: () => setState(() => _source = true)),
+          ],
+        ),
+        const SizedBox(height: 12),
+        Container(
+          width: double.infinity,
+          padding: const EdgeInsets.all(18),
+          decoration: BoxDecoration(
+            color: context.colors.deep,
+            border: Border.all(color: context.colors.surface2),
+            borderRadius: BorderRadius.circular(14),
+          ),
+          child: _source
+              ? SelectableText(
+                  widget.markdown,
+                  style: TextStyle(
+                      fontFamily: 'monospace', fontSize: 12.5, height: 1.7, color: context.colors.text3),
+                )
+              : _MarkdownRendered(markdown: widget.markdown),
+        ),
+        const SizedBox(height: 13),
+        Row(children: [
+          _actionChip(Icons.copy_rounded,
+              AppLocalizations.of(context)!.copyMarkdown, _copy),
+          const SizedBox(width: 10),
+          _actionChip(Icons.share_rounded,
+              AppLocalizations.of(context)!.shareMarkdown, _share),
+        ]),
+      ],
+    );
+  }
+}
+
+/// Rendert den selbst erzeugten Markdown zeilenweise (Frontmatter, `#`/`##`,
+/// `-`-Bullet, Absatz) — 1:1 aus dem Quelltext.
+class _MarkdownRendered extends StatelessWidget {
+  const _MarkdownRendered({required this.markdown});
+  final String markdown;
+
+  @override
+  Widget build(BuildContext context) {
+    final widgets = <Widget>[];
+    var inFront = false;
+    final frontRows = <Widget>[];
+
+    void flushFront() {
+      if (frontRows.isEmpty) return;
+      widgets.add(Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.only(bottom: 12),
+        decoration: BoxDecoration(
+          border: Border(bottom: BorderSide(color: context.colors.inset)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: List.of(frontRows)),
+      ));
+      frontRows.clear();
+    }
+
+    for (final line in markdown.split('\n')) {
+      if (line.trim() == '---') {
+        if (inFront) flushFront();
+        inFront = !inFront;
+        continue;
+      }
+      if (inFront) {
+        final i = line.indexOf(':');
+        if (i > 0) {
+          frontRows.add(Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              SizedBox(
+                width: 88,
+                child: Text(line.substring(0, i),
+                    style: TextStyle(fontSize: 13, color: context.colors.textDim2)),
+              ),
+              Expanded(
+                child: Text(line.substring(i + 1).trim(),
+                    style: TextStyle(fontSize: 13, color: context.colors.text2)),
+              ),
+            ]),
+          ));
+        }
+        continue;
+      }
+      if (line.startsWith('# ')) {
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(top: 2, bottom: 8),
+          child: Text(line.substring(2),
+              style: TextStyle(fontSize: 19, fontWeight: FontWeight.w700, color: context.colors.text, height: 1.3)),
+        ));
+      } else if (line.startsWith('## ')) {
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(top: 8, bottom: 8),
+          child: Text(line.substring(3).toUpperCase(),
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, letterSpacing: 0.5, color: context.colors.textDim2)),
+        ));
+      } else if (line.startsWith('- ')) {
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Container(width: 6, height: 6, margin: const EdgeInsets.only(top: 7, right: 11),
+                decoration: BoxDecoration(color: context.colors.textDim, shape: BoxShape.circle)),
+            Expanded(child: Text(line.substring(2),
+                style: TextStyle(fontSize: 15, height: 1.5, color: context.colors.text2))),
+          ]),
+        ));
+      } else if (line.trim().isEmpty) {
+        widgets.add(const SizedBox(height: 6));
+      } else {
+        widgets.add(Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Text(line, style: TextStyle(fontSize: 15, height: 1.7, color: context.colors.text2)),
+        ));
+      }
+    }
+    flushFront();
+
+    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: widgets);
+  }
+}
+
+/// Fließtext mit farbigen Kategorie-Phrasen (reine Anzeige): ein gewählter Tag
+/// lässt seine Stellen pulsierend aufleuchten (CustomPainter hinter dem Text,
+/// weil `TextStyle.backgroundColor` keine runden Ecken kann). Das Bearbeiten
+/// läuft separat über [_EditCleanArea] (Wort-Markierung nach Mockup).
+class _HighlightableText extends StatefulWidget {
+  const _HighlightableText({
+    required this.text,
+    required this.statements,
+    required this.catFor,
+    required this.highlightCatId,
+    required this.pulse,
+  });
+  final String text;
+  final List<Statement> statements;
+  final Category? Function(String?) catFor;
+  final String? highlightCatId;
+  final Animation<double> pulse;
+
+  @override
+  State<_HighlightableText> createState() => _HighlightableTextState();
+}
+
+class _HighlightableTextState extends State<_HighlightableText> {
+  @override
+  Widget build(BuildContext context) {
+    final text = widget.text;
+    // Cursor-Matching (matchPhrasesInOrder): doppelt vorkommende Segmente
+    // treffen ihr JEWEILIGES Vorkommen statt beide das erste.
+    final marks = <({int start, int end, Color color, bool highlight})>[];
+    for (final r in matchPhrasesInOrder(
+        text, [for (final s in widget.statements) s.text])) {
+      final s = widget.statements[r.phraseIndex];
+      final cat = widget.catFor(s.categoryId);
+      final color = cat != null ? Color(cat.colorValue) : context.colors.textFaint;
+      marks.add((
+        start: r.start,
+        end: r.end,
+        color: color,
+        highlight: s.categoryId == widget.highlightCatId,
+      ));
+    }
+    marks.sort((a, b) => a.start.compareTo(b.start));
+
+    // Basisstil aus dem effektiven DefaultTextStyle ableiten, damit Painter und
+    // RichText mit identischer Schrift/Metrik layouten (gleiche Zeilenumbrüche).
+    final base = DefaultTextStyle.of(context).style.merge(
+        TextStyle(fontSize: 17, height: 1.72, color: context.colors.textSoft));
+
+    final spans = <TextSpan>[];
+    final ranges = <({int start, int end, Color color})>[];
+    var pos = 0;
+    for (final m in marks) {
+      if (m.start < pos) continue;
+      if (m.start > pos) spans.add(TextSpan(text: text.substring(pos, m.start)));
+      spans.add(TextSpan(
+        text: text.substring(m.start, m.end),
+        style: TextStyle(color: m.color, fontWeight: FontWeight.w600),
+      ));
+      if (m.highlight) ranges.add((start: m.start, end: m.end, color: m.color));
+      pos = m.end;
+    }
+    if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
+
+    final root = TextSpan(style: base, children: spans);
+    final scaler = MediaQuery.textScalerOf(context);
+    final dir = Directionality.of(context);
+    final richText = RichText(text: root, textScaler: scaler, textDirection: dir);
+
+    if (ranges.isEmpty) return richText;
+
+    return AnimatedBuilder(
+      animation: widget.pulse,
+      builder: (context, child) {
+        final t = Curves.easeInOut.transform(widget.pulse.value);
+        return CustomPaint(
+          painter: _HighlightPainter(
+            span: root,
+            ranges: ranges,
+            opacity: 0.14 + 0.22 * t,
+            scaler: scaler,
+            textDirection: dir,
+          ),
+          child: child,
+        );
+      },
+      child: richText,
+    );
+  }
+}
+
+class _HighlightPainter extends CustomPainter {
+  _HighlightPainter({
+    required this.span,
+    required this.ranges,
+    required this.opacity,
+    required this.scaler,
+    required this.textDirection,
+    this.padX = 1.5,
+    this.padY = 1.5,
+    this.radius = 4,
+  });
+  final TextSpan span;
+  final List<({int start, int end, Color color})> ranges;
+  final double opacity;
+  final TextScaler scaler;
+  final TextDirection textDirection;
+  // Horizontale/vertikale Aufweitung der Markierung. Negativ = enger als der
+  // Text-Kasten (Pinsel-Marken: leicht gekürzt + vertikal geschrumpft, damit
+  // benachbarte Wörter und Zeilen sich nicht berühren).
+  final double padX;
+  final double padY;
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final tp = TextPainter(text: span, textDirection: textDirection, textScaler: scaler)
+      ..layout(maxWidth: size.width);
+    for (final r in ranges) {
+      final boxes = tp.getBoxesForSelection(
+        TextSelection(baseOffset: r.start, extentOffset: r.end),
+        boxHeightStyle: ui.BoxHeightStyle.tight,
+      );
+      final paint = Paint()..color = r.color.withValues(alpha: opacity);
+      for (final b in boxes) {
+        final raw = b.toRect();
+        final rect = Rect.fromLTRB(
+            raw.left - padX, raw.top - padY, raw.right + padX, raw.bottom + padY);
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)), paint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_HighlightPainter old) =>
+      old.opacity != opacity || old.ranges != ranges || old.span != span;
+}
+
+/// Kompakter Hinweis unter den Tags im Bearbeiten-Modus (früher ein großes
+/// Banner, das zu viel Platz nahm): eine kleine, dezente Zeile — mit Pinsel
+/// „Wörter antippen/wischen für `<Kategorie>`", ohne Pinsel „Tag antippen zum
+/// Markieren · Text antippen zum Bearbeiten".
+class _CategoryTags extends StatelessWidget {
+  const _CategoryTags({
+    required this.statements,
+    required this.catFor,
+    required this.selectedId,
+    required this.pulse,
+    required this.onTap,
+  });
+  final List<Statement> statements;
+  final Category? Function(String?) catFor;
+  final String? selectedId;
+  final Animation<double> pulse;
+  final ValueChanged<String> onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final seen = <String>{};
+    final ids = <String>[];
+    for (final s in statements) {
+      if (seen.add(s.categoryId)) ids.add(s.categoryId);
+    }
+    if (ids.isEmpty) {
+      return Text(AppLocalizations.of(context)!.noCategories,
+          style: TextStyle(fontSize: 12, color: context.colors.textDim));
+    }
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        for (final id in ids)
+          if (catFor(id) case final c?)
+            _Tag(
+              category: c,
+              selected: id == selectedId,
+              pulse: pulse,
+              onTap: () => onTap(id),
+            ),
+      ],
+    );
+  }
+}
+
+/// Kategorie-Pill. Angetippt/ausgewählt pulsiert Rand + Glow (Design: scPulseLbl),
+/// als visuelle Kopplung zur Hervorhebung im Text.
+class _Tag extends StatelessWidget {
+  const _Tag({
+    required this.category,
+    required this.selected,
+    required this.pulse,
+    required this.onTap,
+  });
+  final Category category;
+  final bool selected;
+  final Animation<double> pulse;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(category.colorValue);
+    final child = Row(mainAxisSize: MainAxisSize.min, children: [
+      Container(width: 8, height: 8, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 7),
+      Text(category.name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+    ]);
+    return GestureDetector(
+      onTap: onTap,
+      child: AnimatedBuilder(
+        animation: pulse,
+        builder: (context, inner) {
+          final t = Curves.easeInOut.transform(pulse.value);
+          final borderA = selected ? 0.5 + 0.45 * t : 0.35;
+          final fillA = selected ? 0.14 + 0.12 * t : 0.12;
+          return Container(
+            padding: const EdgeInsets.fromLTRB(11, 6, 12, 6),
+            decoration: BoxDecoration(
+              color: color.withValues(alpha: fillA),
+              border: Border.all(
+                  color: color.withValues(alpha: borderA), width: selected ? 1.5 : 1),
+              borderRadius: BorderRadius.circular(999),
+              boxShadow: selected
+                  ? [
+                      BoxShadow(
+                        color: color.withValues(alpha: 0.30 * (1 - t)),
+                        blurRadius: 8,
+                        spreadRadius: 1.5 * t,
+                      ),
+                    ]
+                  : null,
+            ),
+            child: inner,
+          );
+        },
+        child: child,
+      ),
+    );
+  }
+}
+
+// ── Tab bar ───────────────────────────────────────────────────────────────────
+
+class _TabBar extends StatelessWidget {
+  const _TabBar({required this.selected, required this.onTab});
+  final _Tab selected;
+  final ValueChanged<_Tab> onTab;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget btn(String label, _Tab t) {
+      final active = t == selected;
+      return Expanded(
+        child: GestureDetector(
+          onTap: () => onTab(t),
+          child: Container(
+            padding: const EdgeInsets.symmetric(vertical: 9),
+            decoration: BoxDecoration(
+              color: active ? context.colors.surface2 : Colors.transparent,
+              borderRadius: BorderRadius.circular(9),
+            ),
+            child: Text(label, textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600,
+                    color: active ? context.colors.text : context.colors.textMut)),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: context.colors.inset,
+        border: Border.all(color: context.colors.border),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Row(children: [
+        btn(AppLocalizations.of(context)!.tabSummary, _Tab.summary),
+        btn(AppLocalizations.of(context)!.tabCleaned, _Tab.clean),
+        btn(AppLocalizations.of(context)!.tabRaw, _Tab.raw),
+      ]),
+    );
+  }
+}
+
+// ── Summary view ──────────────────────────────────────────────────────────────
+
+class _SummaryView extends StatelessWidget {
+  const _SummaryView({required this.summary, required this.catFor});
+  final List<SummaryBullet> summary;
+  final Category? Function(String?) catFor;
+
+  @override
+  Widget build(BuildContext context) {
+    if (summary.isEmpty) {
+      return Text(AppLocalizations.of(context)!.noSummary,
+          style: TextStyle(fontSize: 16, height: 1.5, color: context.colors.textMut));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final b in summary)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Padding(
+                padding: const EdgeInsets.only(top: 8),
+                child: Container(width: 7, height: 7,
+                    decoration: BoxDecoration(
+                        color: catFor(b.categoryId) is Category
+                            ? Color(catFor(b.categoryId)!.colorValue)
+                            : context.colors.textDim,
+                        shape: BoxShape.circle)),
+              ),
+              const SizedBox(width: 11),
+              Expanded(child: Text(b.text, style: TextStyle(fontSize: 16, height: 1.5, color: context.colors.textSoft))),
+            ]),
+          ),
+      ],
+    );
+  }
+}
+
