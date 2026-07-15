@@ -169,15 +169,26 @@ bucket_definitions:
 
 ---
 
-## 5. Client-Seite (gehört zu AP-4, hier nur vorgemerkt)
+## 5. Client-Seite
 
-- `SupabaseAuthConnector implements PowerSyncBackendConnector`: `fetchCredentials()`
-  (GoTrue-JWT via supabase-flutter) + `uploadData()` (CRUD gegen PostgREST).
-- **E2EE-VOR-connect-Guard:** `db.connect()` wird NUR aufgerufen, wenn das Repository
-  bereits der `EncryptedJournalRepository` (AP-2) mit entsperrtem Cipher ist. So
-  verlässt ab der ersten Sekunde nur Chiffrat das Gerät (Implementierung §9).
-- **Account-Anlegen:** beim ersten Login lokale UUID → Account-`user_id` umschreiben
-  via `migrateLocalUserId` (aus AP-0 — der Mechanismus steht schon).
+**Gerüst gebaut (2026-07-14, noch nicht live):**
+- `SupabaseConnector extends PowerSyncBackendConnector`
+  ([lib/data/sync/supabase_connector.dart](../../lib/data/sync/supabase_connector.dart)):
+  `fetchCredentials()` (GoTrue-JWT aus der Supabase-Session) + `uploadData()`
+  (CRUD gegen PostgREST, `put`/`patch`/`delete`; nicht-retrybare Postgres-Fehler
+  werden bestätigt statt die Queue zu blockieren).
+- `SyncConfig` ([lib/core/sync/sync_config.dart](../../lib/core/sync/sync_config.dart)):
+  URLs/Key aus `--dart-define` (`DISPONERE_SUPABASE_URL/_ANON_KEY`, `DISPONERE_POWERSYNC_URL`),
+  `isConfigured`-Guard — Default **aus** (Test fixiert das). `supabase_flutter` als Dep.
+
+**Fehlt für den Live-Schritt (AP-4/AP-5):**
+- **E2EE-VOR-connect-Guard:** `db.connect(SupabaseConnector())` wird NUR aufgerufen, wenn
+  `SyncConfig.isConfigured` UND das Repository der `EncryptedJournalRepository` (AP-2) mit
+  entsperrtem Cipher ist → ab der ersten Sekunde nur Chiffrat (Implementierung §9). Sketch als
+  `TODO(ap4)` in [database.dart](../../lib/core/db/database.dart).
+- `Supabase.initialize` in `main` (mit den provisionierten URLs) + **Magic-Link-Login** (AP-5-UX).
+- **Decorator-Flip:** `repositoryProvider` wrappt bei entsperrtem Cipher mit `EncryptedJournalRepository`.
+- **Account-Anlegen:** beim ersten Login lokale UUID → Account-`user_id` via `migrateLocalUserId` (AP-0).
 - **Konfliktauflösung:** Last-Write-Wins pro Zeile über `updated_at` (Start).
 
 ---

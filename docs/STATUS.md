@@ -35,8 +35,11 @@ voll self-hosted · E-Mail Magic-Link · EU — Bauplan/DDL/Sync-Rules/Runbook i
 [AP3-Backend-Plan.md](phase2/AP3-Backend-Plan.md). **Als Nächstes:** du provisionierst die EU-Infra
 (Postgres + GoTrue + PostgREST + PowerSync, Docker; Runbook §3), ich baue die Repo-Artefakte
 (`server/schema.sql`, `sync_rules.yaml`, Connector-Gerüst). Dann **AP-4** (`connect()` + E2EE-Decorator
-live + Bestands-Migration Klartext→Chiffrat). **Account-Modell** steht: local-first, optional, erst bei
-AP-3. **Markdown-Export (AP-7-Rest) ✅**, Edit-Modus komplett.
+live + Bestands-Migration Klartext→Chiffrat). **AP-4-Client-Gerüst vorgebaut** (2026-07-14, noch nicht
+live): `SupabaseConnector` ([lib/data/sync/](../lib/data/sync/supabase_connector.dart)) + `SyncConfig`
+(dart-define-Guard, Default aus) + `supabase_flutter`; `connect()`-Sketch als `TODO(ap4)` in
+`database.dart`. **Account-Modell** steht: local-first, optional, erst bei AP-3. **Markdown-Export
+(AP-7-Rest) ✅**, Edit-Modus komplett.
 **Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
 (Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
 nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`
