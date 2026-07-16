@@ -1,9 +1,12 @@
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/theme/app_palette.dart';
+import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/journal_entry.dart';
 import 'package:disponere/domain/models/task.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -129,9 +132,9 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                   ],
                 ),
               ),
-              GestureDetector(
+              PressableScale(
+                scale: 0.9,
                 onTap: () => _openEdit(),
-                behavior: HitTestBehavior.opaque,
                 child: Container(
                   width: 42, height: 42,
                   decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
@@ -197,10 +200,9 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              GestureDetector(
+              PressableScale(
                 onTap: () =>
                     ref.read(tasksOpenListProvider.notifier).state = null,
-                behavior: HitTestBehavior.opaque,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -240,6 +242,7 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
             children: [
               for (final t in shown)
                 _TaskRow(
+                  key: ValueKey('task-${t.id}'),
                   task: t,
                   accent: color,
                   source: _sourceLabel(t, recDate),
@@ -258,9 +261,8 @@ class _TasksScreenState extends ConsumerState<TasksScreen> {
                         style: TextStyle(fontSize: 14, color: c.textMut)),
                   ),
                 ),
-              GestureDetector(
+              PressableScale(
                 onTap: () => _openEdit(presetCat: isNone ? null : listId),
-                behavior: HitTestBehavior.opaque,
                 child: Container(
                   width: double.infinity,
                   margin: const EdgeInsets.only(top: 3),
@@ -309,9 +311,8 @@ class _ListCard extends StatelessWidget {
             ? l10n.openDoneCount(open, done)
             : l10n.openCount(open))
         : (done > 0 ? l10n.doneCount(done) : l10n.noTasksShort);
-    return GestureDetector(
+    return PressableScale(
       onTap: onOpen,
-      behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
@@ -369,9 +370,10 @@ class _Segmented extends StatelessWidget {
     Widget btn(String label, bool done) {
       final active = done == showDone;
       return Expanded(
-        child: GestureDetector(
+        child: PressableScale(
           onTap: () => onTab(done),
-          behavior: HitTestBehavior.opaque,
+          // Aktiv-Hintergrund ohne Animation (s. Detail-TabBar): sonst leuchtet
+          // das zuletzt gewählte Segment nach und der Wechsel wirkt träge.
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 9),
             decoration: BoxDecoration(
@@ -402,8 +404,15 @@ class _Segmented extends StatelessWidget {
 }
 
 // ── Aufgaben-Zeile (Checkbox · Text · Unterkategorie-Chip · Herkunft) ─────────
-class _TaskRow extends StatelessWidget {
+//
+// Erledigen/Zurückholen: Beim Antippen der Checkbox zeigt die Zeile SOFORT den
+// neuen Zustand (Häkchen poppt, Text durchgestrichen), federt kurz ein und
+// blendet dann aus, während sie in den anderen Abschnitt (Offen/Erledigt)
+// wandert — erst NACH der Animation wird `onToggle` (Persistenz) ausgelöst, das
+// die Zeile aus der aktuellen Liste entfernt. So ist die Aktion klar sichtbar.
+class _TaskRow extends StatefulWidget {
   const _TaskRow({
+    super.key,
     required this.task,
     required this.accent,
     required this.source,
@@ -417,81 +426,122 @@ class _TaskRow extends StatelessWidget {
   final VoidCallback onEdit;
 
   @override
+  State<_TaskRow> createState() => _TaskRowState();
+}
+
+class _TaskRowState extends State<_TaskRow> {
+  bool _leaving = false;
+
+  void _toggle() {
+    if (_leaving) return;
+    HapticFeedback.selectionClick();
+    setState(() => _leaving = true);
+    // onToggle folgt am Ende der Ausblend-Animation (AnimatedOpacity.onEnd).
+  }
+
+  @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return Container(
-      margin: const EdgeInsets.only(bottom: 9),
-      decoration: BoxDecoration(
-        color: c.inset,
-        border: Border.all(color: c.surface2),
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        GestureDetector(
-          key: ValueKey('toggle-${task.id}'),
-          onTap: onToggle,
-          behavior: HitTestBehavior.opaque,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(15, 14, 6, 14),
-            child: Container(
-              width: 23, height: 23,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: task.done ? accent : Colors.transparent,
-                border: Border.all(color: task.done ? accent : c.border3, width: 1.8),
-              ),
-              child: task.done ? Icon(Icons.check_rounded, size: 14, color: c.onAccent) : null,
-            ),
+    final task = widget.task;
+    final accent = widget.accent;
+    // Während des Ausblendens die Checkbox/den Text schon im NEUEN Zustand zeigen.
+    final showDone = _leaving ? !task.done : task.done;
+
+    return AnimatedOpacity(
+      opacity: _leaving ? 0.0 : 1.0,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOut,
+      onEnd: () {
+        if (_leaving) widget.onToggle();
+      },
+      child: AnimatedScale(
+        scale: _leaving ? 0.95 : 1.0,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOut,
+        child: Container(
+          margin: const EdgeInsets.only(bottom: 9),
+          decoration: BoxDecoration(
+            color: c.inset,
+            border: Border.all(color: c.surface2),
+            borderRadius: BorderRadius.circular(16),
           ),
-        ),
-        Expanded(
-          child: GestureDetector(
-            key: ValueKey('edit-${task.id}'),
-            onTap: onEdit,
-            behavior: HitTestBehavior.opaque,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(6, 13, 14, 13),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    task.text,
-                    style: TextStyle(
-                      fontSize: 15.5, height: 1.4,
-                      color: task.done ? c.textDim : c.text,
-                      decoration: task.done ? TextDecoration.lineThrough : null,
-                      decorationColor: c.textDim,
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            GestureDetector(
+              key: ValueKey('toggle-${task.id}'),
+              onTap: _toggle,
+              behavior: HitTestBehavior.opaque,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(15, 14, 6, 14),
+                child: AnimatedScale(
+                  // Kleiner „Pop" beim Umschalten (fällt mit dem Ausblenden zusammen).
+                  scale: _leaving ? 1.18 : 1.0,
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOut,
+                  child: Container(
+                    width: 23, height: 23,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: showDone ? accent : Colors.transparent,
+                      border: Border.all(color: showDone ? accent : c.border3, width: 1.8),
                     ),
+                    child: showDone ? Icon(Icons.check_rounded, size: 14, color: c.onAccent) : null,
                   ),
-                  const SizedBox(height: 5),
-                  Row(children: [
-                    if (task.subcategory != null) ...[
-                      Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: accent.withValues(alpha: 0.12),
-                          border: Border.all(color: accent.withValues(alpha: 0.35)),
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                        child: Text(task.subcategory!,
-                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: accent)),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
-                    Icon(Icons.notes_rounded, size: 12, color: c.textDim),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(source,
-                          maxLines: 1, overflow: TextOverflow.ellipsis,
-                          style: TextStyle(fontSize: 12, color: c.textDim)),
-                    ),
-                  ]),
-                ],
+                ),
               ),
             ),
-          ),
+            Expanded(
+              child: GestureDetector(
+                key: ValueKey('edit-${task.id}'),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  widget.onEdit();
+                },
+                behavior: HitTestBehavior.opaque,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(6, 13, 14, 13),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        task.text,
+                        style: TextStyle(
+                          fontSize: 15.5, height: 1.4,
+                          color: showDone ? c.textDim : c.text,
+                          decoration: showDone ? TextDecoration.lineThrough : null,
+                          decorationColor: c.textDim,
+                        ),
+                      ),
+                      const SizedBox(height: 5),
+                      Row(children: [
+                        if (task.subcategory != null) ...[
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 1),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.12),
+                              border: Border.all(color: accent.withValues(alpha: 0.35)),
+                              borderRadius: BorderRadius.circular(7),
+                            ),
+                            child: Text(task.subcategory!,
+                                style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: accent)),
+                          ),
+                          const SizedBox(width: 8),
+                        ],
+                        Icon(Icons.notes_rounded, size: 12, color: c.textDim),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(widget.source,
+                              maxLines: 1, overflow: TextOverflow.ellipsis,
+                              style: TextStyle(fontSize: 12, color: c.textDim)),
+                        ),
+                      ]),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ]),
         ),
-      ]),
+      ),
     );
   }
 }
@@ -559,7 +609,10 @@ class _TaskEditSheetState extends ConsumerState<_TaskEditSheet> {
     final t = widget.task;
     final task = Task(
       id: t?.id ?? _uuid.v4(),
-      userId: t?.userId ?? 'local',
+      // AP-0: NICHT das harte 'local' aus Phase 1 — die Aufgabenliste
+      // (tasksProvider) filtert auf die stabile User-ID. Mit 'local' wären neu
+      // angelegte Aufgaben am Gerät unsichtbar (Geräte-Befund 2026-07-16).
+      userId: t?.userId ?? ref.read(currentUserIdProvider),
       text: text,
       done: t?.done ?? false,
       recordingId: t?.recordingId,
@@ -717,7 +770,8 @@ class _TaskEditSheetState extends ConsumerState<_TaskEditSheet> {
               const SizedBox(height: 22),
               Row(children: [
                 if (!_isNew) ...[
-                  GestureDetector(
+                  PressableScale(
+                    enabled: !_busy,
                     onTap: _busy ? null : _delete,
                     child: Container(
                       width: 50, height: 48,
@@ -732,7 +786,8 @@ class _TaskEditSheetState extends ConsumerState<_TaskEditSheet> {
                   const SizedBox(width: 10),
                 ],
                 Expanded(
-                  child: GestureDetector(
+                  child: PressableScale(
+                    enabled: _text.text.trim().isNotEmpty && !_busy,
                     onTap: _text.text.trim().isEmpty || _busy ? null : _save,
                     child: Container(
                       height: 48,
@@ -769,7 +824,7 @@ class _CatPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
@@ -813,7 +868,7 @@ class _DeleteTaskDialog extends StatelessWidget {
           const SizedBox(height: 20),
           Row(children: [
             Expanded(
-              child: GestureDetector(
+              child: PressableScale(
                 onTap: () => Navigator.of(context).pop(false),
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 13),
@@ -829,7 +884,7 @@ class _DeleteTaskDialog extends StatelessWidget {
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: GestureDetector(
+              child: PressableScale(
                 onTap: () => Navigator.of(context).pop(true),
                 child: Container(
                   padding: const EdgeInsets.symmetric(vertical: 13),

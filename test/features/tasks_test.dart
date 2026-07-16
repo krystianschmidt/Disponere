@@ -2,6 +2,7 @@
 // Übersicht (Kategorie-Liste) → Detail (Offen/Erledigt) → Edit-Sheet (Kat+Sub).
 
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/task.dart';
@@ -13,9 +14,13 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/in_memory_repository.dart';
 import '../support/l10n_app.dart';
 
-Future<void> _pump(WidgetTester tester, InMemoryJournalRepository repo) async {
+Future<void> _pump(WidgetTester tester, InMemoryJournalRepository repo,
+    {String? userId}) async {
   await tester.pumpWidget(ProviderScope(
-    overrides: [repositoryProvider.overrideWithValue(repo)],
+    overrides: [
+      repositoryProvider.overrideWithValue(repo),
+      if (userId != null) currentUserIdProvider.overrideWithValue(userId),
+    ],
     child: l10nApp(const TasksScreen()),
   ));
   await tester.pumpAndSettle();
@@ -75,6 +80,38 @@ void main() {
     final saved = repo.tasks.singleWhere((t) => t.text == 'Zahnarzt anrufen');
     expect(saved.categoryId, (await _cat(repo, 'Gesundheit')).id);
     expect(saved.done, isFalse);
+  });
+
+  // REGRESSION (Geräte-Befund 2026-07-16): Neue Aufgaben wurden mit dem harten
+  // Phase-1-Platzhalter `userId: 'local'` gespeichert, während die Liste seit
+  // AP-0 auf die stabile User-ID filtert → am Gerät war das Anlegen scheinbar
+  // wirkungslos (Aufgabe gespeichert, aber nie sichtbar). Die alten Tests haben
+  // das NICHT gefangen, weil `currentUserIdProvider` im Test auf 'local'
+  // defaultet — deshalb hier explizit eine echte (nicht-'local') ID.
+  testWidgets('REGRESSION: neue Aufgabe bekommt die echte User-ID und erscheint '
+      'in der Liste (nicht das harte "local")', (tester) async {
+    const realUserId = '3f9a1c2e-0000-4000-8000-abcdefabcdef';
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    await repo.seedDefaultCategories(realUserId);
+    await _pump(tester, repo, userId: realUserId);
+
+    await tester.tap(find.byIcon(Icons.add_rounded));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Zahnarzt anrufen');
+    await tester.tap(find.text('Gesundheit'));
+    await tester.pump();
+    await tester.tap(find.text('Speichern'));
+    await tester.pumpAndSettle();
+
+    // Unter der ECHTEN User-ID gespeichert …
+    final saved = repo.tasks.singleWhere((t) => t.text == 'Zahnarzt anrufen');
+    expect(saved.userId, realUserId);
+    // … und damit in der (nach User-ID gefilterten) Übersicht sichtbar.
+    expect(find.text('Gesundheit'), findsOneWidget);
+    await tester.tap(find.text('Gesundheit'));
+    await tester.pumpAndSettle();
+    expect(find.text('Zahnarzt anrufen'), findsOneWidget);
   });
 
   testWidgets('Aufgabe im Detail bearbeiten/löschen', (tester) async {

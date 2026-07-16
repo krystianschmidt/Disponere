@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/lang/language_controller.dart';
 import '../../core/theme/app_palette.dart';
+import '../../core/widgets/pressable_scale.dart';
 import '../../l10n/app_localizations.dart';
 
 /// Sprache — EINE Auswahl steuert App-UI (ARB/gen_l10n) und die Verarbeitung
@@ -74,9 +75,8 @@ class _LanguageRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.colors;
-    return GestureDetector(
+    return PressableScale(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
         decoration: BoxDecoration(
@@ -121,9 +121,8 @@ class _BackHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: () => Navigator.of(context).pop(),
-      behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(mainAxisSize: MainAxisSize.min, children: [

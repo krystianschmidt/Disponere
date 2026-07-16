@@ -1,13 +1,15 @@
-// Minimieren-Flow: die Pipeline überlebt Navigator.pop (Minimieren) und läuft
-// im activeJobProvider weiter bis PipelineDone — der zentrale Verhaltensvertrag
-// hinter "Ladeprozess minimieren". Der erste Test minimiert sogar VOR dem
-// Anlauf-Delay (deckt den Fall ab, dass der Job noch gar nicht gestartet
-// wurde, als der Screen verschwand — der Job darf trotzdem starten, s.
-// ProcessingScreen._start).
+// Minimieren- & Queue-Flow (activeJobProvider):
 //
-// Zweiter Test: journalEntriesProvider blendet noch nicht fertige Aufnahmen
-// aus (sonst würde eine minimierte, laufende Aufnahme parallel als
-// unvollständiger Eintrag in Home/Journal auftauchen).
+// 1. Die Pipeline überlebt Navigator.pop (Minimieren) und läuft im
+//    activeJobProvider bis PipelineDone weiter — auch wenn direkt nach dem
+//    Öffnen des Ladeschirms minimiert wird (der Job wird synchron in
+//    ProcessingScreen.initState eingereiht → nie Datenverlust).
+// 2. journalEntriesProvider blendet noch nicht fertige Aufnahmen aus.
+// 3. Ein fertiger, aber noch nicht bestätigter Job steht nicht zusätzlich als
+//    normaler Listeneintrag da (kein Doppel-Eintrag, Geräte-Befund 2026-07-16).
+// 4. QUEUE: eine zweite Aufnahme, gestartet während die erste noch verarbeitet,
+//    überschreibt die erste NICHT — beide gehen der Reihe nach durch (Geräte-
+//    Befund 2026-07-16).
 
 import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
@@ -23,24 +25,26 @@ import '../support/fakes.dart';
 import '../support/in_memory_repository.dart';
 import '../support/l10n_app.dart';
 
-void main() {
-  testWidgets(
-      'Minimieren (auch vor dem Anlauf-Delay) lässt die Pipeline im Hintergrund fertig laufen',
-      (tester) async {
-    final repo = InMemoryJournalRepository();
-    addTearDown(repo.dispose);
-    await repo.seedDefaultCategories('local');
-
-    final pipeline = JournalPipeline(
-      transcription: FakeTranscriptionService(failWith: 'STT darf nicht laufen'),
+JournalPipeline _fakePipeline(InMemoryJournalRepository repo,
+        {String? sttFailWith = 'STT darf nicht laufen'}) =>
+    JournalPipeline(
+      transcription: FakeTranscriptionService(failWith: sttFailWith),
       cleanup: FakeCleanupService(),
       classifier: KeywordClassifier(),
       repository: repo,
     );
 
+void main() {
+  testWidgets(
+      'Minimieren (auch direkt nach dem Öffnen) lässt die Pipeline im Hintergrund fertig laufen',
+      (tester) async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    await repo.seedDefaultCategories('local');
+
     final container = ProviderContainer(overrides: [
       repositoryProvider.overrideWithValue(repo),
-      pipelineProvider.overrideWithValue(pipeline),
+      pipelineProvider.overrideWithValue(_fakePipeline(repo)),
     ]);
     addTearDown(container.dispose);
 
@@ -71,12 +75,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300)); // Route-Transition
     expect(find.byType(ProcessingScreen), findsOneWidget);
 
-    // Minimieren, BEVOR das 400-ms-Anlauf-Delay verstrichen ist (bisher 300ms
-    // Route-Transition) — der Job wurde noch gar nicht im Provider gestartet.
-    // Antippbar ist nur der Kreis-Button (Icon), nicht das "Minimieren"-Label
-    // daneben — wie im Mockup, wo nur das <button>-Element den Klick trägt.
-    expect(container.read(activeJobProvider), isNull);
-    expect(find.byKey(const Key('minimizeButton')), findsOneWidget);
+    // Der Job wird synchron in initState eingereiht → existiert sofort (steht
+    // noch VOR dem Anlauf-Delay in der Queue, kann also nie verloren gehen).
+    expect(container.read(activeJobProvider), hasLength(1));
+
+    // Minimieren. Antippbar ist nur der Kreis-Button (Icon), nicht das
+    // "Minimieren"-Label daneben — wie im Mockup (nur das <button> trägt den Tap).
     await tester.tap(find.byKey(const Key('minimizeButton')));
     await tester.pump();
     await tester.pump(const Duration(seconds: 1)); // Pop-Transition abschließen
@@ -84,16 +88,13 @@ void main() {
 
     // Pipeline im Hintergrund fertig laufen lassen, ganz ohne ProcessingScreen.
     for (var i = 0;
-        i < 20 &&
-            (container.read(activeJobProvider) == null ||
-                !container.read(activeJobProvider)!.done);
+        i < 30 && !container.read(activeJobProvider).any((j) => j.done);
         i++) {
       await tester.pump(const Duration(milliseconds: 200));
     }
 
-    final job = container.read(activeJobProvider);
-    expect(job, isNotNull);
-    expect(job!.done, isTrue);
+    final jobs = container.read(activeJobProvider);
+    expect(jobs.single.status, JobStatus.done);
     expect(repo.recordings.single.status, ProcessingStatus.done);
     expect(repo.recordings.single.rawTranscript, 'Heute war im Büro viel Stress.');
   });
@@ -129,4 +130,105 @@ void main() {
     final entries = await container.read(journalEntriesProvider.future);
     expect(entries.map((e) => e.recording.id), ['finished']);
   });
+
+  test(
+      'Ein fertiger, aber noch nicht bestätigter Job steht nicht zusätzlich als '
+      'normaler Listeneintrag da (kein Doppel-Eintrag)', () async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+
+    final now = DateTime(2026, 7, 16);
+    await repo.saveRecording(Recording(
+      id: 'job-rec',
+      userId: 'local',
+      createdAt: now,
+      updatedAt: now,
+      rawTranscript: 'fertig verarbeitet',
+      cleanedText: 'Fertig verarbeitet.',
+      status: ProcessingStatus.done,
+    ));
+
+    final container = ProviderContainer(overrides: [
+      repositoryProvider.overrideWithValue(repo),
+      // Simuliert: PipelineDone ist bereits durch (Status „done" in der DB),
+      // aber der Nutzer hat im Ergebnis-Screen noch nicht gespeichert/
+      // verworfen — der Job ist noch aktiv.
+      activeJobProvider.overrideWith((ref) => _FixedJobs(ref, const [
+            ActiveJob(
+                id: 'job-1',
+                status: JobStatus.done,
+                isText: false,
+                step: 4,
+                statements: [],
+                categories: [],
+                recordingId: 'job-rec'),
+          ])),
+    ]);
+    addTearDown(container.dispose);
+
+    expect(await container.read(journalEntriesProvider.future), isEmpty);
+
+    // Nutzer tippt „Im Journal speichern" (bzw. „Speichern & bearbeiten") —
+    // das räumt den Job über clear() ab, s. ResultScreen._save.
+    container.read(activeJobProvider.notifier).clear('job-1');
+
+    final entries = await container.read(journalEntriesProvider.future);
+    expect(entries.map((e) => e.recording.id), ['job-rec']);
+  });
+
+  testWidgets(
+      'Queue: eine zweite Aufnahme während die erste läuft überschreibt sie '
+      'nicht — beide gehen durch', (tester) async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    await repo.seedDefaultCategories('local');
+
+    final container = ProviderContainer(overrides: [
+      repositoryProvider.overrideWithValue(repo),
+      pipelineProvider.overrideWithValue(_fakePipeline(repo)),
+    ]);
+    addTearDown(container.dispose);
+
+    // Ein Widget mounten, damit tester.pump die Timer (Anlauf-Delay) treibt.
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const SizedBox(),
+    ));
+
+    final ctrl = container.read(activeJobProvider.notifier);
+    // Zwei Aufnahmen quasi gleichzeitig einreihen (zweite noch während die
+    // erste im Anlauf-Delay/Verarbeitung steckt).
+    ctrl.enqueue(rawText: 'Erste Aufnahme über das Büro.');
+    ctrl.enqueue(rawText: 'Zweite Aufnahme über Gesundheit und joggen.');
+
+    // Beide sind sofort in der Queue — die zweite hat die erste NICHT ersetzt.
+    expect(container.read(activeJobProvider), hasLength(2));
+    // Höchstens einer verarbeitet gleichzeitig (Geräte-Last).
+    expect(
+        container.read(activeJobProvider).where((j) => j.status == JobStatus.running),
+        hasLength(lessThanOrEqualTo(1)));
+
+    // Beide der Reihe nach fertig laufen lassen.
+    for (var i = 0;
+        i < 60 &&
+            container.read(activeJobProvider).where((j) => j.done).length < 2;
+        i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    final jobs = container.read(activeJobProvider);
+    expect(jobs.where((j) => j.done), hasLength(2));
+    // Entscheidend: BEIDE Aufnahmen wurden persistiert (keine ging verloren).
+    expect(repo.recordings, hasLength(2));
+    expect(
+      repo.recordings.map((r) => r.rawTranscript).toSet(),
+      {'Erste Aufnahme über das Büro.', 'Zweite Aufnahme über Gesundheit und joggen.'},
+    );
+  });
+}
+
+class _FixedJobs extends ActiveJobController {
+  _FixedJobs(super.ref, List<ActiveJob> initial) {
+    state = initial;
+  }
 }

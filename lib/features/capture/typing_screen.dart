@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:disponere/core/theme/app_palette.dart';
+import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:disponere/l10n/app_localizations.dart';
 
 import '../../domain/models/category.dart';
@@ -139,7 +140,8 @@ class _TypingScreenState extends State<TypingScreen> {
                 ],
               ),
               const SizedBox(height: 14),
-              GestureDetector(
+              PressableScale(
+                enabled: _hasText,
                 onTap: _hasText ? _submit : null,
                 child: AnimatedOpacity(
                   opacity: _hasText ? 1.0 : 0.4,

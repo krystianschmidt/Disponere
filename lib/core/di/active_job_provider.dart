@@ -11,54 +11,93 @@ import 'package:disponere/domain/models/statement.dart';
 import 'package:disponere/l10n/app_localizations.dart';
 import 'package:disponere/pipeline/pipeline.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:uuid/uuid.dart';
 
-/// Ladeprozess minimieren (Phase 2): der Pipeline-Fortschritt lebt hier statt
-/// im `State` von `ProcessingScreen`, damit er die Navigation überlebt — der
-/// Nutzer kann den Ladescreen wegtippen (Minimieren) und die App weiter
-/// nutzen, während Transkription/Cleanup/Klassifikation im Hintergrund
-/// weiterlaufen. `null` = kein Job aktiv.
+/// Lebenszyklus eines Jobs in der Warteschlange.
+enum JobStatus {
+  /// Eingereiht, wartet auf einen freien Verarbeitungs-Slot (es läuft noch ein
+  /// anderer Job — es wird bewusst NUR EINER gleichzeitig verarbeitet, sonst
+  /// wäre die Last (Whisper + Qwen + e5 doppelt) fürs Gerät zu hoch).
+  queued,
+
+  /// Läuft gerade durch die Pipeline (Transkribieren → … → Zusammenfassen).
+  running,
+
+  /// Pipeline durch, Eintrag persistiert (`recordingId` gesetzt) — wartet auf
+  /// die Nutzer-Bestätigung im Ergebnis-Screen (Speichern/Verwerfen).
+  done,
+
+  /// Fatal fehlgeschlagen (z. B. Transkription) — als Fehler-Karte sichtbar.
+  error,
+}
+
+/// Ein Verarbeitungs-Job („Ladeprozess minimieren"). Der Fortschritt lebt hier
+/// (in [ActiveJobController]) statt im `State` eines Screens, damit er die
+/// Navigation überlebt: der Nutzer kann den Ladescreen wegtippen (Minimieren)
+/// und weiter aufnehmen, während im Hintergrund verarbeitet wird.
 class ActiveJob {
   const ActiveJob({
+    required this.id,
+    required this.status,
     required this.isText,
     required this.step,
     required this.statements,
     required this.categories,
     this.restrictCategoryId,
+    this.restrictSubcategory,
+    this.audioPath,
+    this.rawText,
     this.error,
     this.recordingId,
   });
 
+  /// Lokale Job-ID (kein Recording — die kommt erst mit [recordingId] bei
+  /// `PipelineDone`). Identifiziert den Job in der Liste (Karten-Tap, clear).
+  final String id;
+  final JobStatus status;
+
   /// Getippte Notiz (kein STT, „Transkribieren" entfällt) vs. Aufnahme.
   final bool isText;
 
-  /// Aktueller Stufen-Index (Semantik wie das frühere `_step` in
-  /// ProcessingScreen: 0 = erste Stufe aktiv, `totalSteps` = alles fertig).
+  /// Aktueller Stufen-Index (0 = erste Stufe aktiv, `totalSteps` = alles fertig).
   final int step;
   final List<Statement> statements;
   final List<Category> categories;
   final String? restrictCategoryId;
+  final String? restrictSubcategory;
+
+  // Eingangsquelle — für die verzögerte Verarbeitung aus der Queue aufbewahrt.
+  final String? audioPath;
+  final String? rawText;
+
   final Object? error;
 
   /// Non-null erst nach `PipelineDone` — der Eintrag ist dann vollständig
   /// gespeichert und über `repositoryProvider.getRecording` abrufbar.
   final String? recordingId;
 
-  bool get done => recordingId != null;
-
+  bool get done => status == JobStatus.done;
   int get totalSteps => isText ? 3 : 4;
 
   ActiveJob copyWith({
+    JobStatus? status,
     int? step,
     List<Statement>? statements,
+    List<Category>? categories,
     Object? error,
     String? recordingId,
   }) =>
       ActiveJob(
+        id: id,
+        status: status ?? this.status,
         isText: isText,
         step: step ?? this.step,
         statements: statements ?? this.statements,
-        categories: categories,
+        categories: categories ?? this.categories,
         restrictCategoryId: restrictCategoryId,
+        restrictSubcategory: restrictSubcategory,
+        audioPath: audioPath,
+        rawText: rawText,
         error: error ?? this.error,
         recordingId: recordingId ?? this.recordingId,
       );
@@ -73,105 +112,183 @@ List<String> stepLabels(AppLocalizations l10n, {required bool isText}) => [
       l10n.stepSummarize,
     ];
 
-class ActiveJobController extends StateNotifier<ActiveJob?> {
-  ActiveJobController(this._ref) : super(null);
+/// Verwaltet die Warteschlange der Verarbeitungs-Jobs. Es wird stets höchstens
+/// EIN Job gleichzeitig verarbeitet (Geräte-Last); weitere warten als `queued`
+/// und starten automatisch, sobald der laufende fertig ist.
+class ActiveJobController extends StateNotifier<List<ActiveJob>> {
+  ActiveJobController(this._ref) : super(const []);
   final Ref _ref;
   StreamSubscription<PipelineEvent>? _sub;
+  static const _uuid = Uuid();
 
-  /// Startet einen neuen Job. Genau EINE Quelle: [audioPath] ODER [rawText]
-  /// (wie `ProcessingScreen` zuvor). TODO(phase2): ein zweiter Start während
-  /// ein Job noch läuft ersetzt ihn hier stillschweigend (die alte Pipeline
-  /// läuft ab dem Abbruch der Subscription nicht mehr weiter) — nebenläufige
-  /// Jobs werden nicht verfolgt/eingereiht.
-  Future<void> start({
+  ActiveJob? _byId(String id) {
+    for (final j in state) {
+      if (j.id == id) return j;
+    }
+    return null;
+  }
+
+  void _update(String id, ActiveJob Function(ActiveJob) f) {
+    state = [
+      for (final j in state)
+        if (j.id == id) f(j) else j,
+    ];
+  }
+
+  /// Reiht einen neuen Job ein. Genau EINE Quelle: [audioPath] ODER [rawText].
+  /// Gibt die Job-ID zurück (ProcessingScreen merkt sie sich, um genau diesen
+  /// Job anzuzeigen). Startet die Verarbeitung, falls gerade kein Job läuft —
+  /// sonst wartet der Job (`queued`).
+  String enqueue({
     String? audioPath,
     String? rawText,
     String? restrictCategoryId,
     String? restrictSubcategory,
-  }) async {
+  }) {
     assert((audioPath != null) != (rawText != null),
         'Entweder audioPath ODER rawText angeben');
-    await _sub?.cancel();
+    final id = _uuid.v4();
+    state = [
+      ...state,
+      ActiveJob(
+        id: id,
+        status: JobStatus.queued,
+        isText: rawText != null,
+        step: 0,
+        statements: const [],
+        categories: const [],
+        restrictCategoryId: restrictCategoryId,
+        restrictSubcategory: restrictSubcategory,
+        audioPath: audioPath,
+        rawText: rawText,
+      ),
+    ];
+    _startNextIfIdle();
+    return id;
+  }
 
-    final isText = rawText != null;
+  void _startNextIfIdle() {
+    for (final j in state) {
+      if (j.status == JobStatus.running) return; // Slot belegt
+    }
+    String? nextId;
+    for (final j in state) {
+      if (j.status == JobStatus.queued) {
+        nextId = j.id;
+        break; // ältester wartender Job zuerst (FIFO)
+      }
+    }
+    if (nextId != null) unawaited(_run(nextId));
+  }
+
+  Future<void> _run(String id) async {
+    _update(id, (j) => j.copyWith(status: JobStatus.running));
+
+    // Seitenübergang (Push von ProcessingScreen) erst flüssig auslaufen lassen,
+    // bevor die schwere Transkription den Thread belastet — sonst ruckelt der
+    // Wechsel. (Bei aus der Queue nachrückenden Jobs harmlos.)
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    var job = _byId(id);
+    if (job == null) {
+      _startNextIfIdle();
+      return; // zwischenzeitlich verworfen
+    }
+
     final repo = _ref.read(repositoryProvider);
     final userId = _ref.read(currentUserIdProvider);
     final catsResult = await repo.getCategories(userId: userId);
     final categories = catsResult.isErr ? const <Category>[] : catsResult.value;
-
-    state = ActiveJob(
-      isText: isText,
-      step: 0,
-      statements: const [],
-      categories: categories,
-      restrictCategoryId: restrictCategoryId,
-    );
+    job = _byId(id);
+    if (job == null) {
+      _startNextIfIdle();
+      return;
+    }
+    _update(id, (j) => j.copyWith(categories: categories));
 
     final pipeline = _ref.read(pipelineProvider);
     final language = _ref.read(languageProvider);
-    final stream = isText
+    final stream = job.isText
         ? pipeline.runFromText(
-            rawText: rawText,
+            rawText: job.rawText!,
             userId: userId,
             categories: categories,
-            restrictCategoryId: restrictCategoryId,
-            restrictSubcategory: restrictSubcategory,
+            restrictCategoryId: job.restrictCategoryId,
+            restrictSubcategory: job.restrictSubcategory,
             language: language,
           )
         : pipeline.run(
-            audioPath: audioPath!,
+            audioPath: job.audioPath!,
             userId: userId,
             categories: categories,
-            restrictCategoryId: restrictCategoryId,
-            restrictSubcategory: restrictSubcategory,
+            restrictCategoryId: job.restrictCategoryId,
+            restrictSubcategory: job.restrictSubcategory,
             language: language,
           );
 
     // Bei Text-Eingabe ist „Transkribieren" nicht in der Liste → Stufen-Index
-    // um 1 nach vorn schieben (wie zuvor in ProcessingScreen._run).
-    final off = isText ? 1 : 0;
-    _sub = stream.listen((event) {
-      switch (event) {
-        case PipelineStage(:final stage):
-          final newStep = switch (stage) {
-            ProcessingStatus.transcribing => 0,
-            ProcessingStatus.cleaning => 1 - off,
-            ProcessingStatus.classifying => 2 - off,
-            ProcessingStatus.summarizing => 3 - off,
-            _ => state?.step ?? 0,
-          };
-          state = state?.copyWith(step: newStep);
-        case PipelineStatementReady(:final statement):
-          state = state?.copyWith(
-              statements: [...?state?.statements, statement]);
-        case PipelineError(:final stage, :final error):
-          if (stage == ProcessingStatus.transcribing) {
-            // Fataler Fehler: kein PipelineDone folgt danach.
-            state = state?.copyWith(error: error);
-          } else {
-            // Nicht-fatale Stufen-Fehler (Cleanup/Classify): die Pipeline
-            // fällt auf Rohtext/ohne-Kategorie zurück — nicht stumm bleiben.
-            vlog('[ActiveJob] Stufen-Fehler ($stage), fahre mit Fallback fort: $error');
-          }
-        case PipelineDone(:final recordingId):
-          state = state?.copyWith(
-              step: state!.totalSteps, recordingId: recordingId);
-      }
-    }, onError: (Object e) {
-      state = state?.copyWith(error: e);
-    });
+    // um 1 nach vorn schieben.
+    final off = job.isText ? 1 : 0;
+    await _sub?.cancel();
+    _sub = stream.listen(
+      (event) {
+        final cur = _byId(id);
+        if (cur == null) return; // Job zwischenzeitlich verworfen
+        switch (event) {
+          case PipelineStage(:final stage):
+            final newStep = switch (stage) {
+              ProcessingStatus.transcribing => 0,
+              ProcessingStatus.cleaning => 1 - off,
+              ProcessingStatus.classifying => 2 - off,
+              ProcessingStatus.summarizing => 3 - off,
+              _ => cur.step,
+            };
+            _update(id, (j) => j.copyWith(step: newStep));
+          case PipelineStatementReady(:final statement):
+            _update(id, (j) => j.copyWith(statements: [...j.statements, statement]));
+          case PipelineError(:final stage, :final error):
+            if (stage == ProcessingStatus.transcribing) {
+              // Fataler Fehler: kein PipelineDone folgt danach.
+              _update(id, (j) => j.copyWith(status: JobStatus.error, error: error));
+            } else {
+              // Nicht-fatale Stufen-Fehler (Cleanup/Classify): die Pipeline
+              // fällt auf Rohtext/ohne-Kategorie zurück — nicht stumm bleiben.
+              vlog('[ActiveJob] Stufen-Fehler ($stage), fahre mit Fallback fort: $error');
+            }
+          case PipelineDone(:final recordingId):
+            _update(id, (j) => j.copyWith(
+                status: JobStatus.done, step: j.totalSteps, recordingId: recordingId));
+        }
+      },
+      onError: (Object e) {
+        _update(id, (j) => j.copyWith(status: JobStatus.error, error: e));
+      },
+      onDone: () {
+        // Slot frei → nächsten wartenden Job starten.
+        _sub = null;
+        _startNextIfIdle();
+      },
+    );
   }
 
   /// Setzt einen Fehler nachträglich (z. B. wenn das Laden des fertigen
   /// Eintrags nach `PipelineDone` fehlschlägt).
-  void setError(Object error) => state = state?.copyWith(error: error);
+  void setError(String id, Object error) =>
+      _update(id, (j) => j.copyWith(status: JobStatus.error, error: error));
 
-  /// Job abgeschlossen (gespeichert/verworfen) — Karte verschwindet aus
-  /// Home/Journal, der fertige Eintrag zeigt sich fortan normal.
-  void clear() {
-    unawaited(_sub?.cancel());
-    _sub = null;
-    state = null;
+  /// Job abgeschlossen (gespeichert/verworfen) — verschwindet aus Home/Journal,
+  /// der fertige Eintrag zeigt sich fortan normal. Läuft (defensiv) der gerade
+  /// aktive Job weg, wird die Subscription abgebrochen und der nächste gestartet.
+  void clear(String id) {
+    final job = _byId(id);
+    state = [
+      for (final j in state)
+        if (j.id != id) j,
+    ];
+    if (job?.status == JobStatus.running) {
+      unawaited(_sub?.cancel());
+      _sub = null;
+      _startNextIfIdle();
+    }
   }
 
   @override
@@ -182,6 +299,6 @@ class ActiveJobController extends StateNotifier<ActiveJob?> {
 }
 
 final activeJobProvider =
-    StateNotifierProvider<ActiveJobController, ActiveJob?>((ref) {
+    StateNotifierProvider<ActiveJobController, List<ActiveJob>>((ref) {
   return ActiveJobController(ref);
 });

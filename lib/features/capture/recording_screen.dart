@@ -16,6 +16,7 @@ import '../../core/di/providers.dart';
 import '../../core/lang/language_controller.dart';
 import '../../core/result.dart';
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/pressable_scale.dart';
 import '../../domain/models/category.dart';
 import '../../domain/services/classifier.dart';
 import '../../domain/services/transcription_service.dart';
@@ -918,7 +919,9 @@ class _RecordingControls extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         // cancel
-        GestureDetector(
+        PressableScale(
+          scale: 0.9,
+          enabled: !disabled,
           onTap: disabled ? null : onCancel,
           child: Opacity(
             opacity: disabled ? 0.4 : 1.0,
@@ -937,7 +940,9 @@ class _RecordingControls extends StatelessWidget {
         ),
         const SizedBox(width: 34),
         // stop
-        GestureDetector(
+        PressableScale(
+          scale: 0.92,
+          enabled: !disabled,
           onTap: disabled ? null : onStop,
           child: Opacity(
             opacity: disabled ? 0.5 : 1.0,
@@ -971,7 +976,9 @@ class _RecordingControls extends StatelessWidget {
         ),
         const SizedBox(width: 34),
         // Pause / Fortsetzen
-        GestureDetector(
+        PressableScale(
+          scale: 0.9,
+          enabled: !disabled,
           onTap: disabled ? null : onPause,
           child: Opacity(
             opacity: disabled ? 0.4 : 1.0,

@@ -4,6 +4,7 @@ import 'package:disponere/core/theme/app_palette.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/theme/app_colors.dart';
+import '../../core/widgets/pressable_scale.dart';
 import '../../l10n/app_localizations.dart';
 
 /// Geführte Einführung (Design-Mockup: Onboarding) — 5 ANIMIERTE Schritte:
@@ -77,9 +78,8 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                   alignment: Alignment.centerRight,
                   child: _isLast
                       ? const SizedBox.shrink()
-                      : GestureDetector(
+                      : PressableScale(
                           onTap: widget.onDone,
-                          behavior: HitTestBehavior.opaque,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
                             child: Text(AppLocalizations.of(context)!.skipLabel,
@@ -138,7 +138,7 @@ class _OnboardingScreenState extends State<OnboardingScreen>
                 ],
               ),
               const SizedBox(height: 24),
-              GestureDetector(
+              PressableScale(
                 onTap: _next,
                 child: Container(
                   width: double.infinity,
