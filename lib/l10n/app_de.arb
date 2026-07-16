@@ -77,6 +77,11 @@
   "stepClean": "Bereinigen",
   "stepClassify": "Sortieren",
   "stepSummarize": "Zusammenfassen",
+  "minimizeAction": "Minimieren",
+  "jobDoneTitle": "Fertig · Bereit zur Ansicht",
+  "jobDoneSubtitle": "Tippen, um sie anzusehen",
+  "jobActiveSubtitle": "Läuft im Hintergrund weiter",
+  "justNowLabel": "Gerade eben",
   "statementsSorted": "{count, plural, =1{1 Aussage sortiert} other{{count} Aussagen sortiert}}",
   "@statementsSorted": {
     "placeholders": {
@@ -85,7 +90,7 @@
       }
     }
   },
-  "allLocalHint": "Alles geschieht lokal auf deinem Gerät",
+  "allLocalHint": "Alles geschieht lokal auf deinem Gerät — du kannst währenddessen weitermachen.",
   "processingFailed": "Verarbeitung fehlgeschlagen",
   "backLabel": "Zurück",
   "newEntryLabel": "NEUER EINTRAG",

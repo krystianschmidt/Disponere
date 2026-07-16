@@ -1,9 +1,13 @@
+import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/l10n/date_text.dart';
+import 'package:disponere/core/result.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/l10n/app_localizations.dart';
 import 'package:disponere/domain/models/journal_entry.dart';
+import 'package:disponere/features/capture/processing_screen.dart';
+import 'package:disponere/features/capture/result_screen.dart';
 import 'package:disponere/features/journal/detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -109,11 +113,15 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                 loading: () => const _EmptyJournal(),
                 error: (e, st) => const _EmptyJournal(),
                 data: (_) {
-                  if (all.isEmpty) return const _EmptyJournal();
-                  if (filtered.isEmpty) {
+                  // Laufender Job (Ladeprozess minimieren) erscheint IMMER
+                  // oben unter „Gerade eben" — unabhängig von Filtern/leerer
+                  // Liste, er ist noch kein regulärer Eintrag.
+                  final job = ref.watch(activeJobProvider);
+                  if (all.isEmpty && job == null) return const _EmptyJournal();
+                  if (filtered.isEmpty && job == null) {
                     return _NoResults(onClear: hasFilter ? _clearFilters : null);
                   }
-                  return _TimelineList(entries: filtered, catMap: catMap);
+                  return _TimelineList(entries: filtered, catMap: catMap, job: job);
                 },
               ),
             ),
@@ -461,9 +469,13 @@ class _TimeFilterBar extends StatelessWidget {
 // ---- Timeline list (grouped by month, one card per recording) ----
 
 class _TimelineList extends StatelessWidget {
-  const _TimelineList({required this.entries, required this.catMap});
+  const _TimelineList({required this.entries, required this.catMap, this.job});
   final List<JournalEntry> entries;
   final Map<String, Category> catMap;
+
+  /// Laufender/fertiger Ladeprozess (Minimieren) — erscheint als eigene
+  /// Gruppe „Gerade eben" oberhalb der Monatsgruppen.
+  final ActiveJob? job;
 
   @override
   Widget build(BuildContext context) {
@@ -478,6 +490,13 @@ class _TimelineList extends StatelessWidget {
     }
 
     final children = <Widget>[];
+    if (job != null) {
+      children.add(_MonthSeparator(label: AppLocalizations.of(context)!.justNowLabel));
+      children.add(Padding(
+        padding: const EdgeInsets.fromLTRB(22, 0, 22, 11),
+        child: JobCard(job: job!),
+      ));
+    }
     for (final key in groups.keys) {
       children.add(_MonthSeparator(label: key));
       for (final entry in groups[key]!) {
@@ -678,6 +697,132 @@ class JournalEntryCard extends StatelessWidget {
     final t = e.recording.cleanedText?.trim();
     return (t != null && t.isNotEmpty) ? t : e.recording.rawTranscript.trim();
   }
+}
+
+// ---- JobCard (Ladeprozess minimieren): Karte für einen laufenden/fertigen
+// Job in der „Zuletzt"-Position (Home) bzw. unter „Gerade eben" (Journal).
+// Tippen öffnet den vollen Ladeschirm (läuft noch) oder das Ergebnis (fertig).
+
+class JobCard extends ConsumerWidget {
+  const JobCard({super.key, required this.job});
+  final ActiveJob job;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final l10n = AppLocalizations.of(context)!;
+    final done = job.done && job.error == null;
+    final accent = done ? context.colors.accent : context.colors.border3;
+    final titleColor = done ? context.colors.accent : context.colors.text2;
+    final title = done
+        ? l10n.jobDoneTitle
+        : '${stepLabels(l10n, isText: job.isText)[job.step.clamp(0, job.totalSteps - 1)]} …';
+    final subtitle = done ? l10n.jobDoneSubtitle : l10n.jobActiveSubtitle;
+
+    return GestureDetector(
+      onTap: () => _openJob(context, ref, job),
+      child: Container(
+        width: double.infinity,
+        clipBehavior: Clip.antiAlias,
+        decoration: BoxDecoration(
+          color: context.colors.inset,
+          border: Border.all(color: done ? accent.withValues(alpha: 0.35) : context.colors.border2),
+          borderRadius: BorderRadius.circular(18),
+        ),
+        child: IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(width: 3, color: accent),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 15, 16, 15),
+                  child: Row(
+                    children: [
+                      _JobIcon(done: done),
+                      const SizedBox(width: 13),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(title,
+                                style: TextStyle(
+                                    fontSize: 14.5, fontWeight: FontWeight.w700, color: titleColor)),
+                            const SizedBox(height: 2),
+                            Text(subtitle,
+                                style: TextStyle(fontSize: 12.5, color: context.colors.textMut)),
+                          ],
+                        ),
+                      ),
+                      if (done)
+                        Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.textFaint),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _JobIcon extends StatelessWidget {
+  const _JobIcon({required this.done});
+  final bool done;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 36,
+      height: 36,
+      decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.surface),
+      alignment: Alignment.center,
+      child: done
+          ? Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.accent),
+              child: Icon(Icons.check_rounded, size: 18, color: context.colors.onAccent),
+            )
+          : SizedBox(
+              width: 22,
+              height: 22,
+              child: CircularProgressIndicator(
+                strokeWidth: 2.5,
+                valueColor: AlwaysStoppedAnimation(context.colors.accent),
+              ),
+            ),
+    );
+  }
+}
+
+// Reopen: läuft der Job noch, geht's zurück auf den vollen Ladeschirm
+// (beobachtet nur, startet nichts neu); ist er fertig, direkt ins Ergebnis.
+Future<void> _openJob(BuildContext context, WidgetRef ref, ActiveJob job) async {
+  if (!job.done) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const ProcessingScreen()),
+    );
+    return;
+  }
+  final repo = ref.read(repositoryProvider);
+  final recResult = await repo.getRecording(job.recordingId!);
+  if (!context.mounted) return;
+  if (recResult.isErr) return;
+  final restrictCategory = job.restrictCategoryId == null
+      ? null
+      : job.categories.where((c) => c.id == job.restrictCategoryId).firstOrNull;
+  Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => ResultScreen(
+        recording: recResult.value,
+        statements: job.statements,
+        categories: job.categories,
+        restrictCategory: restrictCategory,
+      ),
+    ),
+  );
 }
 
 // Farbige Gutter-Leiste links: ein Segment pro Kategorie des Eintrags

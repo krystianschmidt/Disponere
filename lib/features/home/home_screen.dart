@@ -1,3 +1,4 @@
+import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/theme/app_palette.dart';
@@ -684,6 +685,7 @@ class _RestrictOption extends StatelessWidget {
 class _RecentEntries extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final job = ref.watch(activeJobProvider);
     final entriesAsync = ref.watch(journalEntriesProvider);
     final cats = ref.watch(categoriesListProvider).valueOrNull ?? <Category>[];
     final catMap = {for (final c in cats) c.id: c};
@@ -696,16 +698,21 @@ class _RecentEntries extends ConsumerWidget {
                 fontSize: 13, fontWeight: FontWeight.w600,
                 color: context.colors.textDim, letterSpacing: 0.5)),
         const SizedBox(height: 11),
-        entriesAsync.when(
-          loading: () => const _EmptyRecentCard(),
-          error: (e, st) => const _EmptyRecentCard(),
-          data: (entries) {
-            if (entries.isEmpty) return const _EmptyRecentCard();
-            // Design „ZULETZT": nur der jüngste Eintrag.
-            // Home „Zuletzt": bereinigter Text statt Stichpunkte (wie im Design).
-            return JournalEntryCard(entry: entries.first, catMap: catMap, showBullets: false);
-          },
-        ),
+        // Läuft ein Job (Ladeprozess minimieren), ersetzt seine Karte die
+        // „Zuletzt"-Slot — genau dort, wo der fertige Eintrag gleich erscheint.
+        if (job != null)
+          JobCard(job: job)
+        else
+          entriesAsync.when(
+            loading: () => const _EmptyRecentCard(),
+            error: (e, st) => const _EmptyRecentCard(),
+            data: (entries) {
+              if (entries.isEmpty) return const _EmptyRecentCard();
+              // Design „ZULETZT": nur der jüngste Eintrag.
+              // Home „Zuletzt": bereinigter Text statt Stichpunkte (wie im Design).
+              return JournalEntryCard(entry: entries.first, catMap: catMap, showBullets: false);
+            },
+          ),
       ],
     );
   }

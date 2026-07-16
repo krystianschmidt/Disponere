@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:disponere/core/theme/app_palette.dart';
 
+import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/domain/models/category.dart';
@@ -42,12 +43,18 @@ class ResultScreen extends ConsumerStatefulWidget {
 class _ResultScreenState extends ConsumerState<ResultScreen> {
   _Tab _tab = _Tab.clean;
 
-  void _save() => Navigator.of(context).popUntil((r) => r.isFirst);
+  // Speichern beendet den Job (Home/Journal zeigen den fertigen Eintrag
+  // fortan ganz normal statt der Job-Karte, s. activeJobProvider).
+  void _save() {
+    ref.read(activeJobProvider.notifier).clear();
+    Navigator.of(context).popUntil((r) => r.isFirst);
+  }
 
   // Speichern (Eintrag ist bereits persistiert) und direkt die Detail-Ansicht
   // öffnen — dort lässt sich korrigieren. Ersetzt den Result-Screen im Stack,
   // sodass „Zurück" aus dem Detail zur Startseite führt.
   void _saveAndEdit() {
+    ref.read(activeJobProvider.notifier).clear();
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => DetailScreen(recordingId: widget.recording.id),
@@ -64,8 +71,13 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
   Future<void> _doDiscard() async {
     await ref.read(repositoryProvider).deleteRecording(widget.recording.id);
+    ref.read(activeJobProvider.notifier).clear();
     if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }
+
+  // Minimieren: nur diesen Screen schließen, der Job bleibt fertig/aktiv in
+  // activeJobProvider — die Job-Karte in Home/Journal bleibt tippbar.
+  void _minimize() => Navigator.of(context).pop();
 
   Category? _catFor(String? id) {
     if (id == null) return null;
@@ -86,7 +98,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _ResultHeader(createdAt: widget.recording.createdAt),
+              _ResultHeader(
+                  createdAt: widget.recording.createdAt,
+                  onMinimize: _minimize),
               // TODO(phase2): Bei Beschränkung auf eine Unterkategorie hier „› Sub"
               //   mit anzeigen (restrictSubcategory bis hierher durchreichen — der
               //   Eintrag ist bereits korrekt getaggt, rein kosmetisch).
@@ -132,8 +146,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 // ── Header ────────────────────────────────────────────────────────────────────
 
 class _ResultHeader extends StatelessWidget {
-  const _ResultHeader({required this.createdAt});
+  const _ResultHeader({required this.createdAt, required this.onMinimize});
   final DateTime createdAt;
+  final VoidCallback onMinimize;
 
   @override
   Widget build(BuildContext context) {
@@ -145,6 +160,24 @@ class _ResultHeader extends StatelessWidget {
       padding: const EdgeInsets.only(top: 6),
       child: Row(
         children: [
+          GestureDetector(
+            onTap: onMinimize,
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: context.colors.surface,
+                border: Border.all(color: context.colors.border2),
+              ),
+              child: Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 20, color: context.colors.text2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          // Label bleibt IMMER vollständig sichtbar (kurz, konstant) — der
+          // Minimieren-Button nimmt der Zeile Platz weg, das variable Datum
+          // (kann je nach Sprache/Datum länger werden) weicht stattdessen aus.
           Text(AppLocalizations.of(context)!.newEntryLabel,
               style: TextStyle(
                   fontSize: 13,
@@ -152,8 +185,12 @@ class _ResultHeader extends StatelessWidget {
                   color: context.colors.textDim,
                   letterSpacing: 0.5)),
           const Spacer(),
-          Text('$time · $date',
-              style: TextStyle(fontSize: 13, color: context.colors.textMut)),
+          Flexible(
+            child: Text('$time · $date',
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.right,
+                style: TextStyle(fontSize: 13, color: context.colors.textMut)),
+          ),
         ],
       ),
     );

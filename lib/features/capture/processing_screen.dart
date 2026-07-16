@@ -1,13 +1,9 @@
+import 'dart:async';
+
+import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
-import 'package:disponere/core/identity/user_identity.dart';
-import 'package:disponere/core/lang/language_controller.dart';
-import 'package:disponere/core/theme/app_palette.dart';
-import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/result.dart';
-import 'package:disponere/domain/models/category.dart';
-import 'package:disponere/domain/models/processing_status.dart';
-import 'package:disponere/domain/models/statement.dart';
-import 'package:disponere/pipeline/pipeline.dart';
+import 'package:disponere/core/theme/app_palette.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,23 +11,25 @@ import '../../core/theme/app_colors.dart';
 import '../../l10n/app_localizations.dart';
 import 'result_screen.dart';
 
-// TODO(perf): Verarbeitung in den Hintergrund verschiebbar machen — der Nutzer
-//   soll den Ladescreen wegtippen und die App weiter nutzen können, während
-//   Transkription/Cleanup/Klassifikation weiterlaufen (Notification/Badge bei
-//   Fertigstellung). Zusätzlich Transkription in ein Isolate (läuft aktuell auf
-//   dem Main-Isolate → UI blockiert). Zeiten je Stufe stehen jetzt im Log
-//   ([Pipeline] Zeit(ms): …) — damit lässt sich die Regression eingrenzen.
+/// Voller Ladeschirm (Transkribieren → Bereinigen → Sortieren →
+/// Zusammenfassen). Der Fortschritt selbst lebt in [activeJobProvider] —
+/// dieser Screen ist nur seine Anzeige und überlebt daher „Minimieren"
+/// (Navigator.pop) unbeschadet: die Pipeline läuft im Hintergrund weiter.
+///
+/// Zwei Aufruf-Arten:
+/// - Frisch gestartet: genau EINE Quelle ([audioPath] ODER [rawText])
+///   angeben — startet einen neuen Job.
+/// - Wiedereröffnet (Tipp auf die Job-Karte in Home/Journal): beide `null`,
+///   zeigt nur den laufenden [activeJobProvider]-Zustand an.
 class ProcessingScreen extends ConsumerStatefulWidget {
-  /// Genau EINE Quelle: [audioPath] (Aufnahme → Stufe 1 STT) ODER [rawText]
-  /// (getippte Notiz → direkt Stufe 2, Pipeline `runFromText`).
   const ProcessingScreen({
     super.key,
     this.audioPath,
     this.rawText,
     this.restrictCategoryId,
     this.restrictSubcategory,
-  }) : assert((audioPath != null) != (rawText != null),
-            'Entweder audioPath ODER rawText angeben');
+  }) : assert(audioPath == null || rawText == null,
+            'Nicht audioPath UND rawText zugleich angeben');
 
   final String? audioPath;
   final String? rawText;
@@ -49,25 +47,15 @@ class ProcessingScreen extends ConsumerStatefulWidget {
 class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _spinCtrl;
+  bool _navigatedToResult = false;
 
-  // currentStep semantics wie im Original:
-  // 0 = erster Schritt aktiv (via hack im _StepList),
-  // i = Schritt i-1 fertig / Schritt i läuft, _steps.length = alles fertig.
-  // Bei Text-Eingabe entfällt „Transkribieren" (Pipeline startet bei Stufe 2).
-  int _step = 0;
-  final List<Statement> _statements = [];
-  List<Category> _categories = [];
-  Object? _error;
-
-  late final bool _isText = widget.rawText != null;
-  // Getter statt Feld: braucht den BuildContext für die Lokalisierung.
-  List<String> get _steps {
-    final l10n = AppLocalizations.of(context)!;
-    return [
-      if (!_isText) l10n.stepTranscribe,
-      l10n.stepClean, l10n.stepClassify, l10n.stepSummarize,
-    ];
-  }
+  // Sobald der Nutzer minimiert hat, ist diese Screen-Instanz „tot": ihre
+  // Route ist bereits am Zurückgehen (pop läuft, Element bleibt während der
+  // Exit-Transition aber noch gemountet — ref.listen würde sonst WEITER
+  // feuern und z. B. per pushReplacement auf eine bereits verlassene Route
+  // navigieren, sobald der Job während der Transition fertig wird). Danach
+  // reagiert dieser Screen auf keine Provider-Änderung mehr.
+  bool _minimized = false;
 
   @override
   void initState() {
@@ -75,7 +63,17 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     _spinCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1100))
       ..repeat();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _run());
+    if (widget.audioPath != null || widget.rawText != null) {
+      // Controller-Referenz JETZT sichern (synchron, garantiert mounted) — der
+      // eigentliche Start darf NICHT am mounted-Status dieses Screens hängen:
+      // minimiert der Nutzer noch während des Anlauf-Delays (Navigator.pop
+      // VOR dem `await` unten), darf die Aufnahme nicht lautlos verloren gehen
+      // (das ist der ganze Sinn von „Minimieren" — der Job startet unabhängig
+      // vom Screen). Ein `mounted`-Guard hier wäre ein Rückfall in die alte
+      // Architektur, in der der Ladeprozess am Screen hing.
+      final controller = ref.read(activeJobProvider.notifier);
+      WidgetsBinding.instance.addPostFrameCallback((_) => _start(controller));
+    }
   }
 
   @override
@@ -84,97 +82,35 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     super.dispose();
   }
 
-  Future<void> _run() async {
-    try {
-      // Seitenübergang erst flüssig auslaufen lassen, bevor die schwere
-      // Transkription den Thread belastet — sonst ruckelt der Wechsel.
-      await Future<void>.delayed(const Duration(milliseconds: 400));
-      if (!mounted) return;
-
-      final repo = ref.read(repositoryProvider);
-      final userId = ref.read(currentUserIdProvider);
-      final catsResult = await repo.getCategories(userId: userId);
-      if (!mounted) return;
-      if (catsResult.isErr) throw catsResult.error;
-      _categories = catsResult.value;
-
-      final pipeline = ref.read(pipelineProvider);
-      // Verarbeitungssprache = aktuelle Einstellung (wird am Recording
-      // persistiert; rückwirkende Schritte nutzen recording.language).
-      final language = ref.read(languageProvider);
-      final stream = _isText
-          ? pipeline.runFromText(
-              rawText: widget.rawText!,
-              userId: userId,
-              categories: _categories,
-              restrictCategoryId: widget.restrictCategoryId,
-              restrictSubcategory: widget.restrictSubcategory,
-              language: language,
-            )
-          : pipeline.run(
-              audioPath: widget.audioPath!,
-              userId: userId,
-              categories: _categories,
-              restrictCategoryId: widget.restrictCategoryId,
-              restrictSubcategory: widget.restrictSubcategory,
-              language: language,
-            );
-
-      // Bei Text-Eingabe ist „Transkribieren" nicht in der Liste → Stufen-Index
-      // um 1 nach vorn schieben.
-      final off = _isText ? 1 : 0;
-      await for (final event in stream) {
-        if (!mounted) return;
-        switch (event) {
-          case PipelineStage(:final stage):
-            setState(() {
-              _step = switch (stage) {
-                ProcessingStatus.transcribing => 0,
-                ProcessingStatus.cleaning => 1 - off,
-                ProcessingStatus.classifying => 2 - off,
-                ProcessingStatus.summarizing => 3 - off,
-                _ => _step,
-              };
-            });
-          case PipelineStatementReady(:final statement):
-            setState(() => _statements.add(statement));
-          case PipelineError(:final stage, :final error):
-            // Transkriptions-Fehler: kein PipelineDone folgt → fatal
-            if (stage == ProcessingStatus.transcribing) {
-              setState(() => _error = error);
-              return;
-            }
-            // Nicht-fatale Stufen-Fehler (Cleanup/Classify): die Pipeline fällt
-            // auf Rohtext/ohne-Kategorie zurück — hier NICHT stumm bleiben
-            // (Kontrakt: Fehler laut), mindestens fürs Geräte-Debugging loggen.
-            vlog('[Processing] Stufen-Fehler ($stage), fahre mit Fallback fort: $error');
-          case PipelineDone(:final recordingId):
-            setState(() => _step = _steps.length);
-            await _navigateToResult(recordingId);
-        }
-      }
-    } catch (e) {
-      if (mounted) setState(() => _error = e);
-    }
+  Future<void> _start(ActiveJobController controller) async {
+    // Seitenübergang erst flüssig auslaufen lassen, bevor die schwere
+    // Transkription den Thread belastet — sonst ruckelt der Wechsel.
+    await Future<void>.delayed(const Duration(milliseconds: 400));
+    await controller.start(
+      audioPath: widget.audioPath,
+      rawText: widget.rawText,
+      restrictCategoryId: widget.restrictCategoryId,
+      restrictSubcategory: widget.restrictSubcategory,
+    );
   }
 
-  Future<void> _navigateToResult(String recordingId) async {
+  Future<void> _goToResult(ActiveJob job) async {
     final repo = ref.read(repositoryProvider);
-    final recResult = await repo.getRecording(recordingId);
+    final recResult = await repo.getRecording(job.recordingId!);
     if (!mounted) return;
     if (recResult.isErr) {
-      setState(() => _error = recResult.error);
+      ref.read(activeJobProvider.notifier).setError(recResult.error);
       return;
     }
-    final restrictCategory = widget.restrictCategoryId == null
+    final restrictCategory = job.restrictCategoryId == null
         ? null
-        : _categories.where((c) => c.id == widget.restrictCategoryId).firstOrNull;
+        : job.categories.where((c) => c.id == job.restrictCategoryId).firstOrNull;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ResultScreen(
           recording: recResult.value,
-          statements: _statements,
-          categories: _categories,
+          statements: job.statements,
+          categories: job.categories,
           restrictCategory: restrictCategory,
         ),
       ),
@@ -183,34 +119,92 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
 
   @override
   Widget build(BuildContext context) {
-    if (_error != null) {
+    ref.listen<ActiveJob?>(activeJobProvider, (prev, next) {
+      if (_minimized) return;
+      if (next == null) {
+        // Job wurde von woanders verworfen/gespeichert (z. B. Discard aus dem
+        // Ergebnis-Screen einer wiedereröffneten Karte) — Screen schließen.
+        if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+        return;
+      }
+      if (!_navigatedToResult && next.done && next.error == null) {
+        _navigatedToResult = true;
+        unawaited(_goToResult(next));
+      }
+    });
+
+    final job = ref.watch(activeJobProvider);
+
+    if (job == null) {
+      if (widget.audioPath == null && widget.rawText == null) {
+        // Wiedereröffnet, aber kein Job (mehr) da — der Listener oben
+        // schließt den Screen gleich (Job wurde inzwischen woanders beendet).
+        return const SizedBox.shrink();
+      }
+      // Frischer Start: der Provider hat den Job im allerersten Frame noch
+      // nicht gesetzt (Anlauf-Delay läuft noch) — sofort mit Schritt 0
+      // zeigen, statt einen leeren Frame aufblitzen zu lassen.
+      return _buildProcessing(
+          context, step: 0, statements: const [], isText: widget.rawText != null);
+    }
+
+    if (job.error != null) {
       return _ProcessingError(
-        error: _error.toString(),
-        onBack: () => Navigator.of(context).pop(),
+        error: job.error.toString(),
+        // Nur clear() — der Listener oben schließt den Screen reaktiv über
+        // den next==null-Zweig (ein zusätzliches Navigator.pop() hier würde
+        // doppelt poppen, sobald der Listener ebenfalls reagiert).
+        onBack: () => ref.read(activeJobProvider.notifier).clear(),
       );
     }
+
+    return _buildProcessing(
+        context, step: job.step, statements: job.statements, isText: job.isText);
+  }
+
+  Widget _buildProcessing(BuildContext context,
+      {required int step, required List<Object> statements, required bool isText}) {
+    final l10n = AppLocalizations.of(context)!;
+    final steps = stepLabels(l10n, isText: isText);
+
     return Scaffold(
       backgroundColor: context.colors.bg,
-      body: Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            _Spinner(controller: _spinCtrl),
-            const SizedBox(height: 40),
-            _StepList(currentStep: _step, steps: _steps),
-            const SizedBox(height: 40),
-            _statements.isNotEmpty
-                ? Text(
-                    AppLocalizations.of(context)!
-                        .statementsSorted(_statements.length),
-                    style: TextStyle(
-                        fontSize: 13, color: context.colors.accent),
-                  )
-                : Text(
-                    AppLocalizations.of(context)!.allLocalHint,
-                    style: TextStyle(fontSize: 13, color: context.colors.textDim),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              _MinimizeHeader(onMinimize: () {
+                _minimized = true;
+                Navigator.of(context).pop();
+              }),
+              Expanded(
+                child: Center(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      _Spinner(controller: _spinCtrl),
+                      const SizedBox(height: 40),
+                      _StepList(currentStep: step, steps: steps),
+                      const SizedBox(height: 40),
+                      statements.isNotEmpty
+                          ? Text(
+                              l10n.statementsSorted(statements.length),
+                              style: TextStyle(
+                                  fontSize: 13, color: context.colors.accent),
+                            )
+                          : Text(
+                              l10n.allLocalHint,
+                              style: TextStyle(
+                                  fontSize: 13, color: context.colors.textDim),
+                            ),
+                    ],
                   ),
-          ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -218,6 +212,45 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
 }
 
 // ── Sub-Widgets ───────────────────────────────────────────────────────────────
+
+/// „Minimieren"-Kopfzeile: Kreis-Button (Chevron runter) + Label — schließt
+/// nur diesen Screen, die Pipeline läuft in [activeJobProvider] weiter.
+class _MinimizeHeader extends StatelessWidget {
+  const _MinimizeHeader({required this.onMinimize});
+  final VoidCallback onMinimize;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Row(
+        children: [
+          GestureDetector(
+            key: const Key('minimizeButton'),
+            onTap: onMinimize,
+            child: Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: context.colors.surface,
+                border: Border.all(color: context.colors.border2),
+              ),
+              child: Icon(Icons.keyboard_arrow_down_rounded,
+                  size: 20, color: context.colors.text2),
+            ),
+          ),
+          const SizedBox(width: 10),
+          Text(AppLocalizations.of(context)!.minimizeAction,
+              style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: context.colors.textMut)),
+        ],
+      ),
+    );
+  }
+}
 
 class _Spinner extends StatelessWidget {
   const _Spinner({required this.controller});
