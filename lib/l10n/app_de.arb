@@ -81,6 +81,9 @@
   "jobDoneTitle": "Fertig · Bereit zur Ansicht",
   "jobDoneSubtitle": "Tippen, um sie anzusehen",
   "jobActiveSubtitle": "Läuft im Hintergrund weiter",
+  "jobQueuedTitle": "Wartet …",
+  "jobQueuedSubtitle": "Wird nach der laufenden Aufnahme verarbeitet",
+  "jobErrorSubtitle": "Tippen für Details",
   "justNowLabel": "Gerade eben",
   "statementsSorted": "{count, plural, =1{1 Aussage sortiert} other{{count} Aussagen sortiert}}",
   "@statementsSorted": {
@@ -172,6 +175,27 @@
   "noEntriesFound": "Keine Einträge gefunden",
   "tryOtherSearch": "Anderer Suchbegriff oder Filter?",
   "resetFilter": "Filter zurücksetzen",
+  "selectedCount": "{count, plural, =1{1 ausgewählt} other{{count} ausgewählt}}",
+  "@selectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectAll": "Alle auswählen",
+  "clearSelection": "Auswahl aufheben",
+  "selectionShare": "Teilen",
+  "selectionDelete": "Löschen",
+  "deleteSelectedTitle": "{count, plural, =1{1 Notiz löschen?} other{{count} Notizen löschen?}}",
+  "@deleteSelectedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteSelectedBody": "Die ausgewählten Einträge werden gelöscht. Das lässt sich nicht rückgängig machen.",
   "todayLabel": "Heute",
   "yesterdayLabel": "Gestern",
   "noTasksYet": "Noch keine Aufgaben",

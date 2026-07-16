@@ -35,6 +35,9 @@
   "jobDoneTitle": "Terminé · Prêt à consulter",
   "jobDoneSubtitle": "Touchez pour l'afficher",
   "jobActiveSubtitle": "Continue en arrière-plan",
+  "jobQueuedTitle": "En attente …",
+  "jobQueuedSubtitle": "Sera traité après l'enregistrement en cours",
+  "jobErrorSubtitle": "Touchez pour les détails",
   "justNowLabel": "À l'instant",
   "statementsSorted": "{count, plural, =1{1 énoncé classé} other{{count} énoncés classés}}",
   "allLocalHint": "Tout se passe localement sur ton appareil — tu peux continuer à utiliser l'appli entre-temps.",
@@ -98,6 +101,27 @@
   "noEntriesFound": "Aucune entrée trouvée",
   "tryOtherSearch": "Un autre terme de recherche ou filtre ?",
   "resetFilter": "Réinitialiser les filtres",
+  "selectedCount": "{count, plural, =1{1 sélectionnée} other{{count} sélectionnées}}",
+  "@selectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectAll": "Tout sélectionner",
+  "clearSelection": "Annuler la sélection",
+  "selectionShare": "Partager",
+  "selectionDelete": "Supprimer",
+  "deleteSelectedTitle": "{count, plural, =1{Supprimer 1 note ?} other{Supprimer {count} notes ?}}",
+  "@deleteSelectedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteSelectedBody": "Les entrées sélectionnées seront supprimées. Cette action est irréversible.",
   "todayLabel": "Aujourd'hui",
   "yesterdayLabel": "Hier",
   "noTasksYet": "Pas encore de tâches",

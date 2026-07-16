@@ -35,6 +35,9 @@
   "jobDoneTitle": "Concluído · Pronto para ver",
   "jobDoneSubtitle": "Toque para visualizar",
   "jobActiveSubtitle": "Continua em segundo plano",
+  "jobQueuedTitle": "A aguardar …",
+  "jobQueuedSubtitle": "Será processada após a gravação atual",
+  "jobErrorSubtitle": "Toca para ver os detalhes",
   "justNowLabel": "Agora mesmo",
   "statementsSorted": "{count, plural, =1{1 afirmação organizada} other{{count} afirmações organizadas}}",
   "allLocalHint": "Tudo acontece localmente no teu dispositivo — entretanto podes continuar a usar a app.",
@@ -98,6 +101,27 @@
   "noEntriesFound": "Nenhuma entrada encontrada",
   "tryOtherSearch": "Outro termo de pesquisa ou filtro?",
   "resetFilter": "Repor filtros",
+  "selectedCount": "{count, plural, =1{1 selecionada} other{{count} selecionadas}}",
+  "@selectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectAll": "Selecionar tudo",
+  "clearSelection": "Anular seleção",
+  "selectionShare": "Partilhar",
+  "selectionDelete": "Eliminar",
+  "deleteSelectedTitle": "{count, plural, =1{Eliminar 1 nota?} other{Eliminar {count} notas?}}",
+  "@deleteSelectedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteSelectedBody": "As entradas selecionadas serão eliminadas. Esta ação não pode ser anulada.",
   "todayLabel": "Hoje",
   "yesterdayLabel": "Ontem",
   "noTasksYet": "Ainda sem tarefas",

@@ -162,6 +162,29 @@ void main() {
     expect(find.textContaining('antippen oder wischen'), findsOneWidget);
   });
 
+  testWidgets('Bearbeiten: „+ Kategorie" außerhalb von „Bereinigt" springt '
+      'dorthin (die neue Kategorie wird sofort Pinsel)', (tester) async {
+    await _setup(tester);
+    await tester.tap(find.text('Bearbeiten'));
+    await tester.pump();
+
+    // Aus dem Zusammenfassungs-Tab heraus eine Kategorie hinzufügen.
+    await tester.tap(find.text('Zusammenfassung'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('word-mark-text')), findsNothing);
+
+    await tester.tap(find.text('Kategorie')); // „+ Kategorie"-Chip
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('Gesundheit').last);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 350));
+
+    // → Bereinigt-Tab, damit der frische Pinsel auch benutzbar ist.
+    expect(find.byKey(const ValueKey('word-mark-text')), findsOneWidget);
+    expect(find.textContaining('antippen oder wischen'), findsOneWidget);
+  });
+
   testWidgets(
       'REGRESSION: Übermalen ÜBERSCHREIBT die alte Kategorie (eine Färbung pro '
       'Wort — vorher blieben beide Marks → überlappende Statements)',
@@ -244,5 +267,45 @@ void main() {
 
     final rec = (await repo.getRecording('r1')).value;
     expect(rec.summary, isEmpty); // Original hatte keine Summary
+  });
+
+  // Die Kategorie-Auswahl wirkt nur im Bereinigt-Tab (dort wird markiert/
+  // hervorgehoben) — deshalb ist sie an den Tab gekoppelt (Nutzerwunsch).
+  testWidgets('Bearbeiten: Tag antippen außerhalb von „Bereinigt" springt dorthin',
+      (tester) async {
+    await _setup(tester);
+    await tester.tap(find.text('Bearbeiten'));
+    await tester.pump();
+
+    // Auf den Roh-Tab wechseln — die Wort-Markier-Fläche ist dort nicht da.
+    await tester.tap(find.text('Roh'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('word-mark-text')), findsNothing);
+
+    // Tag antippen (Pinsel) → springt zurück auf „Bereinigt".
+    await tester.tap(find.text('Arbeit'));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('word-mark-text')), findsOneWidget);
+    expect(find.textContaining('antippen oder wischen'), findsOneWidget);
+  });
+
+  testWidgets('Bearbeiten: Tab-Wechsel weg von „Bereinigt" hebt die '
+      'Kategorie-Auswahl auf', (tester) async {
+    await _setup(tester);
+    await tester.tap(find.text('Bearbeiten'));
+    await tester.pump();
+
+    // Pinsel aktiv (Hinweis zeigt die Wisch-Erklärung).
+    await tester.tap(find.text('Arbeit'));
+    await tester.pump();
+    expect(find.textContaining('antippen oder wischen'), findsOneWidget);
+
+    // Weg von „Bereinigt" → Auswahl aufgehoben (Hinweis wieder neutral).
+    await tester.tap(find.text('Zusammenfassung'));
+    await tester.pump();
+    await tester.tap(find.text('Bereinigt'));
+    await tester.pump();
+    expect(find.textContaining('antippen oder wischen'), findsNothing);
+    expect(find.textContaining('Tag antippen zum Markieren'), findsOneWidget);
   });
 }

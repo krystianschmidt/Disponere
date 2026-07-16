@@ -68,18 +68,54 @@ class _SubToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    // Statt statischer TextDecoration.underline: eine eigene Unterstreichung, die
+    // beim Umschalten aus der Mitte herauswächst.
+    //
+    // Aufbau als Stack: der Text (nicht-positioniert) bestimmt die Größe, der
+    // Balken liegt positioniert darunter und spannt genau die Textbreite.
+    // Zwei Sackgassen, die hier vermieden werden:
+    //  - `AnimatedContainer.transform`: dessen Matrix4Tween ZERLEGT die Matrix
+    //    (decompose); eine Skalierung auf 0 ist singulär → Balken blieb weg.
+    //  - `IntrinsicWidth` + `FractionallySizedBox`: dessen intrinsische Breite
+    //    teilt durch den widthFactor → bei 0 unendlich → Layout-Assertion.
+    //    Im Positioned fragt niemand Intrinsics ab, dort ist widthFactor 0 sicher.
+    return PressableScale(
       onTap: onTap,
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 14,
-          fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-          color: active ? context.colors.text : context.colors.textMut,
-          decoration: active ? TextDecoration.underline : TextDecoration.none,
-          decorationColor: context.colors.text,
-          decorationThickness: 2,
-        ),
+      child: Stack(
+        children: [
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 14,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active ? context.colors.text : context.colors.textMut,
+                ),
+              ),
+              const SizedBox(height: 5), // Platz für die Unterstreichung
+            ],
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: 2,
+            child: AnimatedFractionallySizedBox(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOut,
+              alignment: Alignment.center,
+              widthFactor: active ? 1.0 : 0.0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: context.colors.text,
+                  borderRadius: BorderRadius.circular(1),
+                ),
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -117,7 +153,7 @@ class _MarkdownViewState extends State<_MarkdownView> {
   }
 
   Widget _actionChip(IconData icon, String label, VoidCallback onTap) =>
-      GestureDetector(
+      PressableScale(
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
@@ -474,35 +510,45 @@ class _Tag extends StatelessWidget {
       const SizedBox(width: 7),
       Text(category.name, style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: color)),
     ]);
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedBuilder(
-        animation: pulse,
-        builder: (context, inner) {
-          final t = Curves.easeInOut.transform(pulse.value);
-          final borderA = selected ? 0.5 + 0.45 * t : 0.35;
-          final fillA = selected ? 0.14 + 0.12 * t : 0.12;
-          return Container(
-            padding: const EdgeInsets.fromLTRB(11, 6, 12, 6),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: fillA),
-              border: Border.all(
-                  color: color.withValues(alpha: borderA), width: selected ? 1.5 : 1),
-              borderRadius: BorderRadius.circular(999),
-              boxShadow: selected
-                  ? [
-                      BoxShadow(
-                        color: color.withValues(alpha: 0.30 * (1 - t)),
-                        blurRadius: 8,
-                        spreadRadius: 1.5 * t,
-                      ),
-                    ]
-                  : null,
-            ),
-            child: inner,
-          );
-        },
-        child: child,
+    // Farbige Tap-Welle (Ink) in der Kategorie-Farbe — analog zur Hervorhebung
+    // in der unteren Nav-Leiste. Der transparente Material trägt den Splash, die
+    // halbtransparente Pill-Füllung liegt darüber (Welle scheint durch). Der
+    // bestehende Puls (Auswahl-Glow) bleibt.
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        splashColor: color.withValues(alpha: 0.24),
+        highlightColor: color.withValues(alpha: 0.10),
+        child: AnimatedBuilder(
+          animation: pulse,
+          builder: (context, inner) {
+            final t = Curves.easeInOut.transform(pulse.value);
+            final borderA = selected ? 0.5 + 0.45 * t : 0.35;
+            final fillA = selected ? 0.14 + 0.12 * t : 0.12;
+            return Container(
+              padding: const EdgeInsets.fromLTRB(11, 6, 12, 6),
+              decoration: BoxDecoration(
+                color: color.withValues(alpha: fillA),
+                border: Border.all(
+                    color: color.withValues(alpha: borderA), width: selected ? 1.5 : 1),
+                borderRadius: BorderRadius.circular(999),
+                boxShadow: selected
+                    ? [
+                        BoxShadow(
+                          color: color.withValues(alpha: 0.30 * (1 - t)),
+                          blurRadius: 8,
+                          spreadRadius: 1.5 * t,
+                        ),
+                      ]
+                    : null,
+              ),
+              child: inner,
+            );
+          },
+          child: child,
+        ),
       ),
     );
   }
@@ -520,8 +566,11 @@ class _TabBar extends StatelessWidget {
     Widget btn(String label, _Tab t) {
       final active = t == selected;
       return Expanded(
-        child: GestureDetector(
+        child: PressableScale(
           onTap: () => onTab(t),
+          // Aktiv-Hintergrund bewusst OHNE Animation: eine überblendende
+          // Markierung ließ die zuletzt gewählte Lasche nachleuchten — der
+          // Wechsel wirkte träge/„am falschen Feld" (Geräte-Befund).
           child: Container(
             padding: const EdgeInsets.symmetric(vertical: 9),
             decoration: BoxDecoration(

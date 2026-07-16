@@ -2,6 +2,7 @@ import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/theme/app_palette.dart';
+import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -309,7 +310,8 @@ class _MicArea extends StatelessWidget {
                 ),
               ),
               // mic button
-              GestureDetector(
+              PressableScale(
+                scale: 0.93,
                 onTap: onMicDown,
                 onLongPress: onLongPress,
                 child: Container(
@@ -378,7 +380,8 @@ class _FanSatellite extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        GestureDetector(
+        PressableScale(
+          scale: 0.9,
           onTap: onTap,
           child: Container(
             width: 62, height: 62,
@@ -425,7 +428,7 @@ class _RestrictBar extends StatelessWidget {
     final c = selected;
     if (c == null) {
       return Center(
-        child: GestureDetector(
+        child: PressableScale(
           onTap: onOpen,
           child: Container(
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
@@ -449,7 +452,7 @@ class _RestrictBar extends StatelessWidget {
     }
     final color = Color(c.colorValue);
     return Center(
-      child: GestureDetector(
+      child: PressableScale(
         onTap: onOpen,
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 8, 10, 8),
@@ -555,7 +558,7 @@ class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
         ],
       ),
       const SizedBox(height: 18),
-      GestureDetector(
+      PressableScale(
         onTap: () => Navigator.of(context).pop(const _RestrictChoice(null)),
         child: Container(
           width: double.infinity,
@@ -600,7 +603,7 @@ class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
         runSpacing: 9,
         children: [
           for (final s in cat.subcategories)
-            GestureDetector(
+            PressableScale(
               onTap: () => Navigator.of(context).pop(_RestrictChoice(cat, subcategory: s)),
               child: Container(
                 padding: const EdgeInsets.fromLTRB(15, 9, 15, 9),
@@ -619,7 +622,7 @@ class _RestrictPickerSheetState extends State<_RestrictPickerSheet> {
         ],
       ),
       const SizedBox(height: 18),
-      GestureDetector(
+      PressableScale(
         onTap: () => Navigator.of(context).pop(_RestrictChoice(cat)),
         child: Container(
           width: double.infinity,
@@ -652,7 +655,7 @@ class _RestrictOption extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = Color(category.colorValue);
-    return GestureDetector(
+    return PressableScale(
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.fromLTRB(15, 9, 15, 9),
@@ -685,7 +688,7 @@ class _RestrictOption extends StatelessWidget {
 class _RecentEntries extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final job = ref.watch(activeJobProvider);
+    final jobs = ref.watch(activeJobProvider);
     final entriesAsync = ref.watch(journalEntriesProvider);
     final cats = ref.watch(categoriesListProvider).valueOrNull ?? <Category>[];
     final catMap = {for (final c in cats) c.id: c};
@@ -698,10 +701,12 @@ class _RecentEntries extends ConsumerWidget {
                 fontSize: 13, fontWeight: FontWeight.w600,
                 color: context.colors.textDim, letterSpacing: 0.5)),
         const SizedBox(height: 11),
-        // Läuft ein Job (Ladeprozess minimieren), ersetzt seine Karte die
-        // „Zuletzt"-Slot — genau dort, wo der fertige Eintrag gleich erscheint.
-        if (job != null)
-          JobCard(job: job)
+        // Läuft/wartet ein Job (Ladeprozess minimieren/Queue), zeigt der
+        // „Zuletzt"-Slot den NEUESTEN aktiven Job — genau dort, wo der fertige
+        // Eintrag gleich erscheint. Die volle Queue steht im Journal
+        // („Gerade eben"); Home bleibt auf eine Karte beschränkt.
+        if (jobs.isNotEmpty)
+          JobCard(job: jobs.last)
         else
           entriesAsync.when(
             loading: () => const _EmptyRecentCard(),

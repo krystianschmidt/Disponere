@@ -4,6 +4,7 @@ import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/text/text_utils.dart';
+import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
@@ -20,11 +21,16 @@ enum _Tab { summary, clean, raw }
 class ResultScreen extends ConsumerStatefulWidget {
   const ResultScreen({
     super.key,
+    required this.jobId,
     required this.recording,
     required this.statements,
     required this.categories,
     this.restrictCategory,
   });
+
+  /// Der Job, dessen Ergebnis hier gezeigt wird — Speichern/Verwerfen räumen
+  /// genau diesen Job aus der Queue ab (`activeJobProvider.clear`).
+  final String jobId;
 
   /// Die Aufnahme als Paket (Fließtext + Stichpunkte + Roh).
   final Recording recording;
@@ -46,7 +52,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   // Speichern beendet den Job (Home/Journal zeigen den fertigen Eintrag
   // fortan ganz normal statt der Job-Karte, s. activeJobProvider).
   void _save() {
-    ref.read(activeJobProvider.notifier).clear();
+    ref.read(activeJobProvider.notifier).clear(widget.jobId);
     Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
@@ -54,7 +60,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   // öffnen — dort lässt sich korrigieren. Ersetzt den Result-Screen im Stack,
   // sodass „Zurück" aus dem Detail zur Startseite führt.
   void _saveAndEdit() {
-    ref.read(activeJobProvider.notifier).clear();
+    ref.read(activeJobProvider.notifier).clear(widget.jobId);
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => DetailScreen(recordingId: widget.recording.id),
@@ -71,7 +77,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
 
   Future<void> _doDiscard() async {
     await ref.read(repositoryProvider).deleteRecording(widget.recording.id);
-    ref.read(activeJobProvider.notifier).clear();
+    ref.read(activeJobProvider.notifier).clear(widget.jobId);
     if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
@@ -160,7 +166,8 @@ class _ResultHeader extends StatelessWidget {
       padding: const EdgeInsets.only(top: 6),
       child: Row(
         children: [
-          GestureDetector(
+          PressableScale(
+            scale: 0.9,
             onTap: onMinimize,
             child: Container(
               width: 38,
@@ -371,8 +378,9 @@ class _TabBtn extends StatelessWidget {
   Widget build(BuildContext context) {
     final active = tab == selected;
     return Expanded(
-      child: GestureDetector(
+      child: PressableScale(
         onTap: () => onTap(tab),
+        // Aktiv-Hintergrund ohne Animation (s. Detail-TabBar).
         child: Container(
           padding: const EdgeInsets.symmetric(vertical: 9),
           decoration: BoxDecoration(
@@ -535,7 +543,7 @@ class _ActionButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     return Column(
       children: [
-        GestureDetector(
+        PressableScale(
           onTap: onSaveAndEdit,
           child: Container(
             width: double.infinity,
@@ -559,7 +567,7 @@ class _ActionButtons extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 11),
-        GestureDetector(
+        PressableScale(
           onTap: onSave,
           child: Container(
             width: double.infinity,
@@ -579,7 +587,7 @@ class _ActionButtons extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 11),
-        GestureDetector(
+        PressableScale(
           onTap: onDiscard,
           child: SizedBox(
             width: double.infinity,
@@ -638,7 +646,7 @@ class _DiscardDialog extends StatelessWidget {
             Row(
               children: [
                 Expanded(
-                  child: GestureDetector(
+                  child: PressableScale(
                     onTap: () => Navigator.of(context).pop(),
                     child: Container(
                       padding: const EdgeInsets.symmetric(vertical: 14),
@@ -657,7 +665,7 @@ class _DiscardDialog extends StatelessWidget {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: GestureDetector(
+                  child: PressableScale(
                     onTap: () {
                       Navigator.of(context).pop();
                       onConfirm();

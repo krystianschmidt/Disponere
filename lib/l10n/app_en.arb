@@ -35,6 +35,9 @@
   "jobDoneTitle": "Done · Ready to view",
   "jobDoneSubtitle": "Tap to view it",
   "jobActiveSubtitle": "Still running in the background",
+  "jobQueuedTitle": "Waiting …",
+  "jobQueuedSubtitle": "Will be processed after the current recording",
+  "jobErrorSubtitle": "Tap for details",
   "justNowLabel": "Just now",
   "statementsSorted": "{count, plural, =1{1 statement sorted} other{{count} statements sorted}}",
   "allLocalHint": "Everything happens locally on your device — you can carry on in the meantime.",
@@ -98,6 +101,27 @@
   "noEntriesFound": "No entries found",
   "tryOtherSearch": "Try another search term or filter?",
   "resetFilter": "Reset filters",
+  "selectedCount": "{count, plural, =1{1 selected} other{{count} selected}}",
+  "@selectedCount": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "selectAll": "Select all",
+  "clearSelection": "Clear selection",
+  "selectionShare": "Share",
+  "selectionDelete": "Delete",
+  "deleteSelectedTitle": "{count, plural, =1{Delete 1 note?} other{Delete {count} notes?}}",
+  "@deleteSelectedTitle": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "deleteSelectedBody": "The selected entries will be deleted. This cannot be undone.",
   "todayLabel": "Today",
   "yesterdayLabel": "Yesterday",
   "noTasksYet": "No tasks yet",

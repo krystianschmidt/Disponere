@@ -28,6 +28,12 @@ class _ShellScreenState extends ConsumerState<ShellScreen> {
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        // Im Journal-Auswahl-Modus: erst nur die Mehrfachauswahl verlassen
+        // (nicht den Tab wechseln).
+        if (_index == 1 && ref.read(journalSelectionProvider) != null) {
+          ref.read(journalSelectionProvider.notifier).state = null;
+          return;
+        }
         // In einer Aufgaben-Kategorie: erst zurueck zur Aufgaben-Uebersicht
         // (nicht direkt auf Aufnehmen springen).
         if (_index == 2 && ref.read(tasksOpenListProvider) != null) {

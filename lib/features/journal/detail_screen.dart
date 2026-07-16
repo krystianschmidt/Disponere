@@ -8,6 +8,7 @@ import 'package:disponere/core/share/markdown_share.dart';
 import 'package:disponere/core/text/entry_markdown.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/core/text/word_marks.dart';
+import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:flutter/services.dart';
 import 'package:disponere/core/theme/app_colors.dart';
 import 'package:disponere/domain/models/category.dart';
@@ -313,9 +314,28 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     );
   }
 
-  // Pinsel wählen/abwählen (Tag im Edit-Modus antippen).
+  // Pinsel wählen/abwählen (Tag im Edit-Modus antippen). Der Pinsel wirkt NUR
+  // im Bereinigt-Tab (dort werden Wörter markiert) → beim Wählen dorthin
+  // springen, sonst wäre die Kategorie aktiv, ohne dass man etwas malen kann.
   void _toggleBrush(String catId) {
-    setState(() => _brushCatId = _brushCatId == catId ? null : catId);
+    setState(() {
+      _brushCatId = _brushCatId == catId ? null : catId;
+      if (_brushCatId != null) _tab = _Tab.clean;
+    });
+  }
+
+  // Tab-Wechsel. Die Kategorie-Auswahl (Hervorhebung im Anzeige-Modus bzw.
+  // Pinsel im Bearbeiten-Modus) wirkt nur im Bereinigt-Tab — verlässt man ihn,
+  // wird sie aufgehoben; sonst bliebe ein „aktiver" Tag zurück, dessen Wirkung
+  // man nicht sieht.
+  void _onTab(_Tab t) {
+    setState(() {
+      _tab = t;
+      if (t != _Tab.clean) {
+        _highlightCatId = null;
+        _brushCatId = null;
+      }
+    });
   }
 
   // Ein Wort für die Pinsel-Kategorie setzen/entfernen (Tap & Wisch-Stroke).
@@ -458,7 +478,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     setState(() {
       _draftTags = [..._draftTags, picked.id];
       _draftSubcats[picked.id] = sub;
+      // Die neue Kategorie wird sofort zum Pinsel — der wirkt nur im
+      // Bereinigt-Tab, also (wie beim Tag-Antippen, s. _toggleBrush) dorthin
+      // springen. Sonst wäre sie in einem Tab ausgewählt, in dem man nichts
+      // markieren kann.
       _brushCatId = picked.id;
+      _tab = _Tab.clean;
       _draftDirty = true;
     });
   }
@@ -545,7 +570,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
           // Header: ← Journal  …  Löschen
           Row(
             children: [
-              GestureDetector(
+              PressableScale(
                 onTap: () async {
                   if (_editMode) {
                     // Zurück im Edit-Modus = Draft verwerfen, auf Detail bleiben.
@@ -563,7 +588,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
               const Spacer(),
               // Löschen (kompaktes Icon — im Design steckt Löschen im Bearbeiten-
               // Modus; in Phase 1 bleibt es direkt erreichbar).
-              GestureDetector(
+              PressableScale(
+                scale: 0.9,
                 onTap: _confirmDelete,
                 child: Container(
                   width: 36, height: 36,
@@ -577,8 +603,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
               ),
               const SizedBox(width: 8),
               // Bearbeiten ↔ Fertig (Mockup): Fertig committet den Draft.
-              GestureDetector(
-                onTap: _editMode ? _commitEdit : _enterEdit,
+              PressableScale(
+                scale: 0.94,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  _editMode ? _commitEdit() : _enterEdit();
+                },
                 child: Container(
                   height: 36,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
@@ -639,7 +669,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
             ],
             const SizedBox(height: 20),
           ],
-          _TabBar(selected: _tab, onTab: (t) => setState(() => _tab = t)),
+          _TabBar(selected: _tab, onTab: _onTab),
           const SizedBox(height: 18),
           Expanded(
             child: SingleChildScrollView(

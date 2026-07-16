@@ -7,7 +7,7 @@
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
 **Letztes Update:** 2026-07-16 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-15.45` (noch nicht am Gerät getestet) · **303 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Basis-Build:** `2026-07-16.53` (Geräte-Test von `.53` steht noch aus) · **312 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
@@ -164,7 +164,128 @@ wegtippen („Minimieren"), während die Pipeline im Hintergrund weiterläuft �
   (Tippen → ProcessingScreen → ResultScreen) unverändert grün. **303 Host-Tests grün** (+4 Crypto
   Skip). 5 neue ARB-Keys in allen 6 Sprachen (`minimizeAction`, `jobDoneTitle`, `jobDoneSubtitle`,
   `jobActiveSubtitle`, `justNowLabel`) + `allLocalHint`-Copy-Update.
-- **Noch offen:** Geräte-Test steht aus (Build `.45` noch nicht installiert/geprüft).
+- **Geräte-Befund `.45` (2026-07-16): Doppel-Eintrag im Journal.** Eine fertig verarbeitete Aufnahme
+  stand doppelt da — einmal als Job-Karte („Fertig · Bereit zur Ansicht"), einmal als normaler
+  Listeneintrag. Ursache: die Pipeline setzt `status=done` bereits automatisch beim Abschluss
+  (kein echter „Speichern"-Schritt dahinter, das war schon vor „Minimieren" so — nur sichtbar
+  wurde es erst jetzt, weil man währenddessen navigieren kann). Der reine Status-Filter in
+  `journalEntriesProvider` reichte darum nicht. **Fix:** zusätzlich blendet der Provider die
+  Aufnahme des GERADE AKTIVEN Jobs aus (`activeJobProvider.select((j) => j?.recordingId)`) — aus
+  Nutzersicht ist ein Eintrag erst „richtig" da, wenn im Ergebnis-Screen „Speichern"/„Speichern &
+  bearbeiten" getippt wurde (räumt den Job über `.clear()` ab); bis dahin bleibt er exklusiv die
+  Job-Karte, unabhängig vom technischen DB-Status. „Verworfen" entfernt den Eintrag ohnehin
+  komplett (unverändert). Test: `minimize_test.dart` (3. Test). **Build `.46`.**
+- **Geräte-Befund `.46` (2026-07-16): zweite Aufnahme überschrieb die erste → jetzt QUEUE (`.47`).**
+  Startete man eine neue Aufnahme, während eine minimierte noch verarbeitet wurde, ersetzte der neue
+  Job den alten stillschweigend (das war der bewusst offengelassene TODO-Punkt). **Entscheidung:
+  Warteschlange, keine Parallelverarbeitung** — zwei volle Pipelines gleichzeitig (Whisper + Qwen +
+  e5 doppelt, STT auf Main-Isolate) wären fürs Mittelklasse-Floor-Gerät zu viel Last. Umbau
+  `ActiveJobController` von einem einzelnen `ActiveJob?` auf eine **`List<ActiveJob>` + `JobStatus`
+  (queued/running/done/error)**: es läuft stets nur EIN Job, weitere warten (`queued`) und starten
+  automatisch, sobald der laufende fertig ist (`onDone` → `_startNextIfIdle`). Aufnehmen bleibt
+  jederzeit möglich. UI: `JobCard` kennt jetzt auch „Wartet …" (queued, Uhr-Icon) und einen
+  Fehler-Zustand; **Journal** listet alle aktiven Jobs unter „Gerade eben" (neueste zuerst), **Home**
+  zeigt den neuesten. `ProcessingScreen`/`ResultScreen` sind jetzt jobId-basiert (`enqueue` gibt die
+  ID zurück; Karten-Tap öffnet genau seinen Job). `journalEntriesProvider` blendet die recordingIds
+  **aller** aktiven Jobs aus (nicht nur eines). **Zwei subtile Bugs dabei gefixt:** (1) Riverpod
+  verbietet Provider-Mutation in `initState` → `enqueue` läuft jetzt im Post-Frame-Callback (feuert
+  noch im selben Frame, kein Datenverlust); (2) die synchrone `enqueue`-Benachrichtigung feuerte
+  `ProcessingScreen`s `ref.listen` VOR `setState(_jobId=…)` → Screen schloss sich fälschlich selbst
+  (Guard: Listener ignoriert Änderungen, solange `_jobId` noch nicht adoptiert ist). Tests:
+  `minimize_test.dart` (4. Test: zwei Aufnahmen nacheinander, beide persistiert — keine geht
+  verloren). 3 neue ARB-Keys × 6 Sprachen (`jobQueuedTitle`, `jobQueuedSubtitle`, `jobErrorSubtitle`).
+  **305 Host-Tests grün.** **Build `.47`.**
+- **Noch offen:** Geräte-Test von `.47` steht aus.
+
+## Journal-Mehrfachauswahl (2026-07-16, Build `.48`)
+
+Langdruck auf eine Notiz in der Journal-Liste startet einen Auswahl-Modus (Nutzerwunsch). Aktionen
+per Nachfrage festgelegt: **Löschen** + **Als Markdown teilen** (Umkategorisieren bewusst ausgelassen —
+semantisch heikel bei mehreren Kategorie-Statements pro Eintrag, gehört in den Einzel-Bearbeiten-Modus).
+- **UX:** Langdruck → Auswahl-Modus; die Kopfzeile wird zu „N ausgewählt" + `X` (schließen) + „Alle
+  auswählen"/„Auswahl aufheben"; Karten zeigen einen Auswahl-Kreis (leer/Haken) + Akzent-Rahmen;
+  weiteres Tippen toggelt. Unten eine Aktionsleiste **Teilen · Löschen** (bei 0 Auswahl ausgegraut).
+  Such-/Filterzeilen und die „Gerade eben"-Jobkarten sind im Auswahl-Modus ausgeblendet.
+- **Löschen:** Bestätigungsdialog („N Notizen löschen?") → `repo.deleteRecording` je Eintrag → Modus
+  verlassen. **Teilen:** alle gewählten Einträge via `buildEntryMarkdown` (bestehender Export) zu EINER
+  `.md` (getrennt mit `---`), über `markdownShareProvider` (System-Teilen-Sheet).
+- **Zustand als Provider** (`journalSelectionProvider`, `Set<String>?`), nicht lokaler State — damit der
+  **Shell-`PopScope`** den Android-Zurück abfangen und erst nur die Auswahl verlassen kann (Muster wie
+  `tasksOpenListProvider`; sonst würde derselbe Back-Gesture zusätzlich den Tab wechseln). Immer neue
+  Sets zuweisen (Identität ändert sich → Provider rebuildet).
+- **Tests:** `journal_selection_test.dart` (3): Langdruck→Tap→Sammel-Löschen (gegen In-Memory-Repo),
+  Alle auswählen→Teilen (injizierter Sharer, prüft dass alle Einträge im Markdown landen), X verlässt
+  den Modus. `JournalEntryCard` bekam optionale Auswahl-Parameter (Default aus → Home „Zuletzt"
+  unverändert). 3 neue ARB-Keys × 6 Sprachen (`selectedCount`, `selectAll`/`clearSelection`,
+  `selectionShare`/`selectionDelete`, `deleteSelectedTitle`/`deleteSelectedBody`). **308 Host-Tests grün.**
+- **Press-Feedback (`.49`→`.50`, Nutzerwunsch):** Erst nur an der Journal-Karte (`.49`); auf Feedback
+  („auf Home sichtbar, in der Liste weniger; auch beim normalen Tap fehlt es; generell auf Buttons")
+  zu einem **geteilten `PressableScale`** ([lib/core/widgets/pressable_scale.dart](../lib/core/widgets/pressable_scale.dart))
+  verallgemeinert: Kind schrumpft beim Drücken (0.97, 110 ms), federt zurück — Tap UND Langdruck.
+  **Wichtig:** nutzt rohe Pointer-Events (`Listener`) statt `GestureDetector.onTapDown`, damit das
+  Feedback AUCH in scrollenden Listen SOFORT erscheint (in der `ListView` verzögert onTapDown durch
+  die Scroll-Unterscheidung → genau der „in der Liste weniger sichtbar"-Effekt); ein Scroll (Pointer >
+  `kTouchSlop`) löst das Feedback wieder. Angewandt: Journal-Karten/`JobCard`/Auswahl-Aktionsleiste,
+  **Aufgaben** (Listen-Karten, +, Neu, Speichern/Löschen, Kategorie-Pills), **Ergebnis** (Speichern/
+  Speichern&bearbeiten/Verwerfen, Minimieren), **Home** (Mic-Taste, Fan Tippen/Scannen, Beschränken-
+  Pill), **Verarbeiten**-Minimieren, **Tippen**-Absenden.
+- **Aufgabe erledigen/zurückholen sichtbar (`.50`, Nutzerwunsch):** `_TaskRow` ist jetzt StatefulWidget
+  — beim Antippen der Checkbox zeigt die Zeile SOFORT den neuen Zustand (Häkchen poppt via
+  `AnimatedScale`, Text durchgestrichen) + Haptik (`selectionClick`), federt ein und blendet aus
+  (`AnimatedOpacity`/`AnimatedScale`, 240 ms); **erst NACH** der Animation (`onEnd`) läuft `setTaskDone`
+  (Persistenz), das die Zeile in den anderen Abschnitt (Offen/Erledigt) verschiebt. Gilt für beide
+  Richtungen. Bestehender `tasks_test.dart` deckt den Toggle-durch-Animation-Pfad ab (pumpAndSettle) →
+  grün. **Noch NICHT mit Press-Feedback:** Einstellungen, Detail-Screen, Kategorie-Editor,
+  Aufnahme-Screen, diverse Dialoge (Folge-Runde bei Bedarf). **308 Host-Tests grün.**
+- **Feinschliff Interaktion (`.51`, Nutzerfeedback nach `.50`):**
+  - **Press-Feedback jetzt wirklich app-weit:** zusätzlich Detail-Screen (Zurück/Löschen/Bearbeiten,
+    Tabs, Markdown-Chips), Einstellungen (Zeilen/Zurück/FAQ/Kategorie-Zeilen/Dashed-Button),
+    Kategorie-Editor (Farb-Swatches/Unterkategorien/Speichern/Löschen), Sprache, Erscheinungsbild
+    (Theme-Kacheln/Akzent-Swatches), Aufnahme (Abbrechen/Stopp/Pause), Onboarding, Bestätigungs-
+    Dialoge, Journal-Filter-Chips/Zeit-Pills, Aufgaben-Segmente. Aktiv-Zustände von Chips/Tabs/
+    Sprachzeilen wechseln jetzt per `AnimatedContainer` statt hart.
+  - **Haptik** beim Antippen einer Aufgabe (öffnet Bearbeiten) und beim Detail-Bearbeiten/Fertig.
+  - **Markdown-Schalter** (`_SubToggle`): statische `TextDecoration.underline` ersetzt durch eine
+    eigene Unterstreichung, die beim Umschalten aus der Mitte herauswächst. **Gotcha:**
+    `CrossAxisAlignment.stretch` braucht eine begrenzte Breite — in der Row war sie unendlich
+    (Absturz „BoxConstraints forces an infinite width", von den Detail-Tests gefangen) → `IntrinsicWidth`.
+  - **Kategorie-Tags im Detail:** farbige Tap-Welle (Material-Ink in der Tag-Farbe, auf die Pill
+    geclippt) — analog zur Nav-Leiste; der bestehende Auswahl-Puls bleibt.
+  - **Ruhigere Übergänge:** Journal-Suche blendet die Trefferliste über (`AnimatedSwitcher`, Key =
+    Treffer-IDs → nur bei echter Ergebnis-Änderung, nicht pro Tastendruck; Auswahl-Toggles/Job-
+    Updates bleiben an Ort und Stelle inkl. Scroll-Position). Auswahl-Kopfzeile blendet + resized
+    (`AnimatedSwitcher` + `AnimatedSize`), Aktionsleiste wächst mit. **Bewusst NICHT
+    `AnimatedCrossFade`:** das hält beide Kopfzeilen dauerhaft im Baum — die unsichtbare (Opacity 0
+    hit-testet weiter!) läge über der sichtbaren und könnte deren Taps abfangen.
+- **Geräte-Befunde `.51` → Fixes in `.52`:**
+  - **🐛 Aufgaben-Anlegen war KAPUTT (alter AP-0-Rest, nicht aus dieser Runde):**
+    `_TaskEditSheet._save` schrieb `userId: t?.userId ?? 'local'` — den harten Phase-1-Platzhalter.
+    Seit AP-0 filtert `tasksProvider` aber auf die stabile User-ID (UUID) → neu angelegte Aufgaben
+    wurden gespeichert, waren aber **nie sichtbar**. Fix: `ref.read(currentUserIdProvider)`.
+    **Warum kein Test das fing:** `currentUserIdProvider` defaultet im Test auf `kLegacyLocalUserId`
+    (`'local'`), damit die Fixtures passen — 'local' == 'local' → grün. Neuer Regressionstest
+    (`tasks_test.dart`) überschreibt den Provider mit einer ECHTEN ID und prüft `saved.userId`.
+    Das war der letzte verbliebene `'local'`-Schreibpfad im `lib/` (per Grep verifiziert).
+  - **Tab-/Segment-Wechsel wirkte träge, „Schatten am letzten Feld":** die in `.51` ergänzte
+    `AnimatedContainer`-Blende ließ die Markierung der ZULETZT gewählten Lasche 180 ms nachleuchten.
+    Aktiv-Zustand wechselt wieder **sofort** (Detail-Tabs, Ergebnis-Tabs, Aufgaben-Segmente,
+    Filter-Chips, Zeit-Pills, Sprachzeilen); nur der PRESS animiert.
+  - **Markdown-Unterstreichung ging nicht:** zwei Sackgassen — `AnimatedContainer.transform`
+    (Matrix4Tween **zerlegt** die Matrix; Skalierung auf 0 ist singulär) und dann
+    `IntrinsicWidth` + `FractionallySizedBox` (dessen intrinsische Breite **teilt durch den
+    widthFactor** → bei 0 unendlich → Layout-Assertion, von den Detail-Tests gefangen).
+    Jetzt: `Stack` — der Text bestimmt die Breite, der Balken liegt positioniert darunter und
+    wächst per `AnimatedFractionallySizedBox` aus der Mitte (im `Positioned` fragt niemand Intrinsics).
+  - **Press-Feedback konnte hängenbleiben:** wird ein Button mitten im Druck deaktiviert,
+    verschwand der `Listener` → Pointer-Up kam nie an. `didUpdateWidget` löst den Druck jetzt.
+  - **Detail: Kategorie-Auswahl an den Bereinigt-Tab gekoppelt** (Nutzerwunsch): Tag antippen
+    außerhalb von „Bereinigt" springt dorthin (der Pinsel wirkt nur dort); den Tab verlassen hebt
+    die Auswahl (Hervorhebung/Pinsel) auf, statt einen unsichtbar „aktiven" Tag zurückzulassen.
+    2 neue Tests. **311 Host-Tests grün.**
+  - **`.53` Nachtrag (gleicher Grund, zweiter Pfad):** auch **„+ Kategorie"** (`_addDraftTag`)
+    springt jetzt auf „Bereinigt" — die frisch hinzugefügte Kategorie wird sofort zum Pinsel, war
+    aus dem Zusammenfassungs-Tab heraus also im falschen Fenster ausgewählt. +1 Test (**312 grün**).
+- **Noch offen:** Geräte-Test von `.48`–`.53` steht aus.
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

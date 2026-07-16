@@ -11,6 +11,7 @@ import '../../core/theme/app_colors.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/theme/theme_l10n.dart';
+import '../../core/widgets/pressable_scale.dart';
 import '../../domain/models/category.dart';
 import '../../l10n/app_localizations.dart';
 import '../onboarding/onboarding_screen.dart';
@@ -277,9 +278,8 @@ class _SettingsTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 15),
         child: Row(children: [
@@ -407,9 +407,8 @@ class _FaqItem extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          GestureDetector(
+          PressableScale(
             onTap: onTap,
-            behavior: HitTestBehavior.opaque,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(children: [
@@ -480,11 +479,10 @@ class _CategoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = Color(category.colorValue);
-    return GestureDetector(
+    return PressableScale(
       // Name, Farbe und Unterkategorien bearbeiten (EditCategoryScreen).
       onTap: () => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => EditCategoryScreen(category: category))),
-      behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
@@ -742,7 +740,8 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
               runSpacing: 12,
               children: [
                 for (final c in _palette)
-                  GestureDetector(
+                  PressableScale(
+                    scale: 0.88,
                     onTap: () => setState(() => _color = c),
                     child: Container(
                       width: 40, height: 40,
@@ -795,9 +794,9 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
                     ),
                   ),
                   const SizedBox(width: 10),
-                  GestureDetector(
+                  PressableScale(
+                    scale: 0.9,
                     onTap: () => _removeSub(i),
-                    behavior: HitTestBehavior.opaque,
                     child: Container(
                       width: 36, height: 36,
                       decoration: BoxDecoration(
@@ -810,9 +809,8 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
                   ),
                 ]),
               ),
-            GestureDetector(
+            PressableScale(
               onTap: _addSub,
-              behavior: HitTestBehavior.opaque,
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.symmetric(vertical: 11),
@@ -829,7 +827,8 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
               ),
             ),
             const SizedBox(height: 28),
-            GestureDetector(
+            PressableScale(
+              enabled: _name.text.trim().isNotEmpty && !_saving,
               onTap: _name.text.trim().isEmpty || _saving ? null : _save,
               child: Container(
                 padding: const EdgeInsets.symmetric(vertical: 15),
@@ -849,9 +848,9 @@ class _EditCategoryScreenState extends ConsumerState<EditCategoryScreen> {
             ),
             if (!_isNew) ...[
               const SizedBox(height: 11),
-              GestureDetector(
+              PressableScale(
+                enabled: !_saving,
                 onTap: _saving ? null : _delete,
-                behavior: HitTestBehavior.opaque,
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 13),
                   child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
@@ -903,7 +902,7 @@ class _DeleteCatDialog extends StatelessWidget {
             const SizedBox(height: 20),
             Row(children: [
               Expanded(
-                child: GestureDetector(
+                child: PressableScale(
                   onTap: () => Navigator.of(context).pop(false),
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -919,7 +918,7 @@ class _DeleteCatDialog extends StatelessWidget {
               ),
               const SizedBox(width: 10),
               Expanded(
-                child: GestureDetector(
+                child: PressableScale(
                   onTap: () => Navigator.of(context).pop(true),
                   child: Container(
                     padding: const EdgeInsets.symmetric(vertical: 14),
@@ -995,9 +994,8 @@ class _BackHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: () => Navigator.of(context).pop(),
-      behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -1016,9 +1014,8 @@ class _DashedButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
       child: Container(
         width: double.infinity,
         margin: const EdgeInsets.only(top: 12),

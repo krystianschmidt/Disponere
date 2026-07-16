@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/theme/app_palette.dart';
 import '../../core/theme/theme_controller.dart';
 import '../../core/theme/theme_l10n.dart';
+import '../../core/widgets/pressable_scale.dart';
 import '../../l10n/app_localizations.dart';
 
 /// Darstellung — Erscheinungsbild (6 Themes) + Akzentfarbe (6 Swatches).
@@ -115,9 +116,8 @@ class _ThemeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: onTap,
-      behavior: HitTestBehavior.opaque,
       child: Container(
         padding: const EdgeInsets.all(6),
         decoration: BoxDecoration(
@@ -236,7 +236,9 @@ class _AccentSwatch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
+      scale: 0.85,
+      enabled: onTap != null,
       onTap: onTap,
       child: Container(
         padding: const EdgeInsets.all(3),
@@ -260,9 +262,8 @@ class _BackHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return GestureDetector(
+    return PressableScale(
       onTap: () => Navigator.of(context).pop(),
-      behavior: HitTestBehavior.opaque,
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 8),
         child: Row(mainAxisSize: MainAxisSize.min, children: [

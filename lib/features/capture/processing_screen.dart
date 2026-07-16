@@ -4,6 +4,7 @@ import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/core/theme/app_palette.dart';
+import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -13,14 +14,15 @@ import 'result_screen.dart';
 
 /// Voller Ladeschirm (Transkribieren → Bereinigen → Sortieren →
 /// Zusammenfassen). Der Fortschritt selbst lebt in [activeJobProvider] —
-/// dieser Screen ist nur seine Anzeige und überlebt daher „Minimieren"
-/// (Navigator.pop) unbeschadet: die Pipeline läuft im Hintergrund weiter.
+/// dieser Screen ist nur die Anzeige EINES Jobs und überlebt daher
+/// „Minimieren" (Navigator.pop) unbeschadet: die Pipeline läuft im
+/// Hintergrund weiter, weitere Aufnahmen reihen sich als Queue dahinter.
 ///
 /// Zwei Aufruf-Arten:
 /// - Frisch gestartet: genau EINE Quelle ([audioPath] ODER [rawText])
-///   angeben — startet einen neuen Job.
-/// - Wiedereröffnet (Tipp auf die Job-Karte in Home/Journal): beide `null`,
-///   zeigt nur den laufenden [activeJobProvider]-Zustand an.
+///   angeben — reiht einen neuen Job ein und zeigt ihn.
+/// - Wiedereröffnet (Tipp auf eine Job-Karte in Home/Journal): [jobId]
+///   angeben — zeigt genau diesen Job.
 class ProcessingScreen extends ConsumerStatefulWidget {
   const ProcessingScreen({
     super.key,
@@ -28,6 +30,7 @@ class ProcessingScreen extends ConsumerStatefulWidget {
     this.rawText,
     this.restrictCategoryId,
     this.restrictSubcategory,
+    this.jobId,
   }) : assert(audioPath == null || rawText == null,
             'Nicht audioPath UND rawText zugleich angeben');
 
@@ -40,6 +43,9 @@ class ProcessingScreen extends ConsumerStatefulWidget {
   /// Optionale Unterkategorie der Beschränkung — auf die zugeordneten Statements.
   final String? restrictSubcategory;
 
+  /// Wiedereröffnung: die anzuzeigende Job-ID (statt einen neuen zu starten).
+  final String? jobId;
+
   @override
   ConsumerState<ProcessingScreen> createState() => _ProcessingScreenState();
 }
@@ -48,6 +54,11 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     with SingleTickerProviderStateMixin {
   late final AnimationController _spinCtrl;
   bool _navigatedToResult = false;
+
+  /// Der Job, den dieser Screen anzeigt. Bei frischem Start wird er in
+  /// [initState] synchron eingereiht (garantiert vorhanden — kein Datenverlust,
+  /// egal wie schnell minimiert wird); bei Wiedereröffnung = [widget.jobId].
+  String? _jobId;
 
   // Sobald der Nutzer minimiert hat, ist diese Screen-Instanz „tot": ihre
   // Route ist bereits am Zurückgehen (pop läuft, Element bleibt während der
@@ -63,18 +74,32 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     _spinCtrl = AnimationController(
         vsync: this, duration: const Duration(milliseconds: 1100))
       ..repeat();
-    if (widget.audioPath != null || widget.rawText != null) {
-      // Controller-Referenz JETZT sichern (synchron, garantiert mounted) — der
-      // eigentliche Start darf NICHT am mounted-Status dieses Screens hängen:
-      // minimiert der Nutzer noch während des Anlauf-Delays (Navigator.pop
-      // VOR dem `await` unten), darf die Aufnahme nicht lautlos verloren gehen
-      // (das ist der ganze Sinn von „Minimieren" — der Job startet unabhängig
-      // vom Screen). Ein `mounted`-Guard hier wäre ein Rückfall in die alte
-      // Architektur, in der der Ladeprozess am Screen hing.
+    if (widget.jobId != null) {
+      _jobId = widget.jobId;
+    } else if (widget.audioPath != null || widget.rawText != null) {
+      // Einreihen erst NACH dem Frame (Riverpod verbietet Provider-Änderungen
+      // während das Widget baut). Der Callback feuert noch im selben Frame —
+      // also bevor der Nutzer minimieren kann — und die Controller-Referenz ist
+      // synchron gesichert, sodass das Einreihen NICHT am mounted-Status hängt:
+      // die Aufnahme geht auch dann nicht verloren, wenn sofort minimiert wird.
       final controller = ref.read(activeJobProvider.notifier);
-      WidgetsBinding.instance.addPostFrameCallback((_) => _start(controller));
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final id = controller.enqueue(
+          audioPath: widget.audioPath,
+          rawText: widget.rawText,
+          restrictCategoryId: widget.restrictCategoryId,
+          restrictSubcategory: widget.restrictSubcategory,
+        );
+        if (mounted) setState(() => _jobId = id);
+      });
     }
   }
+
+  /// Frischer Start, bei dem das Einreihen (post-frame) noch aussteht?
+  bool get _pendingFreshStart =>
+      _jobId == null &&
+      widget.jobId == null &&
+      (widget.audioPath != null || widget.rawText != null);
 
   @override
   void dispose() {
@@ -82,16 +107,11 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     super.dispose();
   }
 
-  Future<void> _start(ActiveJobController controller) async {
-    // Seitenübergang erst flüssig auslaufen lassen, bevor die schwere
-    // Transkription den Thread belastet — sonst ruckelt der Wechsel.
-    await Future<void>.delayed(const Duration(milliseconds: 400));
-    await controller.start(
-      audioPath: widget.audioPath,
-      rawText: widget.rawText,
-      restrictCategoryId: widget.restrictCategoryId,
-      restrictSubcategory: widget.restrictSubcategory,
-    );
+  ActiveJob? _job(List<ActiveJob> jobs) {
+    for (final j in jobs) {
+      if (j.id == _jobId) return j;
+    }
+    return null;
   }
 
   Future<void> _goToResult(ActiveJob job) async {
@@ -99,7 +119,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     final recResult = await repo.getRecording(job.recordingId!);
     if (!mounted) return;
     if (recResult.isErr) {
-      ref.read(activeJobProvider.notifier).setError(recResult.error);
+      ref.read(activeJobProvider.notifier).setError(job.id, recResult.error);
       return;
     }
     final restrictCategory = job.restrictCategoryId == null
@@ -108,6 +128,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ResultScreen(
+          jobId: job.id,
           recording: recResult.value,
           statements: job.statements,
           categories: job.categories,
@@ -119,53 +140,67 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
 
   @override
   Widget build(BuildContext context) {
-    ref.listen<ActiveJob?>(activeJobProvider, (prev, next) {
+    ref.listen<List<ActiveJob>>(activeJobProvider, (prev, next) {
       if (_minimized) return;
-      if (next == null) {
+      // Frischer Start: bis das (post-frame) eingereihte Job-ID übernommen ist,
+      // hat dieser Screen noch keinen Job adoptiert — nicht reagieren (sonst
+      // würde die enqueue-Benachrichtigung, die noch VOR `setState(_jobId=…)`
+      // synchron feuert, den Screen fälschlich als „Job weg" schließen).
+      if (_jobId == null) return;
+      final job = _job(next);
+      if (job == null) {
         // Job wurde von woanders verworfen/gespeichert (z. B. Discard aus dem
         // Ergebnis-Screen einer wiedereröffneten Karte) — Screen schließen.
         if (Navigator.of(context).canPop()) Navigator.of(context).pop();
         return;
       }
-      if (!_navigatedToResult && next.done && next.error == null) {
+      if (!_navigatedToResult &&
+          job.status == JobStatus.done &&
+          job.error == null) {
         _navigatedToResult = true;
-        unawaited(_goToResult(next));
+        unawaited(_goToResult(job));
       }
     });
 
-    final job = ref.watch(activeJobProvider);
+    final job = _job(ref.watch(activeJobProvider));
 
     if (job == null) {
-      if (widget.audioPath == null && widget.rawText == null) {
-        // Wiedereröffnet, aber kein Job (mehr) da — der Listener oben
-        // schließt den Screen gleich (Job wurde inzwischen woanders beendet).
-        return const SizedBox.shrink();
+      if (_pendingFreshStart) {
+        // Einreihen läuft (post-frame) — Platzhalter mit Schritt 0, statt
+        // einen leeren Frame aufblitzen zu lassen.
+        return _buildProcessing(
+            context,
+            ActiveJob(
+              id: '',
+              status: JobStatus.running,
+              isText: widget.rawText != null,
+              step: 0,
+              statements: const [],
+              categories: const [],
+            ));
       }
-      // Frischer Start: der Provider hat den Job im allerersten Frame noch
-      // nicht gesetzt (Anlauf-Delay läuft noch) — sofort mit Schritt 0
-      // zeigen, statt einen leeren Frame aufblitzen zu lassen.
-      return _buildProcessing(
-          context, step: 0, statements: const [], isText: widget.rawText != null);
+      // Wiedereröffnet, aber kein Job (mehr) da — der Listener oben schließt
+      // den Screen gleich (Job wurde inzwischen woanders beendet).
+      return const SizedBox.shrink();
     }
 
-    if (job.error != null) {
+    if (job.status == JobStatus.error) {
       return _ProcessingError(
         error: job.error.toString(),
         // Nur clear() — der Listener oben schließt den Screen reaktiv über
-        // den next==null-Zweig (ein zusätzliches Navigator.pop() hier würde
+        // den job==null-Zweig (ein zusätzliches Navigator.pop() hier würde
         // doppelt poppen, sobald der Listener ebenfalls reagiert).
-        onBack: () => ref.read(activeJobProvider.notifier).clear(),
+        onBack: () => ref.read(activeJobProvider.notifier).clear(job.id),
       );
     }
 
-    return _buildProcessing(
-        context, step: job.step, statements: job.statements, isText: job.isText);
+    return _buildProcessing(context, job);
   }
 
-  Widget _buildProcessing(BuildContext context,
-      {required int step, required List<Object> statements, required bool isText}) {
+  Widget _buildProcessing(BuildContext context, ActiveJob job) {
     final l10n = AppLocalizations.of(context)!;
-    final steps = stepLabels(l10n, isText: isText);
+    final steps = stepLabels(l10n, isText: job.isText);
+    final queued = job.status == JobStatus.queued;
 
     return Scaffold(
       backgroundColor: context.colors.bg,
@@ -186,19 +221,21 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
                     children: [
                       _Spinner(controller: _spinCtrl),
                       const SizedBox(height: 40),
-                      _StepList(currentStep: step, steps: steps),
+                      _StepList(currentStep: job.step, steps: steps),
                       const SizedBox(height: 40),
-                      statements.isNotEmpty
-                          ? Text(
-                              l10n.statementsSorted(statements.length),
-                              style: TextStyle(
-                                  fontSize: 13, color: context.colors.accent),
-                            )
-                          : Text(
-                              l10n.allLocalHint,
-                              style: TextStyle(
-                                  fontSize: 13, color: context.colors.textDim),
-                            ),
+                      Text(
+                        queued
+                            ? l10n.jobQueuedSubtitle
+                            : job.statements.isNotEmpty
+                                ? l10n.statementsSorted(job.statements.length)
+                                : l10n.allLocalHint,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                            fontSize: 13,
+                            color: !queued && job.statements.isNotEmpty
+                                ? context.colors.accent
+                                : context.colors.textDim),
+                      ),
                     ],
                   ),
                 ),
@@ -225,8 +262,9 @@ class _MinimizeHeader extends StatelessWidget {
       padding: const EdgeInsets.only(top: 6),
       child: Row(
         children: [
-          GestureDetector(
+          PressableScale(
             key: const Key('minimizeButton'),
+            scale: 0.9,
             onTap: onMinimize,
             child: Container(
               width: 38,
