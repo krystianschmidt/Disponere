@@ -38,7 +38,7 @@ const bool kAutoTasks =
 /// Build-Tag — menschenlesbares Etikett, WAS dieser Build enthält. Bei jedem
 /// Build mit relevanten Änderungen hochzählen. Wird im Log UND auf der Startseite
 /// angezeigt (zusammen mit [kBuildTime]).
-const String kBuildTag = '2026-07-14.44 (Markdown-Export/Teilen: Bereinigt-Tab → Markdown → "Markdown teilen" exportiert den Eintrag als .md über das System-Teilen-Sheet (share_plus). Enthält AP-0 (stabile User-ID + Migration), AP-1 (Crypto-Layer, geräteverifiziert) und AP-2 (E2EE-Decorator, isoliert, noch nicht live). Deutsch byte-identisch, keine Pipeline-/Klassifikations-Änderung)';
+const String kBuildTag = '2026-07-15.45 (Ladeprozess minimieren: Verarbeitung/Ergebnis lassen sich wegtippen (Minimieren-Button), Pipeline läuft in activeJobProvider weiter; Home/Journal zeigen währenddessen eine Job-Karte ("Zuletzt"/"Gerade eben") mit Spinner → "Fertig · Bereit zur Ansicht". Enthält AP-0 (stabile User-ID + Migration), AP-1 (Crypto-Layer, geräteverifiziert) und AP-2 (E2EE-Decorator, isoliert, noch nicht live). Deutsch byte-identisch, keine Pipeline-/Klassifikations-Änderung)';
 
 /// Build-ZEITSTEMPEL — der TRUST-ANKER für „welcher Build läuft?". Wird beim
 /// Bauen automatisch injiziert:

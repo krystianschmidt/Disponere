@@ -6,8 +6,8 @@
 > **Vollständiges Arbeitsprotokoll Phase 0/1** (jede Runde, verworfene Ansätze, Geräte-Befunde):
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
-**Letztes Update:** 2026-07-14 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-14.44` · **300 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-16 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
+**Basis-Build:** `2026-07-15.45` (noch nicht am Gerät getestet) · **303 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
@@ -121,6 +121,50 @@ das System-Teilen-Sheet (`share_plus`; Datei `disponere-<datum>.md`). Neben dem 
 Plattform-Kanal. 1 neuer Widget-Test (Sharer bekommt Markdown + `.md`-Name), +1 ARB-Key
 `shareMarkdown` in allen 6 Sprachen. **300 Host-Tests grün.** **Am Gerät bestätigt** (Build `.44`,
 2026-07-14: Teilen-Sheet öffnet mit der `.md`). Edit-Modus damit final abgeschlossen.
+
+## Ladeprozess minimieren (2026-07-15) — Design `Ladeprozess Minimieren.dc.html`
+
+Der volle Ladeschirm (Transkribieren → Bereinigen → Sortieren → Zusammenfassen) lässt sich jetzt
+wegtippen („Minimieren"), während die Pipeline im Hintergrund weiterläuft — bisher blockierte
+`ProcessingScreen` die Navigation vollständig (im Code als `TODO(perf)` vermerkt).
+- **Fortschritt lebt jetzt in `activeJobProvider`** ([lib/core/di/active_job_provider.dart](../lib/core/di/active_job_provider.dart),
+  `ActiveJob`/`ActiveJobController`) statt im `State` von `ProcessingScreen` — überlebt daher
+  `Navigator.pop`. `ProcessingScreen` ist nur noch seine Anzeige (plus ein synchroner Schritt-0-
+  Fallback fürs allererste Frame, bevor der Provider seedet).
+  `ResultScreen` bekommt denselben Minimieren-Button im Header; Speichern/Speichern & bearbeiten/
+  Verwerfen räumen den Job danach ab (`.clear()`).
+- **Job-Karte** (`JobCard` in [journal_screen.dart](../lib/features/journal/journal_screen.dart)) ersetzt
+  in Home den „Zuletzt"-Slot und erscheint im Journal oben unter „Gerade eben" — Spinner + Stufenname
+  während der Verarbeitung, Haken + „Fertig · Bereit zur Ansicht" danach; Tippen öffnet den
+  Ladeschirm (läuft noch) bzw. direkt das Ergebnis (fertig).
+  `journalEntriesProvider` filtert dabei jetzt auf `status == done` — das Rohtranskript wird zwar
+  sofort persistiert (Pipeline-Kontrakt), soll aber erst als Eintrag erscheinen, wenn die Pipeline
+  durchgelaufen ist (vorher unsichtbar, weil `ProcessingScreen` die Navigation blockierte; jetzt
+  durch Minimieren real erreichbar).
+- **Nicht abgedeckt (TODO im Code):** ein zweiter Job während einer noch läuft (z. B. Aufnahme
+  starten, obwohl eine minimierte noch verarbeitet) wird nicht eingereiht — der neue Start ersetzt
+  den alten stillschweigend; die alte Pipeline bricht beim Abbruch der Subscription ab (Rohtranskript
+  bleibt als Datenleiche in der DB, taucht aber wegen des Status-Filters nirgends auf).
+- **Visueller Abgleich gegen das Mockup** (Golden-Screenshots mit echter `HankenGrotesk`-Schrift,
+  danach wieder entfernt — kein Teil der Suite) deckte zwei echte Bugs auf, beide gefixt:
+  (1) `_ResultHeader` überlief bei realistischem Datum, weil der Minimieren-Button der Zeile Platz
+  wegnahm — jetzt bleibt „NEUER EINTRAG" (kurz, konstant) immer voll sichtbar, das variable Datum
+  weicht mit Ellipsis aus (`Flexible`, richtige Priorität). (2) **Der eigentliche Kern-Bug:**
+  `ProcessingScreen._start()` hatte noch einen `mounted`-Guard aus der alten Architektur — minimierte
+  der Nutzer INNERHALB des 400-ms-Anlauf-Delays, brach der Start lautlos ab, die Aufnahme ging
+  komplett verloren (nie transkribiert, nie gespeichert). Fix: die `ActiveJobController`-Referenz wird
+  synchron in `initState` gesichert und der Start hängt nicht mehr am Mounted-Status. Zusätzlich fing
+  ein `_minimized`-Flag ab, dass `ref.listen` während der Pop-Exit-Transition (Element bleibt
+  gemountet, bis die Animation fertig ist) noch einmal feuert und den bereits verlassenen Screen per
+  `pushReplacement` auf ResultScreen umzulenken versucht. `allLocalHint` bekam dabei den vollen
+  Mockup-Text („… du kannst währenddessen weitermachen.") in allen 6 Sprachen.
+- **Tests:** `test/features/minimize_test.dart` (neu, 2 Tests) — deckt genau den Kern-Bug oben ab
+  (Minimieren vor dem Anlauf-Delay lässt die Pipeline trotzdem bis `PipelineDone` durchlaufen) sowie
+  den `journalEntriesProvider`-Status-Filter. Bestehender `test/features/typing_test.dart`-Flow
+  (Tippen → ProcessingScreen → ResultScreen) unverändert grün. **303 Host-Tests grün** (+4 Crypto
+  Skip). 5 neue ARB-Keys in allen 6 Sprachen (`minimizeAction`, `jobDoneTitle`, `jobDoneSubtitle`,
+  `jobActiveSubtitle`, `justNowLabel`) + `allLocalHint`-Copy-Update.
+- **Noch offen:** Geräte-Test steht aus (Build `.45` noch nicht installiert/geprüft).
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

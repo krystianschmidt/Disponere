@@ -7,6 +7,7 @@ import 'package:disponere/data/repository/powersync_journal_repository.dart';
 import 'package:disponere/data/transcription/sherpa_transcription_service.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/journal_entry.dart';
+import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/task.dart';
 import 'package:disponere/domain/services/classifier.dart';
 import 'package:disponere/domain/services/cleanup_service.dart';
@@ -46,11 +47,19 @@ final pipelineProvider = Provider<JournalPipeline>((ref) {
   );
 });
 
-/// Timeline-Stream: eine Aufnahme = ein Eintrag (mit Kategorien).
+/// Timeline-Stream: eine Aufnahme = ein Eintrag (mit Kategorien). Noch nicht
+/// fertig verarbeitete Aufnahmen (Status != done) werden herausgefiltert —
+/// das Rohtranskript wird schon vor Cleanup/Klassifikation persistiert
+/// (Pipeline-Kontrakt), soll aber erst als Eintrag erscheinen, wenn die
+/// Pipeline durchgelaufen ist. Solange läuft sie sichtbar als Job-Karte
+/// (`activeJobProvider`, „Ladeprozess minimieren").
 final journalEntriesProvider =
     StreamProvider.autoDispose<List<JournalEntry>>((ref) {
   final repo = ref.watch(repositoryProvider);
-  return repo.watchJournalEntries(userId: ref.watch(currentUserIdProvider));
+  return repo
+      .watchJournalEntries(userId: ref.watch(currentUserIdProvider))
+      .map((entries) =>
+          entries.where((e) => e.recording.status == ProcessingStatus.done).toList());
 });
 
 final categoriesListProvider = FutureProvider<List<Category>>((ref) async {
