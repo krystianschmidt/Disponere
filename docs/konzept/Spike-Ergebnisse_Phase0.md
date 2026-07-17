@@ -8,8 +8,11 @@ aussieht, wie er aussieht, liest das hier.
 Referenzgerät aller Messungen: **Samsung Galaxy S9 (SM-G960F, Exynos 9810,
 Android 10 / API 29)** — bewusst ein schwaches, älteres Gerät.
 
-Die ausführbaren Spikes leben in [`lib/features/spikes/`](../../lib/features/spikes/)
-und dienen Phase 1 als Referenz-Implementierung.
+Die ausführbaren Spikes lebten in `lib/features/spikes/` und dienten Phase 1 als
+Referenz-Implementierung; **entfernt 2026-07-15** (Store-Prep-Aufräumen, versteckter
+Dev-Zugang in `home_screen` mit ausgebaut) — die verifizierte Referenz sind jetzt die
+realen Implementierungen `lib/data/classifier/embedding_classifier.dart` und
+`lib/data/transcription/sherpa_transcription_service.dart`.
 
 > **Update (2026-06-27) — was sich seit Phase 0 geändert hat:** Der Geräte-Floor
 > wurde auf **Android 12+** angehoben (der S9 war der De-Risk-Boden, nicht das
@@ -24,7 +27,7 @@ und dienen Phase 1 als Referenz-Implementierung.
 > NICHT das LLM**, sondern die Pipeline **extraktiv** aus den eingeordneten Sätzen
 > (Qwen 1.5B halluziniert Stichpunkte). Schrift **lokal gebündelt** (kein
 > google_fonts/Netz). Cleanup-Prompt **strikt wörtlich** (gegen Faktverzerrung).
-> Lebender Stand: [STATUS.md](STATUS.md).
+> Lebender Stand: [STATUS.md](../STATUS.md).
 >
 > Die folgenden Spike-Ergebnisse sind die **historische Momentaufnahme auf dem S9**;
 > sie bleiben als Begründung erhalten.

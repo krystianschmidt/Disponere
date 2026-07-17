@@ -7,7 +7,7 @@
 > Umgesetzte Modelle weichen von den hier genannten Kandidaten ab: STT **Whisper
 > small**, Cleanup **Qwen 2.5 1.5B**, Embeddings **intfloat/multilingual-e5-base**
 > (ONNX int8; nicht e5-small — small zu schwach, large gemessen schlechter).
-> Aktueller Stand: [STATUS.md](STATUS.md) · Tech-Stack: [../CLAUDE.md](../../CLAUDE.md).
+> Aktueller Stand: [STATUS.md](../STATUS.md) · Tech-Stack: [../CLAUDE.md](../../CLAUDE.md).
 
 ---
 

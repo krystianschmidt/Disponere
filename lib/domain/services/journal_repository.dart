@@ -19,12 +19,19 @@ abstract interface class JournalRepository {
   Future<Result<List<Statement>>> getStatementsForRecording(String recordingId);
   /// Ändert Kategorie (und Unterkategorie) einer Textstelle. Ein Kategoriewechsel
   /// setzt die Unterkategorie neu — `subcategory: null` = ohne Unterkategorie.
+  // TODO(phase2): Aktuell KEIN Produktions-Aufrufer — der Bearbeiten-Modus
+  //   persistiert Kategorie-Korrekturen über saveStatement (voller Rebuild).
+  //   Vorgesehen für die Statement-Ebene-Unterkategorie-Auto-Zuordnung; nur
+  //   durch Tests abgedeckt. Verdrahten oder mit watchStatements entfernen.
   Future<Result<void>> updateStatementCategory(
     String statementId,
     String categoryId, {
     required bool userConfirmed,
     String? subcategory,
   });
+  // TODO(phase2): Aktuell KEIN Produktions-Aufrufer — die Detail-UI liest
+  //   Statements über getStatementsForRecording. Vorgesehen für einen
+  //   kategorie-gefilterten Live-Stream; nur durch Tests abgedeckt.
   Stream<List<Statement>> watchStatements({String? categoryId, String? userId});
 
   /// Entfernt EINE Kategorie-Zuordnung (Statement) — Bearbeiten-Modus:
