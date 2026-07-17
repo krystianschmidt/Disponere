@@ -1,7 +1,7 @@
 # Design-Parität — Mockup ([Stimme.dc.html](../../Stimme.dc.html)) vs. App
 
 > Screen-für-Screen-Abgleich: Was ist umgesetzt, was weicht ab, was fehlt (mit
-> Grund). Wird bei UI-Arbeit fortgeschrieben. Stand: **2026-07-08**.
+> Grund). Wird bei UI-Arbeit fortgeschrieben. Stand: **2026-07-16**.
 >
 > Legende: ✅ deckt sich · 🟡 teilweise/Abweichung · ⛔ Platzhalter/fehlt (mit Grund).
 

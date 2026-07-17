@@ -11,7 +11,7 @@
 > Die **Summary erzeugt die Pipeline extraktiv** aus den eingeordneten Sätzen — das LLM
 > liefert nur `cleaned` (Qwen 1.5B halluziniert Stichpunkte). Schrift **lokal gebündelt**
 > (kein google_fonts). Aktuelle Versionen: `record ^7.1.0`, `sherpa_onnx ^1.10.30`.
-> Lebender Stand: [STATUS.md](STATUS.md) · [../CLAUDE.md](../../CLAUDE.md).
+> Lebender Stand: [STATUS.md](../STATUS.md) · [../CLAUDE.md](../../CLAUDE.md).
 
 ---
 
@@ -408,9 +408,10 @@ final segs = segments.isEmpty ? [cleaned] : segments;
 > **Umgesetzte Wahl (Spike 3):** `embed()` = **multilingual-e5-small (ONNX int8)** via
 > `onnxruntime` + `dart_sentencepiece_tokenizer` (XLM-R `tokenizer.json`). Pipeline:
 > tokenisieren → ONNX → **Mean-Pooling mit Maske** → **L2-Norm**. e5-Präfixe:
-> Aussage `query: …`, Kategorie `passage: …`. Lauffähige Referenz:
-> [`lib/features/spikes/spike3_embed.dart`](../../lib/features/spikes/spike3_embed.dart).
-> Bei L2-normalisierten Vektoren ist Cosine = Dot-Produkt.
+> Aussage `query: …`, Kategorie `passage: …`. Der Spike-Code (`spike3_embed.dart`) ist
+> **seit 2026-07-15 entfernt** (Store-Prep-Aufräumen); reale, verifizierte Referenz ist
+> [`lib/data/classifier/embedding_classifier.dart`](../../lib/data/classifier/embedding_classifier.dart)
+> (hochskaliert auf e5-**base**, s. u.). Bei L2-normalisierten Vektoren ist Cosine = Dot-Produkt.
 
 ```dart
 // domain/services/classifier.dart

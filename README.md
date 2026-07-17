@@ -18,8 +18,9 @@ durchgehende Kette reden → farbige Timeline läuft on-device, verschlüsselt, 
 Markdown-Export), Aufgaben-Tab, Kategorien, Live-Transkript, Mehrsprachigkeit (6),
 und das **E2EE-Fundament** — stabile User-ID (AP-0), Crypto-Layer libsodium (AP-1,
 geräteverifiziert), verschlüsselnde Repository-Grenze (AP-2, isoliert). Das
-self-hostbare Sync-Backend ist geplant ([`self-host/`](self-host/README.md), AP-3);
-offen sind Sync live schalten (AP-4), Recovery-/Kopplungs-UX (AP-5/6).
+self-hostbare Sync-Backend ist geplant + als Bundle gebaut ([`self-host/`](self-host/README.md), AP-3);
+das Client-Gerüst dafür (`SupabaseConnector`) ist vorgebaut, aber noch nicht live. Offen sind
+Sync live schalten (AP-4), Recovery-/Kopplungs-UX (AP-5/6).
 
 Aktueller On-Device-Stack (dimensioniert auf Mittelklasse ab ~2021, Android 12+):
 

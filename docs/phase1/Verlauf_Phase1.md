@@ -362,7 +362,7 @@ verdichtet den bereinigten Text, eingeordnete Segmente bevorzugt — CLAUDE.md-R
 um echte Sprache ergänzt (guter Schlaf/ins Bett → Gesundheit; Geschäftsidee/selbstständig → Arbeit; Familien-
 Hilfe → Familie) — zwei weitere Centroid-Experimente **gemessen und verworfen** (Whack-a-mole an der Marge);
 (4) **die 3 echten Geräte-Transkripte sind jetzt Fixtures** (`real_suite.py` CHAIN „GERÄT 1–3" + 4 GOLD-Sätze)
-— der PC spiegelt ab jetzt die Handy-Realität. **Neu:** [Pipeline-Kontrakt](konzept/Pipeline-Kontrakt.md) im
+— der PC spiegelt ab jetzt die Handy-Realität. **Neu:** [Pipeline-Kontrakt](../konzept/Pipeline-Kontrakt.md) im
 Repo (Zielbild pro Stufe; 2 offene Abweichungen dokumentiert: e5 statt EmbeddingGemma, statements statt
 entry_categories). **Ergebnis:** Gold **58/60 (96,7 %) / Neutral 24/24 (100 %)** auf dem 60er-Set; Kette
 **16/19** inkl. **aller 3 Geräte-Fälle ✓**; quality_suite 0 harte Fehler. **Plus kritischer Update-Fix:**
@@ -441,7 +441,7 @@ neuer Echo-Schutz-Check in `quality_suite.py`.
 `scratchpad/requirements.txt` + Ollama. **Am Gerät bleibt nur noch: Transkription (STT) + Bestätigungs-Lauf.**
 
 **Aktueller Fokus:** Phase 1 ist funktional komplett; **einziges offenes Gate = die
-[Qualitätsprüfung am Gerät](phase1/Qualitaetspruefung_Phase1.md)** (Testhandy fehlt gerade). Solange läuft
+[Qualitätsprüfung am Gerät](Qualitaetspruefung_Phase1.md)** (Testhandy fehlt gerade). Solange läuft
 **Phase 2, alles was geräte-unabhängig geht** — beginnend mit dem vollen Bearbeiten-Modus (löst die
 zurückgestellte Kategorie-Korrektur ein). Sync/E2EE/QR/Live-Transkript brauchen Gerät bzw. Backend
 und bleiben für die Geräte-Session. **Live-Transkript wurde offiziell auf Phase 2 verschoben.**
@@ -475,7 +475,7 @@ und bleiben für die Geräte-Session. **Live-Transkript wurde offiziell auf Phas
   zusammen mit der Qualitäts-/Geräte-Session machen. Kontext als `TODO(theming)` im Code festgehalten.
 
 **Konsolidierung/Audit (2026-07-05):**
-- **Design-Abgleich** dokumentiert: [Design-Parity.md](design/Design-Parity.md) — Screen-für-Screen Mockup
+- **Design-Abgleich** dokumentiert: [Design-Parity.md](../design/Design-Parity.md) — Screen-für-Screen Mockup
   vs. App (umgesetzt/Abweichung/fehlt + Grund + Refactor-Kandidaten). In CLAUDE.md verlinkt.
 - **Einstellungen** ans Mockup angeglichen: gruppierte Abschnitte (Privacy-Banner, Darstellung/
   Verarbeitung/Daten&Sicherheit/Hilfe), Info-Zeilen (Sprache/KI-Modell/Verschlüsselung „An"/Speicher).
@@ -601,7 +601,7 @@ Transkript weiterhin Platzhalter. Danach die geplante **ausgiebige Qualitätspr�
 - **Tests erweitert**: Widget-Tests für die neue Journal-Karte (`test/features/journal_card_test.dart`)
   + Unit-Tests für den LLM-Summary-Guard (`looksGerman`, `parseBullets` — das Netz gegen das
   „plötzlich Englisch"-Problem). Gesamt **51 Tests grün**, analyze sauber.
-- **Abnahme-Plan geschrieben**: [Qualitaetspruefung_Phase1.md](phase1/Qualitaetspruefung_Phase1.md) — Geräte-
+- **Abnahme-Plan geschrieben**: [Qualitaetspruefung_Phase1.md](Qualitaetspruefung_Phase1.md) — Geräte-
   Prozedur (Gold-Set-Lauf, End-to-End-Aufnahmen), DoD-Checkliste, offene Punkte, Sign-off.
 
 **Zuvor erledigt:**
@@ -618,7 +618,7 @@ Transkript weiterhin Platzhalter. Danach die geplante **ausgiebige Qualitätspr�
 - Ellipsen-Satz-Split-Bug + deterministischer Füllwort-Nachfilter (beide Unit-getestet).
 
 **Nächster Schritt:** **Ausgiebige Qualitätsprüfung am Gerät** nach
-[Qualitaetspruefung_Phase1.md](phase1/Qualitaetspruefung_Phase1.md) — sobald das Testhandy verfügbar ist.
+[Qualitaetspruefung_Phase1.md](Qualitaetspruefung_Phase1.md) — sobald das Testhandy verfügbar ist.
 Alles Geräte-Unabhängige ist erledigt (Bugfixes, LLM-Summary, Journal-Redesign, Renames, Log-Gating,
 erweiterte Tests, Abnahme-Plan). Am Gerät bleibt: Gold-Set-Lauf (echter e5-Classifier), End-to-End-
 Aufnahmen gegen die DoD-Checkliste, ggf. Classifier-Feintuning („Ich bin gespannt"→Alltag), dann

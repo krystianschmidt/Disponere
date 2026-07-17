@@ -1,7 +1,7 @@
 # Implementierung Phase 2 — Multi-Device + E2EE (+ voller Edit-Modus)
 
 > **Für die Session, die Phase 2 startet:** Lies zuerst [CLAUDE.md](../../CLAUDE.md)
-> (auto-geladen), dann [STATUS.md](STATUS.md) für den lebenden Stand, dann dieses
+> (auto-geladen), dann [STATUS.md](../STATUS.md) für den lebenden Stand, dann dieses
 > Dokument. Es beschreibt *was* Phase 2 baut, *in welcher Reihenfolge* und *welche
 > Fallen den Stack betreffen*. Voraussetzung: **Phase 1 ist per Definition of Done
 > abgenommen** (durchgehender On-Device-Loop, verschlüsselt, offline).
@@ -430,9 +430,9 @@ Zweitgerät mit altem Schema.
 
 - [CLAUDE.md](../../CLAUDE.md) — Tech-Stack, harte Regeln, Phasenplan (auto-geladen)
 - [docs/Implementierung_Phase0-1_Lokaler-MVP.md](../phase1/Implementierung_Phase0-1_Lokaler-MVP.md) — das Fundament, auf das Phase 2 aufsetzt (Datenmodell Teil 3, DB/SQLCipher Teil 4, `JournalRepository` Teil 2, DoD Teil 11)
-- [docs/STATUS.md](STATUS.md) — lebender Arbeitsstand
+- [docs/STATUS.md](../STATUS.md) — lebender Arbeitsstand
 - [docs/Uebergabe_Phase1.md](../phase1/Uebergabe_Phase1.md) — Phase-1-Snapshot, native-`.so`-Fallen (§6 direkt relevant für `sodium_libs`)
-- [docs/Konzept_KI-Sprachtagebuch_Plan.md](Konzept_KI-Sprachtagebuch_Plan.md) — §5 Datenschutzkonzept, §10 E2EE-Ansatz/Risiken
+- [docs/Konzept_KI-Sprachtagebuch_Plan.md](../konzept/Konzept_KI-Sprachtagebuch_Plan.md) — §5 Datenschutzkonzept, §10 E2EE-Ansatz/Risiken
 - [docs/Spike-Ergebnisse_Phase0.md](../konzept/Spike-Ergebnisse_Phase0.md) — warum der Stack so ist
 
 > **Bei Phase-2-Start:** neuen `docs/Uebergabe_Phase2.md`-Snapshot anlegen (analog

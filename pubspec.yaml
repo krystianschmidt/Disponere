@@ -32,7 +32,6 @@ dependencies:
   uuid: ^4.4.0
   path_provider: ^2.1.4
   path: ^1.9.0
-  collection: ^1.18.0
 
   # STT on-device: sherpa_onnx (Whisper small)
   sherpa_onnx: ^1.10.30

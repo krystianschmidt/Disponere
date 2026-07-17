@@ -14,7 +14,7 @@ Stand: 2026-06-26 · `flutter analyze` sauber · Unit-Test grün.
 > **e5-base** (nicht e5-small), **Classifier-Marge 0.004**, **Summary extraktiv**
 > (kein LLM), Schrift **lokal gebündelt** (kein google_fonts), `record ^7.1.0`,
 > `sherpa_onnx ^1.10.30`, Deploy per `flutter run --release` (Debug OOMt). Lebender
-> Stand: [STATUS.md](STATUS.md).
+> Stand: [STATUS.md](../STATUS.md).
 
 ---
 
@@ -191,7 +191,7 @@ Voll in [CLAUDE.md](../../CLAUDE.md); die wichtigsten beim Coden:
 - [CLAUDE.md](../../CLAUDE.md) — Tech-Stack, harte Regeln, Phasenplan (auto-geladen)
 - [docs/Spike-Ergebnisse_Phase0.md](../konzept/Spike-Ergebnisse_Phase0.md) — **warum** der Stack so ist (e5-Pivot, native libs, Qualität vs. Geräte)
 - [docs/Implementierung_Phase0-1_Lokaler-MVP.md](Implementierung_Phase0-1_Lokaler-MVP.md) — Leitfaden mit Datenmodell, Pipeline-Code, UI-Screens, Teil 7 (Sortierung)
-- [docs/Konzept_KI-Sprachtagebuch_Plan.md](Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Datenschutz, Kategorien
+- [docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md](../konzept/Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Datenschutz, Kategorien
 - [README.md](../../README.md) — Überblick + Schnellstart
 
 ---

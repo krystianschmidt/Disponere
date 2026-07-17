@@ -7,7 +7,7 @@
 > [Implementierung_Phase2_MultiDevice-E2EE.md](Implementierung_Phase2_MultiDevice-E2EE.md);
 > dieses Dokument doppelt ihn nicht, es verortet den Stand.
 
-**Erstellt:** 2026-07-08 · **Aktualisiert:** 2026-07-13 · **Basis-Build:** `2026-07-13.43` · **Tests:** 291 grün · `flutter analyze` sauber
+**Erstellt:** 2026-07-08 · **Aktualisiert:** 2026-07-16 · **Basis-Build:** `2026-07-16.53` · **Tests:** 312 grün (+4 Crypto Host-skip) · `flutter analyze` sauber
 
 ---
 
@@ -52,6 +52,16 @@ Sync-/Krypto-/Kopplungs-Teil.
 **Edit-Modus komplett (AP-7 ✅):** Markdown-Ansicht + Kopieren + **Export/Teilen** als `.md` über das
 System-Teilen-Sheet (`share_plus`, Build `.44`). Damit ist der volle Edit-Modus fertig.
 
+**Danach, ohne AP-Bezug (Nutzerwunsch/Geräte-Feedback, Builds `.45`–`.53`):**
+- **Ladeprozess minimieren** — Verarbeiten/Ergebnis wegtippbar, Pipeline läuft in `activeJobProvider`
+  weiter statt am Screen-State zu hängen; Home/Journal zeigen währenddessen eine Job-Karte.
+- **Queue** — eine zweite Aufnahme während eine erste noch verarbeitet wird, überschreibt sie nicht
+  mehr (`ActiveJobController` hält `List<ActiveJob>` + Status queued/running/done/error).
+- **Journal-Mehrfachauswahl** — Langdruck startet Auswahl-Modus, Sammel-Löschen + Sammel-Teilen (eine `.md`).
+- **App-weites Press-Feedback** (`PressableScale`) + diverse Interaktions-Politur; Bugfix: neu
+  angelegte Aufgaben waren wegen eines alten `userId: 'local'`-Rests seit AP-0 nie sichtbar.
+- Details & Geräte-Befunde je Build: [../STATUS.md](../STATUS.md).
+
 ---
 
 ## 3. Was offen ist (die eigentliche Phase-2-Arbeit)
@@ -89,11 +99,17 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
    offen). Schema-Präfix `enc:v1:` → tolerantes Lesen von Alt-Klartext (additive Migration). **Nicht
    verdrahtet** (App läuft auf Klartext-Repo); Live-Flip + Bestands-Migration Klartext→Chiffrat mit AP-4.
    8 Host-Tests über In-Memory-Repo + `FakeContentCipher` (299 grün). `TODO(ap4)` im Repo.
-4. **AP-3 PowerSync-Backend** — ✅ **geplant** (2026-07-14; Provisionierung offen). Entschieden:
-   **voll self-hosted** (Postgres + GoTrue-Magic-Link + PostgREST + PowerSync, EU-VPS, Docker),
-   Sync-Rules nur über `user_id`, RLS `user_id = auth.uid()`. Client-Integration = managed-Supabase-
-   Pfad (nur URLs). Bauplan + DDL + Sync-Rules + Runbook: [AP3-Backend-Plan.md](AP3-Backend-Plan.md).
-5. **AP-4 Sync verdrahten** — `db.connect()`, `syncProvider`, Status-UI.
+4. **AP-3 PowerSync-Backend** — ✅ **geplant + Self-Host-Bundle gebaut** (2026-07-14/15;
+   Provisionierung durch den Nutzer offen). Entschieden: **voll self-hosted** (Postgres +
+   GoTrue-Magic-Link + PostgREST + PowerSync, EU-VPS, Docker), Sync-Rules nur über `user_id`, RLS
+   `user_id = auth.uid()`. Client-Integration = managed-Supabase-Pfad (nur URLs). Bauplan + DDL +
+   Sync-Rules + Runbook: [AP3-Backend-Plan.md](AP3-Backend-Plan.md). Portainer-ladbares Bundle
+   (Compose + Init-SQL + Sync-Rules + Caddy) liegt fertig unter [`../../self-host/`](../../self-host/README.md).
+5. **AP-4 Sync verdrahten** — ✅ **Client-Gerüst vorgebaut** (2026-07-15, ohne Infra): `SupabaseConnector`
+   ([lib/data/sync/supabase_connector.dart](../../lib/data/sync/supabase_connector.dart)) + `SyncConfig`
+   (dart-define-Guard, Default aus) + `supabase_flutter`. **Noch offen:** `db.connect()`-Verdrahtung
+   (`TODO(ap4)` in `database.dart`), E2EE-Decorator live schalten, Bestands-Migration Klartext→Chiffrat,
+   `syncProvider`/Status-UI — braucht die provisionierte Infra aus AP-3.
 6. **AP-5 Recovery- & Onboarding-UX** — Schlüssel-Backup/Wiederherstellung.
 7. **AP-6 QR-Gerätekopplung** — DEK-Transfer.
 8. **AP-7-Rest Markdown-Ansicht & Export** — ✅ **erledigt** (2026-07-14, Build `.44`): Export/Teilen
