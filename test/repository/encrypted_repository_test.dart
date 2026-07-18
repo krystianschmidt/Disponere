@@ -23,7 +23,9 @@ const _scheme = 'enc:v1:';
 Recording _rec(String id,
         {String user = 'u1',
         String raw = 'Büro Stress heute',
-        String? cleaned = 'Heute war Stress im Büro.'}) =>
+        String? cleaned = 'Heute war Stress im Büro.',
+        String? title = 'Stress im Büro',
+        bool titleConfirmed = false}) =>
     Recording(
       id: id,
       userId: user,
@@ -33,6 +35,8 @@ Recording _rec(String id,
       cleanedText: cleaned,
       summary: const [SummaryBullet(text: 'Stress im Büro', categoryId: 'c1')],
       status: ProcessingStatus.done,
+      title: title,
+      titleConfirmed: titleConfirmed,
     );
 
 Statement _stmt(String id, String recId,
@@ -70,6 +74,10 @@ void main() {
     expect(stored.rawTranscript, isNot(contains('Büro')));
     expect(stored.cleanedText, startsWith(_scheme));
     expect(stored.summary.single.text, startsWith(_scheme));
+    // Titel ist inhaltstragend → auch verschlüsselt; titleConfirmed Klartext.
+    expect(stored.title, startsWith(_scheme));
+    expect(stored.title, isNot(contains('Büro')));
+    expect(stored.titleConfirmed, isFalse);
     // Metadaten bleiben Klartext.
     expect(stored.userId, 'u1');
     expect(stored.summary.single.categoryId, 'c1');
@@ -79,6 +87,7 @@ void main() {
     final read = (await repo.getRecording('r1')).value;
     expect(read.rawTranscript, 'Büro Stress heute');
     expect(read.cleanedText, 'Heute war Stress im Büro.');
+    expect(read.title, 'Stress im Büro');
     expect(read.summary.single.text, 'Stress im Büro');
     expect(read.summary.single.categoryId, 'c1');
   });

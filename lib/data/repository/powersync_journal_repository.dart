@@ -25,8 +25,8 @@ class PowerSyncJournalRepository implements JournalRepository {
       await _db.execute(
         'INSERT OR REPLACE INTO recordings '
         '(id, user_id, created_at, updated_at, audio_path, raw_transcript, '
-        'cleaned_text, summary, status, language) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        'cleaned_text, summary, status, language, title, title_confirmed) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           r.id, r.userId,
           r.createdAt.toIso8601String(), r.updatedAt.toIso8601String(),
@@ -35,6 +35,8 @@ class PowerSyncJournalRepository implements JournalRepository {
           jsonEncode(r.summary.map((b) => b.toJson()).toList()),
           r.status.name,
           r.language,
+          r.title,
+          r.titleConfirmed ? 1 : 0,
         ],
       );
       return const Ok(null);
@@ -401,6 +403,8 @@ class PowerSyncJournalRepository implements JournalRepository {
           ProcessingStatus.done,
       // Altbestand (Spalte neu, NULL) ist deutsch.
       language: row['language'] as String? ?? 'de',
+      title: row['title'] as String?,
+      titleConfirmed: (row['title_confirmed'] as int? ?? 0) == 1,
     );
   }
 

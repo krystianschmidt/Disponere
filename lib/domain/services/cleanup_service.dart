@@ -48,5 +48,13 @@ abstract interface class CleanupService {
   Future<Result<List<String>>> extractTasks(List<String> cleanedSegments,
       {String language = 'de'});
 
+  /// Erzeugt einen sehr kurzen Titel (3–6 Wörter) für den Eintrag aus [text]
+  /// (verdichtete Kernaussagen oder Anfang des bereinigten Texts), in der
+  /// Sprache [language]. Fail-soft: `Err` bei Modellfehler ODER unbrauchbarer
+  /// Ausgabe (Guard: zu lang, übersetzt, Prompt-Echo). Die Pipeline lässt den
+  /// Titel dann null — die UI blendet die Titel-Zeile aus, es gibt bewusst
+  /// keinen Fallback-Text.
+  Future<Result<String>> title(String text, {String language = 'de'});
+
   Future<bool> isAvailable();
 }

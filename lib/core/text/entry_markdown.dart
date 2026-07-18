@@ -46,6 +46,11 @@ String buildEntryMarkdown({
   final time = timeHm(dt, language);
   final catNames = categories.map((c) => c.name).join(', ');
 
+  // Überschrift: der (LLM-generierte bzw. nutzer-editierte) Titel des Eintrags;
+  // ohne Titel das generische lokalisierte Label (bisheriges Verhalten).
+  final title = recording.title?.trim();
+  final heading = (title != null && title.isNotEmpty) ? title : labels.entry;
+
   final b = StringBuffer()
     ..writeln('---')
     ..writeln('${labels.date}: $date, $time${labels.timeSuffix}');
@@ -53,7 +58,7 @@ String buildEntryMarkdown({
   b
     ..writeln('---')
     ..writeln()
-    ..writeln('# ${labels.entry}')
+    ..writeln('# $heading')
     ..writeln();
 
   if (recording.summary.isNotEmpty) {
@@ -72,4 +77,37 @@ String buildEntryMarkdown({
   }
 
   return b.toString().trimRight();
+}
+
+/// Dateiname des Einzel-Exports: `disponere-<datum>[-<slug>].md` — der Slug
+/// kommt aus dem Titel (nur a-z0-9 und '-', max 40 Zeichen; Diakritika werden
+/// grob auf ASCII reduziert). Ohne (verwertbaren) Titel bleibt das bisherige
+/// Datums-Format. Rein textuell → host-testbar.
+String entryExportFileName(Recording recording) {
+  final date = recording.createdAt.toIso8601String().split('T').first;
+  final slug = _slugify(recording.title ?? '');
+  return slug.isEmpty ? 'disponere-$date.md' : 'disponere-$date-$slug.md';
+}
+
+String _slugify(String s) {
+  var t = s.toLowerCase();
+  // Häufige Diakritika der 6 App-Sprachen → ASCII (best-effort; alles
+  // Unbekannte fällt gleich unter [^a-z0-9]).
+  const map = {
+    'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss',
+    'á': 'a', 'à': 'a', 'â': 'a', 'ã': 'a', 'å': 'a',
+    'é': 'e', 'è': 'e', 'ê': 'e', 'ë': 'e',
+    'í': 'i', 'ì': 'i', 'î': 'i', 'ï': 'i',
+    'ó': 'o', 'ò': 'o', 'ô': 'o', 'õ': 'o',
+    'ú': 'u', 'ù': 'u', 'û': 'u', 'ñ': 'n', 'ç': 'c', 'œ': 'oe',
+  };
+  map.forEach((from, to) => t = t.replaceAll(from, to));
+  t = t
+      .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+      .replaceAll(RegExp(r'-{2,}'), '-')
+      .replaceAll(RegExp(r'^-+|-+$'), '');
+  if (t.length > 40) {
+    t = t.substring(0, 40).replaceAll(RegExp(r'-+$'), '');
+  }
+  return t;
 }

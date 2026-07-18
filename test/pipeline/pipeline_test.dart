@@ -4,6 +4,7 @@
 //   - Fail-per-Stufe: Cleanup-/Classify-Fehler verlieren keine Daten.
 //   - Eine Aufnahme = ein Eintrag-Paket (cleaned_text + summary am Recording).
 
+import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/pipeline/pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -11,6 +12,14 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/fakes.dart';
 import '../support/in_memory_repository.dart';
 import '../support/test_data.dart';
+
+/// Cleanup, das alle Stufen normal bedient, nur den Titel-Schritt scheitern
+/// lässt — für den Fail-per-Stufe-Test des Titels.
+class _TitleFailingCleanup extends FakeCleanupService {
+  @override
+  Future<Result<String>> title(String text, {String language = 'de'}) async =>
+      Err(StateError('Titel unbrauchbar'));
+}
 
 /// Pipeline laufen lassen und alle Events einsammeln.
 Future<List<PipelineEvent>> _run(
@@ -371,6 +380,44 @@ void main() {
       expect(task.text, contains('Stromrechnung'));
       expect(task.categoryId, categoryIdByName('Finanzen'));
       expect(task.recordingId, repo.recordings.single.id); // Herkunft
+    });
+
+    test('Titel landet als unbestätigter Vorschlag am Recording', () async {
+      final repo = InMemoryJournalRepository();
+      addTearDown(repo.dispose);
+      final pipeline = _pipeline(
+        transcription: FakeTranscriptionService.single(
+            'Heute war im Büro viel Stress.'),
+        cleanup: FakeCleanupService(scriptedTitle: 'Stress im Büro'),
+        classifier: KeywordClassifier(),
+        repo: repo,
+      );
+
+      await _run(pipeline, audioPath: 'x.wav');
+
+      final rec = repo.recordings.single;
+      expect(rec.title, 'Stress im Büro');
+      expect(rec.titleConfirmed, isFalse); // frisch generiert = Vorschlag
+    });
+
+    test('Titel-Fehler ⇒ Eintrag fertig ohne Titel (fail-per-Stufe)', () async {
+      final repo = InMemoryJournalRepository();
+      addTearDown(repo.dispose);
+      // Cleanup ok, aber der Titel-Schritt liefert Err (leerer abgeleiteter
+      // Titel) — die Pipeline muss trotzdem fertig werden.
+      final pipeline = _pipeline(
+        transcription: FakeTranscriptionService.single('Heute war ein Tag.'),
+        cleanup: _TitleFailingCleanup(),
+        classifier: KeywordClassifier(),
+        repo: repo,
+      );
+
+      final events = await _run(pipeline, audioPath: 'x.wav');
+
+      expect(events.last, isA<PipelineDone>());
+      final rec = repo.recordings.single;
+      expect(rec.status, ProcessingStatus.done);
+      expect(rec.title, isNull);
     });
 
     test('warmUp wird vor der Klassifikation aufgerufen', () async {

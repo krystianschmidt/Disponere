@@ -88,6 +88,7 @@ class FakeCleanupService implements CleanupService {
       {this.failWith,
       this.available = true,
       this.scripted,
+      this.scriptedTitle,
       this.taskIndices = const []});
 
   /// Erzwingt für die Pipeline-Fehlerpfade einen Cleanup-Fehler.
@@ -95,6 +96,7 @@ class FakeCleanupService implements CleanupService {
       : failWith = error,
         available = true,
         scripted = null,
+        scriptedTitle = null,
         taskIndices = const [];
 
   /// Liefert für jeden Input exakt dieses Ergebnis (volle Kontrolle im Test).
@@ -102,11 +104,16 @@ class FakeCleanupService implements CleanupService {
       : failWith = null,
         available = true,
         scripted = result,
+        scriptedTitle = null,
         taskIndices = const [];
 
   final Object? failWith;
   final bool available;
   final CleanupResult? scripted;
+
+  /// Fester Titel für [title] (volle Kontrolle im Test); null = abgeleitet
+  /// (erste ~4 Wörter des Inputs).
+  final String? scriptedTitle;
 
   /// WP-2: Segment-Indizes (0-basiert), die [extractTasks] als Aufgabe liefert.
   final List<int> taskIndices;
@@ -166,6 +173,17 @@ class FakeCleanupService implements CleanupService {
       for (final i in taskIndices)
         if (i >= 0 && i < segs.length) segs[i],
     ]);
+  }
+
+  @override
+  Future<Result<String>> title(String text, {String language = 'de'}) async {
+    if (failWith != null) return Err(failWith!);
+    if (scriptedTitle != null) return Ok(scriptedTitle!);
+    // Deterministische „Verdichtung": erste 4 Wörter, ohne Schluss-Satzzeichen.
+    final words = text.trim().split(RegExp(r'\s+')).take(4).join(' ');
+    final t = words.replaceAll(RegExp(r'[.!?,;:]+$'), '');
+    if (t.isEmpty) return Err(StateError('Kein Titel ableitbar'));
+    return Ok(t);
   }
 
   @override

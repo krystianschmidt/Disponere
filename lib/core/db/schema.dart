@@ -26,6 +26,11 @@ const kSchema = Schema([
     // Sprache der Aufnahme (ISO-639-1). Neue Spalte → Alt-Zeilen liefern NULL,
     // der Mapper behandelt das als 'de' (Altbestand ist deutsch).
     Column.text('language'),
+    // Auto-generierter Kurz-Titel (LLM). Neue Spalte → Alt-Zeilen liefern NULL
+    // = kein Titel (UI blendet die Zeile aus).
+    Column.text('title'),
+    // 0/1 — Titel vom Nutzer bestätigt/bearbeitet. NULL (Altbestand) = 0.
+    Column.integer('title_confirmed'),
   ]),
   Table('statements', [
     Column.text('recording_id'),

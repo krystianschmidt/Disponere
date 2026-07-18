@@ -65,6 +65,11 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   // Neu generierte Zusammenfassung (Teil des Drafts) — erst „Fertig" speichert.
   List<SummaryBullet>? _draftSummary;
   bool _regenBusy = false;
+  // Titel-Draft (Bearbeiten-Modus): null = unverändert (Werte vom Recording).
+  // '' = Titel gelöscht (Zeile verschwindet). Erst „Fertig" speichert.
+  String? _draftTitle;
+  bool? _draftTitleConfirmed;
+  bool _titleRegenBusy = false;
   late final AnimationController _pulseCtrl;
 
   @override
@@ -194,6 +199,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       _draftDirty = false;
       _draftSummary = null;
       _regenBusy = false;
+      _draftTitle = null;
+      _draftTitleConfirmed = null;
+      _titleRegenBusy = false;
     });
   }
 
@@ -279,10 +287,15 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     }
     var updated = rec;
     final textChanged = newText != (rec.cleanedText ?? rec.rawTranscript);
-    if (textChanged || _draftSummary != null) {
+    final titleChanged = _draftTitle != null || _draftTitleConfirmed != null;
+    if (textChanged || _draftSummary != null || titleChanged) {
       updated = rec.copyWith(
         cleanedText: newText,
         summary: _draftSummary ?? rec.summary,
+        // Body-Edit fasst titleConfirmed bewusst NICHT an — nur Titel-Edit
+        // (confirmed=true) bzw. Titel-Regeneration (confirmed=false) im Draft.
+        title: _draftTitle ?? rec.title,
+        titleConfirmed: _draftTitleConfirmed ?? rec.titleConfirmed,
         updatedAt: now,
       );
       final res = await repo.saveRecording(updated);
@@ -303,7 +316,84 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       _draftDirty = false;
       _draftSummary = null;
       _regenBusy = false;
+      _draftTitle = null;
+      _draftTitleConfirmed = null;
+      _titleRegenBusy = false;
     });
+  }
+
+  /// Titel im ANZEIGE-Modus bestätigt/geändert (Tap → Inline-TextField →
+  /// Commit): sofort speichern. Auch unverändertes Bestätigen setzt
+  /// titleConfirmed (Design: „taps/edits/confirms"); leer ⇒ '' ⇒ die Zeile
+  /// verschwindet (bewusst kein Fallback-Text).
+  Future<void> _commitTitle(String value) async {
+    final rec = _recording;
+    if (rec == null) return;
+    if (value == (rec.title ?? '') && rec.titleConfirmed) return;
+    final updated = rec.copyWith(
+      title: value,
+      titleConfirmed: true,
+      updatedAt: DateTime.now(),
+    );
+    final res = await ref.read(repositoryProvider).saveRecording(updated);
+    if (!mounted) return;
+    if (res.isErr) {
+      _showError(AppLocalizations.of(context)!.save, res.error);
+      return;
+    }
+    setState(() => _recording = updated);
+  }
+
+  /// Titel im BEARBEITEN-Modus geändert: nur in den Draft — „Fertig" speichert.
+  void _setDraftTitle(String value) {
+    setState(() {
+      _draftTitle = value;
+      _draftTitleConfirmed = true;
+      _draftDirty = true;
+    });
+  }
+
+  /// „Titel neu generieren" (Bearbeiten-Modus): gleicher LLM-Schritt wie die
+  /// Pipeline ([CleanupService.title]) auf dem AKTUELLEN Draft-Stand (Summary-
+  /// Bullets bevorzugt, sonst Anfang des Draft-Texts), in der Sprache der
+  /// Aufnahme. Ergebnis landet als UNBESTÄTIGTER Vorschlag im Draft (Design:
+  /// Regeneration setzt titleConfirmed zurück); erst „Fertig" speichert.
+  Future<void> _regenerateTitle() async {
+    if (_titleRegenBusy) return;
+    setState(() => _titleRegenBusy = true);
+    try {
+      final cleanup = ref.read(cleanupProvider);
+      final language = _recording?.language ?? 'de';
+      final bullets = _draftSummary ?? _recording?.summary ?? const [];
+      final text = _draftText.trim();
+      final sentences = splitSentences(text, language: language);
+      final input = bullets.isNotEmpty
+          ? [for (final b in bullets.take(3)) b.text].join('. ')
+          : (sentences.isEmpty ? text : sentences.take(4).join(' '));
+      final res = await cleanup.title(input, language: language);
+      if (!mounted) return;
+      setState(() {
+        _titleRegenBusy = false;
+        if (res.isOk) {
+          _draftTitle = res.value;
+          _draftTitleConfirmed = false;
+          _draftDirty = true;
+        }
+      });
+      // Titel-Fehlschlag ist bewusst KEIN Error-State (Design): der alte Titel
+      // bleibt, nur ein leiser, neutraler Hinweis (kein rotes „fehlgeschlagen").
+      if (res.isErr) _showTitleRegenHint();
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _titleRegenBusy = false);
+      _showTitleRegenHint();
+    }
+  }
+
+  void _showTitleRegenHint() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context)!.titleRegenFailed)),
+    );
   }
 
   void _showError(String action, Object error) {
@@ -642,6 +732,29 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
           // offen) ein — dann verdeckt die Tastatur nicht mehr den zu
           // bearbeitenden Text (der obere Teil bleibt sonst starr).
           if (!collapseChrome) ...[
+            // Titel (Design „Notiz-Titel Optionen", finale Lösung 2b): leise
+            // Zeile über dem Datum — kursiv/gedimmt = unbestätigter Vorschlag,
+            // normal = vom Nutzer bestätigt; KEIN Badge. Leer ⇒ Zeile komplett
+            // verborgen; nur der Bearbeiten-Modus zeigt sie dann trotzdem
+            // (Platzhalter + ↻), damit man einen Titel setzen/generieren kann.
+            if (_editMode || (rec.title ?? '').isNotEmpty) ...[
+              const SizedBox(height: 4), // 14 + 4 = 18 (Design: margin-top 18)
+              _EntryTitle(
+                title: _editMode
+                    ? (_draftTitle ?? rec.title ?? '')
+                    : (rec.title ?? ''),
+                confirmed: _editMode
+                    ? (_draftTitleConfirmed ?? rec.titleConfirmed)
+                    : rec.titleConfirmed,
+                hint: AppLocalizations.of(context)!.entryTitleLabel,
+                onCommit: _editMode ? _setDraftTitle : _commitTitle,
+                trailing: _editMode
+                    ? _TitleRegenIcon(
+                        busy: _titleRegenBusy, onTap: _regenerateTitle)
+                    : null,
+              ),
+              const SizedBox(height: 7),
+            ],
             Text('$date · $time', style: TextStyle(fontSize: 14, color: context.colors.textMut)),
             const SizedBox(height: 16),
             if (_editMode)
@@ -709,8 +822,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                         markdown: _entryMarkdown(rec),
                         onShareMarkdown: () => ref.read(markdownShareProvider)(
                           _entryMarkdown(rec),
-                          fileName: 'disponere-'
-                              '${rec.createdAt.toIso8601String().split('T').first}.md',
+                          // Dateiname mit Titel-Slug (falls Titel vorhanden).
+                          fileName: entryExportFileName(rec),
                           subject: 'Disponere',
                         ),
                       ),

@@ -331,6 +331,8 @@
   "regenEmptyHint": "Nach dem Bearbeiten hier neu generieren, um die Stichpunkte an den geänderten Text und die Kategorien anzupassen.",
   "generatingLabel": "Wird generiert …",
   "regenerateLabel": "Neu generieren",
+  "entryTitleLabel": "Titel",
+  "titleRegenFailed": "Kein passender Titel gefunden – versuch es noch mal.",
   "pickSubcategoryHint": "Optional — wähle eine Unterkategorie.",
   "withoutSubcategory": "Ohne Unterkategorie",
   "noCategories": "Keine Kategorien",
