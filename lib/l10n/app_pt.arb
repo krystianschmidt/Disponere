@@ -202,6 +202,8 @@
   "regenEmptyHint": "Depois de editar, regenera aqui para adaptar os pontos-chave ao texto e às categorias alterados.",
   "generatingLabel": "A gerar …",
   "regenerateLabel": "Regenerar",
+  "entryTitleLabel": "Título",
+  "titleRegenFailed": "Nenhum título adequado encontrado; tenta de novo.",
   "pickSubcategoryHint": "Opcional — escolhe uma subcategoria.",
   "withoutSubcategory": "Sem subcategoria",
   "noCategories": "Sem categorias",

@@ -1136,6 +1136,21 @@ class JournalEntryCard extends StatelessWidget {
                             style: TextStyle(fontSize: 12, color: context.colors.textDim)),
                       ]),
                       const SizedBox(height: 8),
+                      // Titel als gedämpfte zweite Zeile (Design „Notiz-Titel
+                      // Optionen", finale Lösung 2a): Scan-Hilfe beim Blättern —
+                      // immer kursiv/gedimmt (bestätigt wirkt nur im Detail),
+                      // eine Zeile, nicht antippbar; leer ⇒ Zeile verborgen.
+                      if ((entry.recording.title ?? '').isNotEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(entry.recording.title!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                  fontSize: 13,
+                                  fontStyle: FontStyle.italic,
+                                  color: context.colors.textDim2)),
+                        ),
                       if (showBullets && bullets.isNotEmpty)
                         for (final b in bullets.take(3))
                           _BulletRow(

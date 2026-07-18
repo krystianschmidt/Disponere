@@ -20,6 +20,8 @@ class LanguageConfig {
     required this.code,
     required this.cleanupPrompt,
     required this.summaryPrompt,
+    required this.titlePrompt,
+    required this.titleExample,
     required this.taskMarkers,
     required this.taskExcludeMarkers,
     required this.taskBinaryPrompt,
@@ -45,6 +47,18 @@ class LanguageConfig {
 
   /// Summary-Prompt mit Platzhaltern {{N}} und {{SAETZE}} (1:1-Verdichtung).
   final String summaryPrompt;
+
+  /// Titel-Prompt mit Platzhalter {{TEXT}} — verdichtet die Kernaussagen zu
+  /// EINER sehr kurzen Überschrift (3–6 Wörter). Klartext-Antwort (kein JSON:
+  /// first-line-Parsing ist für das 1.5B robuster); Guard `acceptTitle`
+  /// verwirft unbrauchbare Ausgaben → Titel bleibt dann leer.
+  final String titlePrompt;
+
+  /// Die Antwort des Few-Shot-Beispiels im [titlePrompt]. Der Titel-Guard
+  /// verwirft NUR eine Ausgabe, die exakt diesem Beispiel entspricht (das kleine
+  /// LLM schreibt es bei inhaltsarmem Input gelegentlich ab) — abstrahierende
+  /// Titel, die kein Wort mit der Quelle teilen, kommen bewusst durch.
+  final String titleExample;
 
   /// Intent-Marker (Modalverben etc.) fuer den Aufgaben-VORFILTER (Hybrid). Hohe
   /// Recall: ueberselektiert bewusst Kandidaten; der LLM-ja/nein entscheidet endgueltig.
@@ -186,6 +200,18 @@ Sätze:
 
 Antworte NUR mit dem JSON-Array.
 ''',
+    titlePrompt: '''
+Gib dieser Tagebuch-Notiz eine sehr kurze Überschrift auf Deutsch (niemals übersetzen): 3 bis 6 Wörter, sachlich, keine Deutung, nichts erfinden — nur was im Text steht. Kein Punkt am Ende, keine Anführungszeichen.
+Fasse das HAUPTTHEMA in EINER kurzen Phrase zusammen — zähle NICHT alle Punkte auf, wiederhole nichts.
+Antworte NUR mit der Überschrift, ohne weiteren Text.
+
+Beispiel:
+Notiz: Heute hatte ich Streit mit meiner Frau wegen dem Geld. Danach bin ich joggen gegangen.
+Antwort: Streit wegen Geld, danach joggen
+
+Notiz: {{TEXT}}
+Antwort:''',
+    titleExample: 'Streit wegen Geld, danach joggen',
     taskMarkers: RegExp(
         r'\b(muss|müssen|musst|will|willst|wollen|möchte|möchten|möchtest|soll|sollst|sollen|sollte|solltest|werde|wirst|werden|plane|planen|brauche|vorhabe|vorhaben)\b|\bnicht vergessen\b|\bhabe? vor\b',
         caseSensitive: false),
@@ -280,6 +306,18 @@ Sentences:
 
 Reply ONLY with the JSON array.
 ''',
+    titlePrompt: '''
+Give this diary note a very short heading in English (never translate): 3 to 6 words, factual, no interpretation, invent nothing — only what is in the text. No trailing period, no quotation marks.
+Capture the MAIN TOPIC in ONE short phrase — do NOT enumerate every point, do not repeat.
+Reply ONLY with the heading, no other text.
+
+Example:
+Note: Today I had a fight with my wife about the money. Then I went jogging.
+Answer: Fight about money, then jogging
+
+Note: {{TEXT}}
+Answer:''',
+    titleExample: 'Fight about money, then jogging',
     taskMarkers: RegExp(
         r'\b(have to|has to|need to|needs to|want to|wants to|must|should|ought to|going to|gonna|will|plan to|remember to)\b|\bdon.?t forget\b',
         caseSensitive: false),
@@ -362,6 +400,18 @@ Frases:
 
 Responde SOLO con el array JSON.
 ''',
+    titlePrompt: '''
+Dale a esta nota de diario un título muy corto en español (nunca traduzcas): de 3 a 6 palabras, objetivo, sin interpretar, sin inventar nada — solo lo que está en el texto. Sin punto final, sin comillas.
+Resume el TEMA PRINCIPAL en UNA frase corta — NO enumeres todos los puntos, no repitas.
+Responde SOLO con el título, sin más texto.
+
+Ejemplo:
+Nota: Hoy tuve una pelea con mi mujer por el dinero. Luego me fui a correr.
+Respuesta: Pelea por dinero, luego a correr
+
+Nota: {{TEXT}}
+Respuesta:''',
+    titleExample: 'Pelea por dinero, luego a correr',
     taskMarkers: RegExp(
         r'\b(tengo que|tienes que|hay que|quiero|quieres|debo|debes|debería|deberías|voy a|vas a|no olvidar|no olvides|tengo pensado)\b',
         caseSensitive: false),
@@ -447,6 +497,18 @@ Phrases :
 
 Réponds UNIQUEMENT avec le tableau JSON.
 ''',
+    titlePrompt: '''
+Donne à cette note de journal un titre très court en français (ne traduis jamais) : 3 à 6 mots, factuel, sans interprétation, n'invente rien — uniquement ce qui est dans le texte. Pas de point final, pas de guillemets.
+Résume le THÈME PRINCIPAL en UNE courte phrase — n'énumère PAS tous les points, ne répète rien.
+Réponds UNIQUEMENT avec le titre, sans autre texte.
+
+Exemple :
+Note : Aujourd'hui j'ai eu une dispute avec ma femme à cause de l'argent. Puis je suis allé courir.
+Réponse : Dispute pour l'argent, puis course
+
+Note : {{TEXT}}
+Réponse :''',
+    titleExample: "Dispute pour l'argent, puis course",
     taskMarkers: RegExp(
         r'\b(dois|doit|il faut|faut que|veux|veut|devrais|devrait|vais|va|ne pas oublier|prévois)\b',
         caseSensitive: false),
@@ -532,6 +594,18 @@ Frasi:
 
 Rispondi SOLO con l'array JSON.
 ''',
+    titlePrompt: '''
+Dai a questa nota di diario un titolo molto breve in italiano (non tradurre mai): da 3 a 6 parole, oggettivo, senza interpretare, senza inventare nulla — solo ciò che è nel testo. Niente punto finale, niente virgolette.
+Riassumi il TEMA PRINCIPALE in UNA frase breve — NON elencare tutti i punti, non ripetere.
+Rispondi SOLO con il titolo, senza altro testo.
+
+Esempio:
+Nota: Oggi ho avuto una litigata con mia moglie per i soldi. Poi sono andato a correre.
+Risposta: Litigata per i soldi, poi corsa
+
+Nota: {{TEXT}}
+Risposta:''',
+    titleExample: 'Litigata per i soldi, poi corsa',
     taskMarkers: RegExp(
         r'\b(devo|deve|bisogna|voglio|vuole|dovrei|dovrebbe|vado a|non dimenticare|ho intenzione)\b',
         caseSensitive: false),
@@ -619,6 +693,18 @@ Frases:
 
 Responde APENAS com o array JSON.
 ''',
+    titlePrompt: '''
+Dá a esta nota de diário um título muito curto em português (nunca traduzas): 3 a 6 palavras, objetivo, sem interpretar, sem inventar nada — apenas o que está no texto. Sem ponto final, sem aspas.
+Resume o TEMA PRINCIPAL em UMA frase curta — NÃO enumeres todos os pontos, não repitas.
+Responde APENAS com o título, sem mais texto.
+
+Exemplo:
+Nota: Hoje tive uma briga com a minha mulher por causa do dinheiro. Depois fui correr.
+Resposta: Briga por dinheiro, depois corrida
+
+Nota: {{TEXT}}
+Resposta:''',
+    titleExample: 'Briga por dinheiro, depois corrida',
     taskMarkers: RegExp(
         r'\b(tenho que|tenho de|preciso|quero|queres|devo|deves|deveria|vou|hei de|não esquecer|tenho pensado)\b',
         caseSensitive: false),

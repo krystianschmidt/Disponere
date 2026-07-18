@@ -202,6 +202,8 @@
   "regenEmptyHint": "After editing, regenerate here to adapt the bullet points to the changed text and categories.",
   "generatingLabel": "Generating …",
   "regenerateLabel": "Regenerate",
+  "entryTitleLabel": "Title",
+  "titleRegenFailed": "No suitable title found – try again.",
   "pickSubcategoryHint": "Optional — pick a subcategory.",
   "withoutSubcategory": "No subcategory",
   "noCategories": "No categories",

@@ -1,5 +1,143 @@
 part of 'detail_screen.dart';
 
+/// Titel-Zeile im Detail-Kopf (Design „Notiz-Titel Optionen", 2b): 16px, w500,
+/// letterSpacing −0.1 — unbestätigt kursiv/`text3`, bestätigt normal/`text2`;
+/// bewusst KEIN „Vorschlag"-Badge (Kursiv + gedämpfte Farbe sind das Signal).
+/// Tap schaltet auf ein dekorloses einzeiliges TextField (gleicher Mechanismus
+/// wie andere Inline-Edits); Submit/Fokusverlust ruft [onCommit] mit dem
+/// getrimmten Text. [hint] erscheint nur, wenn [title] leer ist (das passiert
+/// nur im Bearbeiten-Modus — die Anzeige blendet leere Titel ganz aus).
+class _EntryTitle extends StatefulWidget {
+  const _EntryTitle({
+    required this.title,
+    required this.confirmed,
+    required this.hint,
+    required this.onCommit,
+    this.trailing,
+  });
+  final String title;
+  final bool confirmed;
+  final String hint;
+  final ValueChanged<String> onCommit;
+  final Widget? trailing;
+
+  @override
+  State<_EntryTitle> createState() => _EntryTitleState();
+}
+
+class _EntryTitleState extends State<_EntryTitle> {
+  bool _editing = false;
+  late final TextEditingController _controller = TextEditingController();
+  late final FocusNode _focusNode = FocusNode()..addListener(_onFocus);
+
+  // Fokusverlust während des Editierens = Commit (wie Submit) — sonst ginge
+  // die Eingabe beim Tippen daneben verloren.
+  void _onFocus() {
+    if (!_focusNode.hasFocus && _editing) _commit();
+  }
+
+  void _commit() {
+    if (!_editing) return;
+    setState(() => _editing = false);
+    widget.onCommit(_controller.text.trim());
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  TextStyle _style(BuildContext context) => TextStyle(
+        fontSize: 16,
+        fontWeight: FontWeight.w500,
+        letterSpacing: -0.1,
+        fontStyle: widget.confirmed ? FontStyle.normal : FontStyle.italic,
+        color: widget.confirmed ? context.colors.text2 : context.colors.text3,
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    final style = _style(context);
+    final Widget body;
+    if (_editing) {
+      body = TextField(
+        controller: _controller,
+        focusNode: _focusNode,
+        autofocus: true,
+        maxLines: 1,
+        style: style,
+        textInputAction: TextInputAction.done,
+        onSubmitted: (_) => _commit(),
+        decoration: InputDecoration(
+          isDense: true,
+          isCollapsed: true,
+          border: InputBorder.none,
+          hintText: widget.hint,
+          hintStyle: style.copyWith(color: context.colors.textDim),
+        ),
+      );
+    } else {
+      body = GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          _controller.text = widget.title;
+          setState(() => _editing = true);
+        },
+        child: widget.title.isEmpty
+            // Nur im Bearbeiten-Modus sichtbar (Anzeige blendet leere Titel aus).
+            ? Text(widget.hint,
+                style: style.copyWith(color: context.colors.textDim))
+            : Text(widget.title,
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: style),
+      );
+    }
+    final trailing = widget.trailing;
+    if (trailing == null) {
+      return Semantics(label: widget.hint, child: body);
+    }
+    return Row(children: [
+      Expanded(child: Semantics(label: widget.hint, child: body)),
+      const SizedBox(width: 8),
+      trailing,
+    ]);
+  }
+}
+
+/// Kompakte Icon-Variante der Regenerieren-Aktion (↻) neben der Titel-Zeile im
+/// Bearbeiten-Modus — gleiche Optik-Familie wie [_RegenAction], nur ohne Label.
+class _TitleRegenIcon extends StatelessWidget {
+  const _TitleRegenIcon({required this.busy, required this.onTap});
+  final bool busy;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: busy ? null : onTap,
+      behavior: HitTestBehavior.opaque,
+      child: Container(
+        width: 30, height: 30,
+        decoration: BoxDecoration(
+          color: context.colors.surface,
+          border: Border.all(color: context.colors.border),
+          shape: BoxShape.circle,
+        ),
+        child: Center(
+          child: busy
+              ? SizedBox(
+                  width: 13, height: 13,
+                  child: CircularProgressIndicator(
+                      strokeWidth: 2, color: context.colors.accent))
+              : Icon(Icons.refresh_rounded,
+                  size: 15, color: context.colors.text2),
+        ),
+      ),
+    );
+  }
+}
+
 class _CleanTab extends StatefulWidget {
   const _CleanTab({
     required this.text,

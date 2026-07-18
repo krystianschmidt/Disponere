@@ -46,6 +46,8 @@ void main() {
       rawTranscript: 'roh',
       cleanedText: 'sauber',
       status: ProcessingStatus.done,
+      title: 'Stress im Büro',
+      titleConfirmed: true,
     ));
     await repo.saveStatement(Statement(
       id: 's1',
@@ -65,9 +67,15 @@ void main() {
     final stmts = (await repo.getStatementsForRecording('r1')).value;
     expect(stmts.single.subcategory, 'Hauptjob');
 
+    // Titel + title_confirmed überstehen den Roundtrip (Schema-Spalten + Mapper).
+    final rec = (await repo.getRecording('r1')).value;
+    expect(rec.title, 'Stress im Büro');
+    expect(rec.titleConfirmed, isTrue);
+
     final entries = await repo.watchJournalEntries(userId: 'local').first;
     expect(entries, hasLength(1));
     expect(entries.single.recording.rawTranscript, 'roh');
+    expect(entries.single.recording.title, 'Stress im Büro');
     expect(entries.single.categoryIds, [beruf]);
     expect(entries.single.subcategories, ['Hauptjob']);
   }, timeout: const Timeout(Duration(seconds: 30)));

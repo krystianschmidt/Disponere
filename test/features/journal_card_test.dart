@@ -17,7 +17,11 @@ final _cats = [
 ];
 final _catMap = {for (final c in _cats) c.id: c};
 
-JournalEntry _entry({List<SummaryBullet> summary = const [], String cleaned = 'Bereinigter Text.'}) {
+JournalEntry _entry({
+  List<SummaryBullet> summary = const [],
+  String cleaned = 'Bereinigter Text.',
+  String? title,
+}) {
   final now = DateTime(2026, 7, 4, 9, 41);
   return JournalEntry(
     recording: Recording(
@@ -29,6 +33,7 @@ JournalEntry _entry({List<SummaryBullet> summary = const [], String cleaned = 'B
       cleanedText: cleaned,
       summary: summary,
       status: ProcessingStatus.done,
+      title: title,
     ),
     categoryIds: const ['c1', 'c2'],
   );
@@ -64,6 +69,14 @@ void main() {
   testWidgets('ohne Zusammenfassung → Fallback auf bereinigten Text', (tester) async {
     await _pump(tester, _entry(summary: const [], cleaned: 'Nur ein bereinigter Satz.'));
     expect(find.text('Nur ein bereinigter Satz.'), findsOneWidget);
+  });
+
+  testWidgets('Titel erscheint als eigene Zeile; ohne Titel keine Zeile', (tester) async {
+    await _pump(tester, _entry(title: 'Präsentation überstanden'));
+    expect(find.text('Präsentation überstanden'), findsOneWidget);
+
+    await _pump(tester, _entry());
+    expect(find.text('Präsentation überstanden'), findsNothing);
   });
 
   testWidgets('höchstens drei Bullets werden gezeigt', (tester) async {

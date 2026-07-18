@@ -58,6 +58,10 @@ void main() {
         expect(cfg.cleanupPrompt, contains('{{TRANSKRIPT}}'));
         expect(cfg.summaryPrompt, contains('{{N}}'));
         expect(cfg.summaryPrompt, contains('{{SAETZE}}'));
+        expect(cfg.titlePrompt, contains('{{TEXT}}'));
+        // Das Beispiel steht wörtlich im Prompt (Guard lehnt genau es ab).
+        expect(cfg.titleExample.trim(), isNotEmpty);
+        expect(cfg.titlePrompt, contains(cfg.titleExample));
         expect(cfg.taskBinaryPrompt, contains('{{SATZ}}'));
         expect(cfg.taskMarkers.pattern.trim(), isNotEmpty);
         expect(cfg.neutralExamples.trim(), isNotEmpty);

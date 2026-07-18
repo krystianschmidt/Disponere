@@ -67,6 +67,20 @@ class JournalPipeline {
   static String _catName(List<Category> cats, String id) =>
       cats.where((c) => c.id == id).firstOrNull?.name ?? id;
 
+  // Titel-Eingabe ohne Summary: die ersten Segmente bis ~maxChars (Segment-
+  // grenzen, wie ein Cleanup-Chunk) — passt sicher in den ekv1280-Kontext.
+  static String _leadingChunk(
+      List<String> segments, String fallback, int maxChars) {
+    if (segments.isEmpty) return fallback;
+    final buf = StringBuffer();
+    for (final s in segments) {
+      if (buf.isNotEmpty && buf.length + s.length + 1 > maxChars) break;
+      if (buf.isNotEmpty) buf.write(' ');
+      buf.write(s);
+    }
+    return buf.isEmpty ? segments.first : buf.toString();
+  }
+
   // Satz-Split (Fallback, wenn Cleanup scheitert) — jeder Satz ein Teilstring.
   // Kernlogik im geteilten Helfer `splitSentences` (core/text/text_utils.dart).
   static List<String> _splitSentences(String text, String language) {
@@ -356,10 +370,33 @@ class JournalPipeline {
 
     final msSummary = lap();
 
-    // Recording mit Fließtext + Stichpunkten aktualisieren (ein Paket).
+    // Titel (LLM, gleiche Stufe „Zusammenfassen"): EINE sehr kurze Überschrift
+    // aus den bereits verdichteten (guardeten) Bullets — kleiner Prompt, beste
+    // Chance fürs 1.5B; ohne Bullets der Anfang des bereinigten Texts (~450
+    // Zeichen an Segmentgrenzen, wie ein Cleanup-Chunk). Fail-soft und bewusst
+    // LEISE: schlägt der Schritt fehl, bleibt title null — die UI blendet die
+    // Titel-Zeile aus, es gibt keinen Fehlerzustand (Design-Entscheidung).
+    String? title;
+    // Nur die ersten Stichpunkte als Titel-Input — begrenzt den Prompt und
+    // verhindert, dass gleichthemige Bullets doppelte Titel erzeugen.
+    final titleInput = summary.isNotEmpty
+        ? [for (final b in summary.take(3)) b.text].join('. ')
+        : _leadingChunk(segments, cleanedText, 450);
+    final titleRes = await cleanup.title(titleInput, language: language);
+    if (titleRes.isOk) {
+      title = titleRes.value;
+      vlog('[Pipeline] titel: $title');
+    } else {
+      vlog('[Pipeline] Titel-Generierung fehlgeschlagen: ${titleRes.error}');
+    }
+
+    final msTitle = lap();
+
+    // Recording mit Fließtext + Stichpunkten + Titel aktualisieren (ein Paket).
     recording = recording.copyWith(
       cleanedText: cleanedText,
       summary: summary,
+      title: title,
       status: ProcessingStatus.done,
       updatedAt: DateTime.now(),
     );
@@ -418,7 +455,8 @@ class JournalPipeline {
 
     // Zeiten pro Stufe — zum Vergleichen (z.B. Transkribieren-Regression suchen).
     vlog('[Pipeline] Zeit(ms): transkribieren=$msTranscribe · bereinigen=$msCleanup '
-        '· sortieren=$msClassify · zusammenfassen=$msSummary · GESAMT=${sw.elapsedMilliseconds}');
+        '· sortieren=$msClassify · zusammenfassen=$msSummary · titel=$msTitle '
+        '· GESAMT=${sw.elapsedMilliseconds}');
 
     yield PipelineDone(recordingId);
   }

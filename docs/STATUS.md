@@ -6,8 +6,8 @@
 > **Vollständiges Arbeitsprotokoll Phase 0/1** (jede Runde, verworfene Ansätze, Geräte-Befunde):
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
-**Letztes Update:** 2026-07-16 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-16.53` (Geräte-Test von `.53` steht noch aus) · **312 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-18 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
+**Basis-Build:** `2026-07-18.54` (Geräte-Test von `.48`–`.54` steht aus) · **339 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
@@ -286,6 +286,66 @@ semantisch heikel bei mehreren Kategorie-Statements pro Eintrag, gehört in den 
     springt jetzt auf „Bereinigt" — die frisch hinzugefügte Kategorie wird sofort zum Pinsel, war
     aus dem Zusammenfassungs-Tab heraus also im falschen Fenster ausgewählt. +1 Test (**312 grün**).
 - **Noch offen:** Geräte-Test von `.48`–`.53` steht aus.
+
+## Notiz-Titel (2026-07-18, Build `.54`) — Design `Notiz-Titel Optionen.dc.html`
+
+Jede Aufnahme bekommt einen kurzen **automatischen Titel** (LLM), sichtbar auf der Journal-Karte
+und im Detail-Kopf, editierbar, und als `#`-Überschrift im Markdown-Export. Design: bewusst
+zurückhaltend (ein Auto-Titel liegt bei offenem Inhalt öfter daneben, soll nicht wie eine feste
+Tatsache wirken) — finale Lösung aus dem Design-Projekt = „1a ohne Pill + 1c/2a".
+- **Pipeline-Schritt** (`CleanupService.title`, `GemmaCleanupService`): läuft nach der Summary unter
+  der bestehenden Stufe „Zusammenfassen" (keine neue `PipelineStage`). Eingabe = die verdichteten
+  Summary-Bullets (klein → beste Chance fürs 1.5B), sonst der Anfang des bereinigten Texts. Prompt
+  `titlePrompt` (Klartext-Antwort, 3–6 Wörter, Zielsprache, nichts erfinden) in **allen 6 Sprachen**.
+  **Fail-soft + LEISE:** schlägt der Schritt fehl, bleibt `title` null → die UI blendet die Zeile aus
+  (bewusst KEIN Fehlerzustand, kein „Unbenannt").
+- **Guard `acceptTitle`** (statisch, host-getestet wie `acceptSummary`): strippt Verpackung
+  (führendes `#`/„Titel:"-Label/Anführungszeichen/Schluss-Punkt), nimmt nur die erste Zeile,
+  repariert Mojibake; verwirft (⇒ null) bei >60 Zeichen · >10 Wörtern · CJK/Fremdsprache
+  (`looksLikeLanguage`) · JSON-Optik · **Echo** (kein geteiltes Inhaltswort mit der Quelle → das
+  1.5B hat das Few-Shot-Beispiel abgeschrieben, gleiche Logik wie `relateOrFallback`).
+- **Datenmodell:** `recordings.title` + `title_confirmed` (additiv, Altbestand NULL = kein
+  Titel/unbestätigt; keine Migration). `Recording.title/titleConfirmed`, Repo-Mapper + INSERT,
+  **E2EE-Decorator** verschlüsselt `title` (inhaltstragend), `titleConfirmed` bleibt Klartext.
+- **UI:** Journal-Karte = gedämpfte kursive Zeile zwischen Kopf und Vorschau (immer kursiv, nicht
+  antippbar, leer ⇒ verborgen; erscheint via geteilte `JournalEntryCard` auch auf Home). Detail-Kopf
+  = leise Zeile über dem Datum, **unbestätigt kursiv `text3`, bestätigt normal `text2`, kein Badge**.
+  Tap → Inline-`TextField` (`_EntryTitle`) → Commit setzt `titleConfirmed`; leer ⇒ `''` ⇒ Zeile weg.
+  Bearbeiten-Modus: ↻-Icon (`_TitleRegenIcon`) generiert neu → unbestätigter Draft-Vorschlag, erst
+  „Fertig" speichert. Body-Edit fasst `titleConfirmed` nicht an.
+- **Markdown:** `# <Titel>` statt „# Eintrag" (Fallback bleibt), Dateiname `entryExportFileName` mit
+  Titel-Slug (`disponere-<datum>-<slug>.md`, max 40, sonst nur Datum). 1 ARB-Key `entryTitleLabel` ×6.
+- **Tests:** `title_guard_test.dart` (14), Titel-Assertions in entry_markdown/pipeline/encrypted+
+  powersync-Repo/journal_card/detail_edit + `titlePrompt`-Check über alle 6 Configs. **339 Host-Tests
+  grün** (+4 Crypto Skip); `flutter analyze` sauber.
+- **Geräte-Befund `.54` → Fix `.55`:** (1) Titel-Regeneration im Bearbeiten-Modus warf bei
+  Guard-Reject eine ROTE „fehlgeschlagen: Titel unbrauchbar"-Meldung — laut Design ist ein
+  Titel-Fehlschlag aber KEIN Error-State → jetzt nur ein leiser neutraler Hinweis (`titleRegenFailed`
+  ×6), alter Titel bleibt. (2) Titel kam „manchmal" durch, sonst stand „Eintrag": der Echo-Guard
+  („Titel muss ein Inhaltswort mit der Quelle teilen") lehnte legitime ABSTRAHIERENDE Titel
+  („Stressiger Arbeitstag") ab → `title=null` → Markdown/Anzeige-Fallback „Eintrag". Ersetzt durch
+  einen gezielten Check: nur der **exakte Few-Shot-Beispieltitel** wird abgelehnt (`titleExample` pro
+  Sprache), abstrahierende Titel kommen durch. **Bestandseinträge ohne Titel bleiben „Eintrag" bis zur
+  manuellen Neu-Generierung** (der Pipeline-Schritt lief nur beim Anlegen).
+- **Geräte-Befund `.55` → Fix `.56`:** (1) „Kein Titel trotz viel Text" — der Guard verwarf zu
+  lange 1.5B-Ausgaben KOMPLETT (>60 Zeichen/>10 Wörter); jetzt wird stattdessen **gekürzt**. (2)
+  **Dopplungen** — Guard fasst doppelte Komma-Klauseln + Wort-Wiederholungen zusammen (`_dedupeTitle`),
+  Titel-Input auf die **ersten 3 Bullets** begrenzt. (3) Titel jetzt AUCH im **Ergebnis-Screen** direkt
+  nach der Aufnahme (unter „NEUER EINTRAG", kursiv/gedimmt). `[GemmaTitle]`-Verbose-Logging.
+- **Geräte-Log `.56` → Qualitäts-Fix `.58`:** Das `[GemmaTitle]`-Log zeigte das echte 1.5B-Verhalten:
+  gute Titel möglich („Brutally effective kettlebell complex"), aber oft (a) **Aufzählung** des Inhalts
+  („Feet straight, knees bent, hips back, …"), (b) **„Notiz:"-Echo** (Modell vervollständigt die
+  Vorlage), (c) bei kurzem/leerem Input **Prompt-Anweisung als Titel** („3 bis 6 Wörter, sachlich, …").
+  Fixes: **Prompt** (6 Sprachen) „Fasse das HAUPTTHEMA in EINER Phrase zusammen — zähle NICHT auf" +
+  abschließender **„Antwort:"-Primer** (Few-Shot-Completion gegen das Label-Echo); **Kürzung** füllt
+  bei zu kurzer erster Klausel weitere bis ~7 Wörter auf (statt nur „Feet straight"); neuer
+  **Prompt-Echo-Guard** (Titel, der wörtlich im Prompt-Text steckt → verworfen → Zeile leer statt
+  Müll). Titel ist **pro Notiz-Sprache** (`recordings.language`), nicht UI-Sprache — de-Notiz →
+  de-Prompt/-Guard, en-Notiz → en. **Altbestand:** unter `.56` gespeicherte Müll-Titel (z. B. „3 bis
+  6 Wörter") bleiben, bis die Notiz per ↻/Löschen neu betitelt wird (Titel wird nur beim Anlegen erzeugt).
+- **345 Host-Tests grün** (+4 Crypto Skip), `flutter analyze` sauber.
+- **Noch offen:** Geräte-Beobachtung von `.58` (ob Aufzählung/Echo seltener werden — 1.5B-Titelqualität
+  ist geräte-/nichtdeterministisch, nur am Gerät prüfbar).
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

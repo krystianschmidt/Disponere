@@ -9,6 +9,7 @@ import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/domain/services/cleanup_service.dart';
 import 'package:disponere/features/journal/detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -18,7 +19,8 @@ import '../support/fakes.dart';
 import '../support/in_memory_repository.dart';
 import '../support/l10n_app.dart';
 
-Future<InMemoryJournalRepository> _setup(WidgetTester tester) async {
+Future<InMemoryJournalRepository> _setup(WidgetTester tester,
+    {String? title, bool titleConfirmed = false, CleanupService? cleanup}) async {
   final repo = InMemoryJournalRepository();
   addTearDown(repo.dispose);
   await repo.seedDefaultCategories('local');
@@ -30,6 +32,7 @@ Future<InMemoryJournalRepository> _setup(WidgetTester tester) async {
     rawTranscript: 'roh',
     cleanedText: 'Heute war ich im Büro. Danach war ich noch joggen.',
     status: ProcessingStatus.done,
+    title: title, titleConfirmed: titleConfirmed,
   ));
   await repo.saveStatement(Statement(
     id: 's1', recordingId: 'r1', userId: 'local',
@@ -42,7 +45,7 @@ Future<InMemoryJournalRepository> _setup(WidgetTester tester) async {
     overrides: [
       repositoryProvider.overrideWithValue(repo),
       // Für „Zusammenfassung neu generieren" (deterministischer Fake statt LLM).
-      cleanupProvider.overrideWithValue(FakeCleanupService()),
+      cleanupProvider.overrideWithValue(cleanup ?? FakeCleanupService()),
     ],
     child: l10nApp(const DetailScreen(recordingId: 'r1')),
   ));
@@ -307,5 +310,65 @@ void main() {
     await tester.pump();
     expect(find.textContaining('antippen oder wischen'), findsNothing);
     expect(find.textContaining('Tag antippen zum Markieren'), findsOneWidget);
+  });
+
+  // ── Notiz-Titel ────────────────────────────────────────────────────────────
+
+  testWidgets('Titel wird im Detail-Kopf angezeigt (unbestätigt kursiv)',
+      (tester) async {
+    await _setup(tester, title: 'Büro und joggen');
+    final text = tester.widget<Text>(find.text('Büro und joggen'));
+    expect(text.style?.fontStyle, FontStyle.italic);
+  });
+
+  testWidgets('kein Titel-Text im Anzeige-Modus, wenn title leer', (tester) async {
+    await _setup(tester); // ohne Titel
+    // Die Datums-/Zeit-Zeile ist da, aber keine separate Titel-Zeile.
+    expect(find.byType(TextField), findsNothing);
+  });
+
+  testWidgets('Tap auf den Titel → editieren → Commit setzt titleConfirmed '
+      '(nicht mehr kursiv)', (tester) async {
+    final repo = await _setup(tester, title: 'Alter Titel');
+
+    await tester.tap(find.text('Alter Titel'));
+    await tester.pump();
+    expect(find.byType(TextField), findsOneWidget);
+
+    await tester.enterText(find.byType(TextField), 'Neuer Titel');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final rec = (await repo.getRecording('r1')).value;
+    expect(rec.title, 'Neuer Titel');
+    expect(rec.titleConfirmed, isTrue);
+
+    final text = tester.widget<Text>(find.text('Neuer Titel'));
+    expect(text.style?.fontStyle, FontStyle.normal);
+  });
+
+  testWidgets('Bearbeiten-Modus: „Titel neu generieren" schreibt einen '
+      'unbestätigten Vorschlag in den Draft, „Fertig" speichert', (tester) async {
+    final repo = await _setup(tester,
+        title: 'Alt', titleConfirmed: true,
+        cleanup: FakeCleanupService(scriptedTitle: 'Frisch generiert'));
+
+    await tester.tap(find.text('Bearbeiten'));
+    await tester.pump();
+
+    // ↻-Icon neben der Titel-Zeile (kein Label — per Tooltip/Semantics „Titel").
+    await tester.tap(find.byIcon(Icons.refresh_rounded).first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.text('Frisch generiert'), findsOneWidget);
+
+    await tester.tap(find.text('Fertig'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final rec = (await repo.getRecording('r1')).value;
+    expect(rec.title, 'Frisch generiert');
+    expect(rec.titleConfirmed, isFalse); // Regeneration = wieder Vorschlag
   });
 }

@@ -202,6 +202,8 @@
   "regenEmptyHint": "Après modification, régénère ici pour adapter les points clés au texte et aux catégories modifiés.",
   "generatingLabel": "Génération …",
   "regenerateLabel": "Régénérer",
+  "entryTitleLabel": "Titre",
+  "titleRegenFailed": "Aucun titre adéquat trouvé – réessaie.",
   "pickSubcategoryHint": "Optionnel — choisis une sous-catégorie.",
   "withoutSubcategory": "Sans sous-catégorie",
   "noCategories": "Aucune catégorie",

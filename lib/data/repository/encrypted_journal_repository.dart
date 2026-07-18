@@ -16,7 +16,7 @@ import 'package:disponere/domain/services/journal_repository.dart';
 /// language, category_id/subcategory, confidence, order_index, Farben, sort_order)
 /// — die Sync-Rules brauchen sie und sie sind nicht inhaltstragend.
 ///
-/// Verschlüsselt: `recordings.rawTranscript/cleanedText/summary[].text`,
+/// Verschlüsselt: `recordings.rawTranscript/cleanedText/title/summary[].text`,
 /// `statements.text`, `tasks.text`. **Kategorien bleiben Klartext** (strukturelle
 /// App-Config; die `description` = Classifier-Prototyp, und `seedDefaultCategories`
 /// vergleicht `description` in SQL — Verschlüsselung bräche das. Ob die Kategorie-
@@ -51,6 +51,8 @@ class EncryptedJournalRepository implements JournalRepository {
   Recording _encRec(Recording r) => r.copyWith(
         rawTranscript: _enc(r.rawTranscript),
         cleanedText: _encN(r.cleanedText),
+        // titleConfirmed ist Metadatum und bleibt Klartext.
+        title: _encN(r.title),
         summary: [
           for (final b in r.summary)
             SummaryBullet(text: _enc(b.text), categoryId: b.categoryId),
@@ -59,6 +61,7 @@ class EncryptedJournalRepository implements JournalRepository {
   Recording _decRec(Recording r) => r.copyWith(
         rawTranscript: _dec(r.rawTranscript),
         cleanedText: _decN(r.cleanedText),
+        title: _decN(r.title),
         summary: [
           for (final b in r.summary)
             SummaryBullet(text: _dec(b.text), categoryId: b.categoryId),

@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/lang/language_config.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/core/text/text_utils.dart';
@@ -223,6 +224,143 @@ class GemmaCleanupService implements CleanupService {
     } catch (e, st) {
       return Err(e, stackTrace: st);
     }
+  }
+
+  @override
+  Future<Result<String>> title(String text, {String language = 'de'}) async {
+    try {
+      final cfg = languageConfigFor(language);
+      final input = text.trim();
+      if (input.isEmpty) return Err(StateError('Kein Text für den Titel'));
+      if (!await isAvailable()) {
+        return Err(StateError('Qwen-Modell nicht installiert'));
+      }
+
+      final model = await FlutterGemma.getActiveModel(
+        maxTokens: 1024,
+        preferredBackend: PreferredBackend.cpu,
+      );
+
+      final prompt = cfg.titlePrompt.replaceFirst('{{TEXT}}', input);
+      var raw = '';
+      final session = await model.createSession();
+      try {
+        await session.addQueryChunk(Message.text(text: prompt, isUser: true));
+        final buffer = StringBuffer();
+        await for (final c in session.getResponseAsync()) {
+          // ignore: dead_null_aware_expression, dead_code
+          buffer.write(c ?? '');
+        }
+        raw = buffer.toString();
+      } finally {
+        await session.close();
+      }
+
+      vlog('[GemmaTitle] roh: "${raw.trim()}"');
+      final accepted = acceptTitle(raw, cfg);
+      if (accepted == null) {
+        vlog('[GemmaTitle] verworfen (Sprache/Echo/leer)');
+        return Err(StateError('Titel unbrauchbar (Sprache/Echo) — bleibt leer'));
+      }
+      vlog('[GemmaTitle] akzeptiert: "$accepted"');
+      return Ok(accepted);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  /// Entscheidet, ob die Titel-Ausgabe des Modells brauchbar ist; sonst `null`
+  /// (die Pipeline lässt den Titel dann leer — es gibt bewusst KEINEN
+  /// Fallback-Text, die UI blendet die Zeile aus). Genau diese Logik nutzt
+  /// `title()` — hier ausgelagert für Host-Tests. Öffentlich für Unit-Tests.
+  static String? acceptTitle(String raw, [LanguageConfig? config]) {
+    final cfg = config ?? languageConfigFor('de');
+    // Zeilen sammeln; eine reine Präambel-Zeile („Titel:", „Here is the title:")
+    // überspringen und die nächste inhaltliche Zeile nehmen.
+    final lines =
+        raw.split('\n').map((l) => l.trim()).where((l) => l.isNotEmpty).toList();
+    if (lines.isEmpty) return null;
+    var line = lines.first;
+    if (line.endsWith(':') && lines.length > 1) line = lines[1];
+
+    var t = stripAnnotations(fixMojibake(line));
+    // Verpackung strippen: Markdown-'#', Label-Präfix („Titel:"/„Title:" …),
+    // umschließende Anführungszeichen, Schluss-Punkt.
+    t = t.replaceFirst(RegExp(r'^#+\s*'), '');
+    t = t.replaceFirst(RegExp(r'^[\wÀ-ÿ]{1,12}\s*:\s*(?=\S)'), '');
+    t = t.replaceFirst(RegExp(r'^["„“”«‚‘\x27]+'), '');
+    t = t.replaceFirst(RegExp(r'["“”»‘’\x27]+$'), '');
+    t = t.replaceFirst(RegExp(r'\.+$'), '');
+    t = t.replaceAll(RegExp(r'\s{2,}'), ' ').trim();
+    if (t.isEmpty) return null;
+
+    // JSON-/Fence-Optik: das Modell hat das Format anderer Schritte geechot.
+    if (t.contains('{') || t.contains('[') || t.contains('```')) return null;
+
+    // Dopplungen zusammenfassen (das Modell wiederholt sich, wenn mehrere
+    // Stichpunkte dasselbe Thema haben): gleiche Komma-Klauseln + unmittelbare
+    // Wort-Wiederholungen (Geräte-Befund).
+    t = _dedupeTitle(t);
+
+    // Zu lang → KÜRZEN statt verwerfen (das 1.5B hält „3–6 Wörter" nicht immer
+    // ein und ZÄHLT den Inhalt gern AUF — Geräte-Befund: „Feet straight, knees
+    // bent, hips back, …"). Ganze Komma-Klauseln bis ~7 Wörter sammeln: eine
+    // einzelne zu kurze Klausel („Feet straight") wäre als Titel nichtssagend,
+    // darum weitere Klauseln auffüllen. Einzeilige Anzeige ellipsiert den Rest.
+    final words = t.split(RegExp(r'\s+'));
+    if (words.length > 9) {
+      final clauses =
+          t.split(',').map((c) => c.trim()).where((c) => c.isNotEmpty).toList();
+      final buf = <String>[];
+      var wc = 0;
+      for (final c in clauses) {
+        final cwc = c.split(RegExp(r'\s+')).length;
+        if (buf.isNotEmpty && wc + cwc > 7) break;
+        buf.add(c);
+        wc += cwc;
+      }
+      t = buf.join(', ');
+      final capped = t.split(RegExp(r'\s+'));
+      if (capped.length > 9) t = capped.take(9).join(' '); // Klausel ohne Kommas
+    }
+    if (t.isEmpty || t.length > 100) return null;
+
+    // Übersetzungs-/CJK-Guard (kurze Titel treffen oft 0:0 Marker → pass;
+    // CJK-Reject greift trotzdem).
+    if (!looksLikeLanguage(t, cfg)) return null;
+    // Prompt-Instruktions-Echo: bei leerem/kurzem Input gibt das 1.5B die
+    // ANWEISUNGEN des Prompts zurück („3 bis 6 Wörter, sachlich, …", Geräte-
+    // Befund). Verwerfen, wenn der Titel (normalisiert, ab 8 Zeichen) wörtlich
+    // im Prompt-Text steckt — ein echter Titel tut das nie.
+    final tn = _normForCompare(t);
+    if (tn.length >= 8 && _normForCompare(cfg.titlePrompt).contains(tn)) {
+      return null;
+    }
+    // Prompt-Echo: den exakten Few-Shot-Beispieltitel ablehnen (das kleine LLM
+    // schreibt ihn bei inhaltsarmem Input manchmal ab). Bewusst KEIN
+    // Inhaltswort-Vergleich mit der Quelle mehr — der lehnte legitime
+    // abstrahierende Titel („Stressiger Arbeitstag") ab (Geräte-Befund).
+    if (tn == _normForCompare(cfg.titleExample)) return null;
+    return t;
+  }
+
+  static String _normForCompare(String s) =>
+      s.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+
+  /// Fasst Dopplungen in einem Titel zusammen: identische Komma-Klauseln
+  /// (case-insensitiv, Reihenfolge erhalten) + unmittelbar wiederholte Wörter.
+  /// Öffentlich für Unit-Tests.
+  static String _dedupeTitle(String s) {
+    final parts =
+        s.split(',').map((p) => p.trim()).where((p) => p.isNotEmpty).toList();
+    final seen = <String>{};
+    final keptParts = [for (final p in parts) if (seen.add(p.toLowerCase())) p];
+    final words = keptParts.join(', ').split(RegExp(r'\s+'));
+    final dw = <String>[];
+    for (final w in words) {
+      if (dw.isEmpty || dw.last.toLowerCase() != w.toLowerCase()) dw.add(w);
+    }
+    return dw.join(' ');
   }
 
   /// Vorfilter des Hybrid-Aufgaben-Schritts: Indizes der Segmente mit einem

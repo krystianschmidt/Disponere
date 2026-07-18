@@ -107,6 +107,21 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
               _ResultHeader(
                   createdAt: widget.recording.createdAt,
                   onMinimize: _minimize),
+              // Auto-Titel (frisch generiert = unbestätigt → kursiv/gedimmt,
+              // wie im Detail-Kopf; leer ⇒ Zeile verborgen). Nur Anzeige — das
+              // Bearbeiten des Titels passiert im Detail-Bearbeiten-Modus.
+              if ((widget.recording.title ?? '').trim().isNotEmpty) ...[
+                const SizedBox(height: 14),
+                Text(widget.recording.title!.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                        fontStyle: FontStyle.italic,
+                        letterSpacing: -0.1,
+                        color: context.colors.text3)),
+              ],
               // TODO(phase2): Bei Beschränkung auf eine Unterkategorie hier „› Sub"
               //   mit anzeigen (restrictSubcategory bis hierher durchreichen — der
               //   Eintrag ist bereits korrekt getaggt, rein kosmetisch).
