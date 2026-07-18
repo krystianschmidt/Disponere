@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/identity/user_identity.dart';
-import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/processing_status.dart';
@@ -43,6 +42,7 @@ class ActiveJob {
     required this.step,
     required this.statements,
     required this.categories,
+    this.language = 'de',
     this.restrictCategoryId,
     this.restrictSubcategory,
     this.audioPath,
@@ -58,6 +58,15 @@ class ActiveJob {
 
   /// Getippte Notiz (kein STT, „Transkribieren" entfällt) vs. Aufnahme.
   final bool isText;
+
+  /// Verarbeitungssprache DIESES Jobs — beim Aufnahme-/Tipp-Start eingefangen
+  /// (RecordingScreen/TypingScreen) und hier fest verdrahtet, NICHT live aus
+  /// `languageProvider` nachgelesen. Grund: ändert der Nutzer die App-Sprache,
+  /// während dieser Job minimiert/in der Queue wartet, darf sich seine
+  /// Verarbeitungssprache nicht mehr unter ihm ändern — sonst transkribiert
+  /// Whisper mit dem falschen Sprach-Flag und die Sprach-Guards (Cleanup/
+  /// Summary/Titel) verwerfen fast alles (Geräte-Befund 2026-07-18).
+  final String language;
 
   /// Aktueller Stufen-Index (0 = erste Stufe aktiv, `totalSteps` = alles fertig).
   final int step;
@@ -94,6 +103,7 @@ class ActiveJob {
         step: step ?? this.step,
         statements: statements ?? this.statements,
         categories: categories ?? this.categories,
+        language: language,
         restrictCategoryId: restrictCategoryId,
         restrictSubcategory: restrictSubcategory,
         audioPath: audioPath,
@@ -142,6 +152,7 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
   String enqueue({
     String? audioPath,
     String? rawText,
+    String language = 'de',
     String? restrictCategoryId,
     String? restrictSubcategory,
   }) {
@@ -157,6 +168,7 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
         step: 0,
         statements: const [],
         categories: const [],
+        language: language,
         restrictCategoryId: restrictCategoryId,
         restrictSubcategory: restrictSubcategory,
         audioPath: audioPath,
@@ -206,7 +218,12 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     _update(id, (j) => j.copyWith(categories: categories));
 
     final pipeline = _ref.read(pipelineProvider);
-    final language = _ref.read(languageProvider);
+    // NICHT `_ref.read(languageProvider)` — das wäre die AKTUELLE App-Sprache im
+    // Moment des Job-Starts, nicht die Sprache, in der der Nutzer gesprochen/
+    // getippt hat. Bei einem Sprachwechsel während dieser Job minimiert/in der
+    // Queue wartet, würde sonst z.B. Whisper mit falschem Sprach-Flag
+    // transkribieren. `job.language` ist beim Aufnahme-/Tipp-Start eingefangen.
+    final language = job.language;
     final stream = job.isText
         ? pipeline.runFromText(
             rawText: job.rawText!,

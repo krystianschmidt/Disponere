@@ -7,7 +7,7 @@
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
 **Letztes Update:** 2026-07-18 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-18.54` (Geräte-Test von `.48`–`.54` steht aus) · **339 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Basis-Build:** `2026-07-18.59` (Geräte-Test von `.48`–`.59` steht aus) · **346 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
 
 ---
 
@@ -346,6 +346,30 @@ Tatsache wirken) — finale Lösung aus dem Design-Projekt = „1a ohne Pill + 1
 - **345 Host-Tests grün** (+4 Crypto Skip), `flutter analyze` sauber.
 - **Noch offen:** Geräte-Beobachtung von `.58` (ob Aufzählung/Echo seltener werden — 1.5B-Titelqualität
   ist geräte-/nichtdeterministisch, nur am Gerät prüfbar).
+
+## Bug-Fix: Job-Sprache lief live statt eingefroren (2026-07-18, Build `.59`)
+
+**Nutzer-Befund:** ändert man die App-Sprache, während eine Aufnahme/Notiz minimiert im Hintergrund
+(`activeJobProvider`) verarbeitet wird oder noch in der Queue wartet, kommt am Ende "fast nichts mehr
+raus". **Ursache:** `RecordingScreen`/`TypingScreen` fingen die Sprache zwar korrekt beim Start ein
+(`_language`), gaben sie aber nie an `ProcessingScreen`/`enqueue` weiter — `ActiveJobController._run()`
+las stattdessen `_ref.read(languageProvider)` **live im Moment des Job-Starts**. Lief ein Job
+minimiert/queued weiter, während der Nutzer in den Einstellungen die Sprache wechselte, transkribierte
+Whisper mit dem FALSCHEN Sprach-Flag und Cleanup/Summary/Titel-Guards (`looksLikeLanguage` etc.)
+verwarfen den Großteil der Ausgabe.
+- **Fix:** `ActiveJob` bekommt ein neues `language`-Feld, beim `enqueue()` fest verdrahtet (aus
+  `RecordingScreen._language`/neu `TypingScreen._language`, sonst Fallback `ref.read(languageProvider)`
+  in `ProcessingScreen`). `_run()` nutzt `job.language` statt live nachzulesen — ein späterer
+  Sprachwechsel kann einen bereits gestarteten/wartenden Job nicht mehr beeinflussen.
+  `TypingScreen` wurde dafür zu `ConsumerStatefulWidget` (fing bisher gar keine Sprache ein).
+- **Test:** `minimize_test.dart` (neuer Test) — Job mit `language:'en'` einreihen, Sprache auf `'de'`
+  wechseln während der Job läuft, prüft dass `FakeCleanupService.lastCleanLanguage == 'en'` bleibt.
+  Gegen den alten Code (`_ref.read(languageProvider)` statt `job.language`) verifiziert rot.
+- **Offener Nebenpunkt (nicht umgesetzt, siehe [Mehrsprachigkeit_Plan.md § Offene Entscheidungen](phase2/Mehrsprachigkeit_Plan.md)):**
+  Nutzerwunsch, den Sprach-Fallback (aktuell überall `'de'`) generell auf Englisch umzustellen —
+  `TODO(phase3)`, größerer Umbau, dort festgehalten statt hier umgesetzt.
+- **346 Host-Tests grün** (+4 Crypto Skip), `flutter analyze` sauber.
+- **Noch offen:** Geräte-Test.
 
 ## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
 

@@ -462,6 +462,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         MaterialPageRoute<void>(
             builder: (_) => ProcessingScreen(
                   audioPath: path,
+                  language: _language,
                   restrictCategoryId: widget.restrictCategory?.id,
                   restrictSubcategory: widget.restrictSubcategory,
                 )),
