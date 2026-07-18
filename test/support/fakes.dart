@@ -122,6 +122,10 @@ class FakeCleanupService implements CleanupService {
   /// (bleibt null, wenn die Pipeline den de-Regex-Pfad genommen hat).
   String? lastTaskLanguage;
 
+  /// Sprache des letzten [clean]-Aufrufs — prüft im Test, MIT welcher Sprache
+  /// die Pipeline diesen Job tatsächlich verarbeitet hat (Job-Sprach-Pinning).
+  String? lastCleanLanguage;
+
   static const _fillers = <String>{
     'äh', 'ähm', 'ehm', 'halt', 'irgendwie', 'sozusagen', 'also', 'quasi',
     'eben', 'ja', 'naja', 'tja', 'voll', 'total',
@@ -130,6 +134,7 @@ class FakeCleanupService implements CleanupService {
   @override
   Future<Result<CleanupResult>> clean(String rawText,
       {String language = 'de'}) async {
+    lastCleanLanguage = language;
     if (failWith != null) return Err(failWith!);
     if (scripted != null) return Ok(scripted!);
 

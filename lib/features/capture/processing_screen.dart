@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/widgets/pressable_scale.dart';
@@ -28,6 +29,7 @@ class ProcessingScreen extends ConsumerStatefulWidget {
     super.key,
     this.audioPath,
     this.rawText,
+    this.language,
     this.restrictCategoryId,
     this.restrictSubcategory,
     this.jobId,
@@ -36,6 +38,13 @@ class ProcessingScreen extends ConsumerStatefulWidget {
 
   final String? audioPath;
   final String? rawText;
+
+  /// Verarbeitungssprache DIESER Aufnahme/Notiz — vom Aufrufer (Recording-/
+  /// TypingScreen) beim Start eingefangen, NICHT hier live nachgelesen (sonst
+  /// würde ein späterer Sprachwechsel, während der Job minimiert/in der Queue
+  /// wartet, die Verarbeitung dieses Jobs verändern). Fällt auf die aktuelle
+  /// App-Sprache zurück, falls kein Aufrufer sie mitgibt (Tests/Altfälle).
+  final String? language;
 
   /// Optional: nur diese Kategorie berücksichtigen („Auf Kategorie beschränken").
   final String? restrictCategoryId;
@@ -83,10 +92,12 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
       // synchron gesichert, sodass das Einreihen NICHT am mounted-Status hängt:
       // die Aufnahme geht auch dann nicht verloren, wenn sofort minimiert wird.
       final controller = ref.read(activeJobProvider.notifier);
+      final String language = widget.language ?? ref.read(languageProvider);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final id = controller.enqueue(
           audioPath: widget.audioPath,
           rawText: widget.rawText,
+          language: language,
           restrictCategoryId: widget.restrictCategoryId,
           restrictSubcategory: widget.restrictSubcategory,
         );

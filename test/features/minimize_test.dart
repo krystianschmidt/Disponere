@@ -13,6 +13,7 @@
 
 import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/features/capture/processing_screen.dart';
@@ -224,6 +225,52 @@ void main() {
       repo.recordings.map((r) => r.rawTranscript).toSet(),
       {'Erste Aufnahme über das Büro.', 'Zweite Aufnahme über Gesundheit und joggen.'},
     );
+  });
+
+  testWidgets(
+      'Job-Sprache wird beim Einreihen eingefroren — ein Sprachwechsel, während '
+      'der Job minimiert/in der Queue läuft, ändert seine Verarbeitungssprache '
+      'NICHT mehr nachträglich (Geräte-Befund 2026-07-18)', (tester) async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    await repo.seedDefaultCategories('local');
+
+    final cleanup = FakeCleanupService();
+    final container = ProviderContainer(overrides: [
+      repositoryProvider.overrideWithValue(repo),
+      pipelineProvider.overrideWithValue(JournalPipeline(
+        transcription: FakeTranscriptionService(failWith: 'STT darf nicht laufen'),
+        cleanup: cleanup,
+        classifier: KeywordClassifier(),
+        repository: repo,
+      )),
+    ]);
+    addTearDown(container.dispose);
+
+    await tester.pumpWidget(UncontrolledProviderScope(
+      container: container,
+      child: const SizedBox(),
+    ));
+
+    final ctrl = container.read(activeJobProvider.notifier);
+    ctrl.enqueue(rawText: 'Ich habe heute im Büro gearbeitet.', language: 'en');
+
+    // Die Job-Karte trägt sofort die beim Start eingefangene Sprache.
+    expect(container.read(activeJobProvider).single.language, 'en');
+
+    // Nutzer wechselt die App-Sprache, WÄHREND dieser Job noch läuft/wartet.
+    container.read(languageProvider.notifier).setLanguage('de');
+
+    for (var i = 0;
+        i < 30 && !container.read(activeJobProvider).any((j) => j.done);
+        i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+
+    expect(container.read(activeJobProvider).single.status, JobStatus.done);
+    // Entscheidend: die Pipeline hat trotz des Sprachwechsels mit 'en'
+    // verarbeitet — der Job bleibt bei seiner beim Start eingefangenen Sprache.
+    expect(cleanup.lastCleanLanguage, 'en');
   });
 }
 

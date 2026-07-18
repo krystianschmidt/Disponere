@@ -1,4 +1,6 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:disponere/l10n/app_localizations.dart';
@@ -9,7 +11,7 @@ import 'processing_screen.dart';
 /// Tipp-Eingabe (Home-Fan „Tippen"): der getippte Text ist ein fertiges
 /// Roh-Transkript und läuft durch die Pipeline ab Stufe 2 (Cleanup →
 /// Klassifikation → Zusammenfassung) — ohne STT, sonst identisch zur Aufnahme.
-class TypingScreen extends StatefulWidget {
+class TypingScreen extends ConsumerStatefulWidget {
   const TypingScreen({super.key, this.restrictCategory, this.restrictSubcategory});
 
   /// Optional: Eintrag auf diese Kategorie beschränken (wie bei der Aufnahme).
@@ -19,11 +21,21 @@ class TypingScreen extends StatefulWidget {
   final String? restrictSubcategory;
 
   @override
-  State<TypingScreen> createState() => _TypingScreenState();
+  ConsumerState<TypingScreen> createState() => _TypingScreenState();
 }
 
-class _TypingScreenState extends State<TypingScreen> {
+class _TypingScreenState extends ConsumerState<TypingScreen> {
   final _controller = TextEditingController();
+  late final String _language;
+
+  @override
+  void initState() {
+    super.initState();
+    // Verarbeitungssprache dieser Notiz — einmal beim Öffnen gelesen (wie bei
+    // der Aufnahme), damit ein späterer Sprachwechsel diese Notiz nicht mehr
+    // verändert, falls sie minimiert/in der Queue verarbeitet wird.
+    _language = ref.read(languageProvider);
+  }
 
   @override
   void dispose() {
@@ -39,6 +51,7 @@ class _TypingScreenState extends State<TypingScreen> {
       MaterialPageRoute<void>(
         builder: (_) => ProcessingScreen(
           rawText: _controller.text,
+          language: _language,
           restrictCategoryId: widget.restrictCategory?.id,
           restrictSubcategory: widget.restrictSubcategory,
         ),

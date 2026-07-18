@@ -108,6 +108,16 @@ Design-Entscheidung.
   „gratis", verschiebt aber Determinismus/Kosten.
 - **Gemischte Sprachen in einer Aufnahme** (Code-Switching) — vorerst außen vor; Whisper würde
   die dominante Sprache nehmen.
+- **Fallback-Sprache: Deutsch oder Englisch?** (aufgeworfen 2026-07-18, Nutzerwunsch beim
+  Job-Sprach-Pinning-Fix, s. [STATUS.md](../STATUS.md)) Heute defaultet jeder ungesetzte
+  `language`-Parameter sowie `LanguageSettingsStore.load()` (nicht unterstützte Gerätesprache) auf
+  `'de'` — Deutsch ist die dokumentierte **Quellsprache der App** (Zeile „UI-l10n-Mechanik" oben:
+  `app_de.arb` ist Template, Kategorie-Prototypen/Neutral-Beispiele/Task-Regex sind zuerst auf
+  Deutsch entstanden). Nutzer-Einwand: Englisch würde international eher verstanden. **Noch nicht
+  entschieden** — eine Umstellung träfe `languageInitProvider`, `LanguageSettingsStore.load()` und
+  alle `language = 'de'`-Defaults in Pipeline/Cleanup/Classifier/Transcription, nicht nur eine Stelle.
+  `TODO(phase3)`: Entscheidung treffen + ggf. CLAUDE.md („Deutsch bleibt byte-identisch"-Invarianten)
+  gegenprüfen, bevor umgesetzt wird.
 
 ---
 
