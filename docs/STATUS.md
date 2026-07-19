@@ -7,7 +7,12 @@
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
 **Letztes Update:** 2026-07-19 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-19.61` (`.60` am Gerät getestet, Nacharbeiten → `.61` installiert) · **Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Basis-Build:** `2026-07-19.62` (`.61` am Gerät getestet → Live-Vorschau + Concurrency nachgezogen → `.62`) · **Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+
+**Live-Vorschau + parallele Prozesse `.62` (2026-07-19):**
+- **Live-Bug bei schnellem Reden behoben:** der Commit leerte den ganzen Vorschau-Puffer und verwarf so das Audio, das *während* des mehrsekündigen Decodes hereinkam → schnelles Dauerreden wurde „nicht mehr nachgeholt". Jetzt wird nur der dekodierte Teil entfernt (selbstkorrigierend).
+- **Worker teilen:** Live-Vorschau + Pipeline nutzen denselben Whisper-Worker (Singleton, seriell) → läuft ein Hintergrund-Job, setzt die Vorschau aus, damit die Verarbeitung nicht ausgebremst wird. Aufnahme (WAV) immer unbeeinflusst.
+- **Concurrency verifiziert:** Jobs serialisiert (genau einer läuft, Rest FIFO-Queue, kein Verlust). **Qualität der Notiz-Verarbeitung leidet NICHT**, wenn man parallel eine neue Notiz startet (jeder finale Lauf nutzt die vollständige WAV unabhängig).
 
 **Geräte-Nacharbeiten `.61` (2026-07-19, nach `.60`-Test):**
 - **Fertig-Button-Spam:** schnelles Mehrfach-Tippen auf das gesperrte „Fertig" stapelte SnackBars → Guard, nur eine Meldung (2 s).
