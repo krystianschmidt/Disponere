@@ -204,6 +204,7 @@
   "regenerateLabel": "Regenerar",
   "entryTitleLabel": "Título",
   "titleRegenFailed": "Nenhum título adequado encontrado; tenta de novo.",
+  "waitForGeneration": "Um momento — o título e o resumo ainda estão a ser gerados.",
   "pickSubcategoryHint": "Opcional — escolhe uma subcategoria.",
   "withoutSubcategory": "Sem subcategoria",
   "noCategories": "Sem categorias",

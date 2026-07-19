@@ -49,6 +49,7 @@ class ActiveJob {
     this.rawText,
     this.error,
     this.recordingId,
+    this.savedRecordingId,
   });
 
   /// Lokale Job-ID (kein Recording — die kommt erst mit [recordingId] bei
@@ -85,6 +86,12 @@ class ActiveJob {
   /// gespeichert und über `repositoryProvider.getRecording` abrufbar.
   final String? recordingId;
 
+  /// Id des FRÜH persistierten (noch unfertigen) Eintrags — gesetzt ab
+  /// [PipelineRecordingSaved], also lange vor [recordingId]. Nur fürs Aufräumen
+  /// beim Abbruch: der Teil-Eintrag (raw_transcript + evtl. Statements) wird
+  /// darüber gelöscht. Kein Signal für „fertig".
+  final String? savedRecordingId;
+
   bool get done => status == JobStatus.done;
   int get totalSteps => isText ? 3 : 4;
 
@@ -95,6 +102,7 @@ class ActiveJob {
     List<Category>? categories,
     Object? error,
     String? recordingId,
+    String? savedRecordingId,
   }) =>
       ActiveJob(
         id: id,
@@ -110,6 +118,7 @@ class ActiveJob {
         rawText: rawText,
         error: error ?? this.error,
         recordingId: recordingId ?? this.recordingId,
+        savedRecordingId: savedRecordingId ?? this.savedRecordingId,
       );
 }
 
@@ -260,6 +269,10 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
               _ => cur.step,
             };
             _update(id, (j) => j.copyWith(step: newStep));
+          case PipelineRecordingSaved(:final recordingId):
+            // Teil-Eintrag existiert nun in der DB — Id merken, damit ein
+            // Abbruch ihn aufräumen kann (noch KEIN „fertig").
+            _update(id, (j) => j.copyWith(savedRecordingId: recordingId));
           case PipelineStatementReady(:final statement):
             _update(id, (j) => j.copyWith(statements: [...j.statements, statement]));
           case PipelineError(:final stage, :final error):
@@ -285,12 +298,51 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
         _startNextIfIdle();
       },
     );
+    // Schmale Lücke: wurde der Job zwischen dem letzten _byId-Check und diesem
+    // listen abgebrochen (cancel entfernt ihn aus state), stoppt niemand die
+    // gerade erzeugte Subscription — die Pipeline liefe mit ihren DB-Writes
+    // komplett durch. Darum hier sofort prüfen und ggf. abbauen.
+    if (_byId(id) == null) {
+      unawaited(_sub?.cancel());
+      _sub = null;
+      _startNextIfIdle();
+    }
   }
 
   /// Setzt einen Fehler nachträglich (z. B. wenn das Laden des fertigen
   /// Eintrags nach `PipelineDone` fehlschlägt).
   void setError(String id, Object error) =>
       _update(id, (j) => j.copyWith(status: JobStatus.error, error: error));
+
+  /// Bricht einen Job ab (Nutzer-Abbruch auf dem Ladeschirm). Stoppt die
+  /// laufende Pipeline WIRKLICH (Subscription cancel → die async*-Pipeline hält
+  /// an der nächsten Stufengrenze; nach `await cancel()` sind keine weiteren
+  /// DB-Writes mehr unterwegs), löscht den früh persistierten Teil-Eintrag
+  /// (raw_transcript + evtl. Statements), nimmt den Job aus der Liste und lässt
+  /// den nächsten wartenden Job nachrücken. Auch für `queued`-Jobs (dann nur
+  /// aus der Liste nehmen — es lief noch keine Verarbeitung).
+  Future<void> cancel(String id) async {
+    final job = _byId(id);
+    if (job == null) return;
+    final wasRunning = job.status == JobStatus.running;
+    // Zuerst aus der Liste nehmen: ein evtl. gerade anlaufender _run sieht dann
+    // `_byId(id) == null` und bricht von selbst ab (auch die Listen-Lücke).
+    state = [
+      for (final j in state)
+        if (j.id != id) j,
+    ];
+    if (wasRunning) {
+      // Warten, bis die Pipeline wirklich steht — danach schreibt sie nichts mehr.
+      await _sub?.cancel();
+      _sub = null;
+    }
+    // Teil-Eintrag entfernen, damit keine halbe Notiz zurückbleibt (best-effort).
+    final recId = job.savedRecordingId ?? job.recordingId;
+    if (recId != null) {
+      await _ref.read(repositoryProvider).deleteRecording(recId);
+    }
+    if (wasRunning) _startNextIfIdle();
+  }
 
   /// Job abgeschlossen (gespeichert/verworfen) — verschwindet aus Home/Journal,
   /// der fertige Eintrag zeigt sich fortan normal. Läuft (defensiv) der gerade

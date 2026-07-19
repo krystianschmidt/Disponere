@@ -149,6 +149,38 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     );
   }
 
+  // Abbrechen (Nutzer): kurze Rückfrage (die Verarbeitung + das Rohtranskript
+  // gehen verloren), dann den Job WIRKLICH abbrechen (Pipeline stoppen +
+  // Teil-Eintrag löschen) und den Ladeschirm schließen.
+  Future<void> _confirmCancel(String id) async {
+    final l10n = AppLocalizations.of(context)!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: context.colors.inset,
+        title: Text(l10n.discardRecordingTitle),
+        content: Text(l10n.discardRecordingBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.keepEditing,
+                style: TextStyle(color: context.colors.text2)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.discard, style: TextStyle(color: AppColors.coral)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    // Screen darf nicht mehr auf Provider-Änderungen reagieren (der cancel
+    // entfernt den Job → der Listener würde sonst zusätzlich poppen).
+    _minimized = true;
+    unawaited(ref.read(activeJobProvider.notifier).cancel(id));
+    if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
   @override
   Widget build(BuildContext context) {
     ref.listen<List<ActiveJob>>(activeJobProvider, (prev, next) {
@@ -221,10 +253,13 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              _MinimizeHeader(onMinimize: () {
-                _minimized = true;
-                Navigator.of(context).pop();
-              }),
+              _MinimizeHeader(
+                onMinimize: () {
+                  _minimized = true;
+                  Navigator.of(context).pop();
+                },
+                onCancel: () => _confirmCancel(job.id),
+              ),
               Expanded(
                 child: Center(
                   child: Column(
@@ -261,11 +296,15 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
 
 // ── Sub-Widgets ───────────────────────────────────────────────────────────────
 
-/// „Minimieren"-Kopfzeile: Kreis-Button (Chevron runter) + Label — schließt
-/// nur diesen Screen, die Pipeline läuft in [activeJobProvider] weiter.
+/// „Minimieren"-Kopfzeile: links Kreis-Button (Chevron runter) + Label —
+/// schließt nur diesen Screen, die Pipeline läuft in [activeJobProvider] weiter.
+/// Rechts „Abbrechen" — stoppt die Verarbeitung wirklich (mit Rückfrage). Beide
+/// Steuerungen sitzen bewusst hier zusammen (nicht auf der Job-Karte in der
+/// Liste — das wäre überladen).
 class _MinimizeHeader extends StatelessWidget {
-  const _MinimizeHeader({required this.onMinimize});
+  const _MinimizeHeader({required this.onMinimize, required this.onCancel});
   final VoidCallback onMinimize;
+  final VoidCallback onCancel;
 
   @override
   Widget build(BuildContext context) {
@@ -295,6 +334,25 @@ class _MinimizeHeader extends StatelessWidget {
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: context.colors.textMut)),
+          const Spacer(),
+          PressableScale(
+            key: const Key('cancelJobButton'),
+            scale: 0.94,
+            onTap: onCancel,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              decoration: BoxDecoration(
+                color: context.colors.surface,
+                border: Border.all(color: context.colors.border2),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(AppLocalizations.of(context)!.cancel,
+                  style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.coral)),
+            ),
+          ),
         ],
       ),
     );

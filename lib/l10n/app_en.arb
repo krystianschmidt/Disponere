@@ -204,6 +204,7 @@
   "regenerateLabel": "Regenerate",
   "entryTitleLabel": "Title",
   "titleRegenFailed": "No suitable title found – try again.",
+  "waitForGeneration": "One moment – the title and summary are still being generated.",
   "pickSubcategoryHint": "Optional — pick a subcategory.",
   "withoutSubcategory": "No subcategory",
   "noCategories": "No categories",

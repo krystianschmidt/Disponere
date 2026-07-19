@@ -129,12 +129,17 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // Halluzinations-Guard: Puffer < ~1,5 s gar nicht dekodieren (Whisper
   // halluziniert auf kurzen/fast-stillen Segmenten).
   static const _minSpeechBytes = 16000 * 2 * 3 ~/ 2; // ~1,5 s
-  // Kappung ~8 s: begrenzt den Puffer, wenn die Pausen-Erkennung nicht greift
-  // (Dauerreden). Bricht die „langsamer Decode → mehr Audio staut sich →
-  // Decode noch langsamer"-Spirale (Geräte-Log: Puffer lief bis 15–20 s, Decode
-  // ~6 s). Kleinerer Puffer = schnellerer Decode = weniger Lag. Preis: bei
-  // Dauerreden ~alle 8 s ein Mid-Word-Schnitt (akzeptiert; Whisper-only).
-  static const _maxPhraseBytes = 16000 * 2 * 8; // ~8 s
+  // Periodischer Commit / Kappung: greift die Pausen-Erkennung NICHT (Dauerreden,
+  // sehr schnelles Sprechen ohne Atempausen, durchgehende Hintergrundgeräusche/
+  // Musik → nie „Stille"), wird der Puffer trotzdem regelmäßig festgeschrieben.
+  // Sonst wüchse er bis zum Cap und JEDER Vorschau-Tick müsste den ganzen langen
+  // Puffer neu dekodieren → der Decode dauert länger als das Intervall, die
+  // Vorschau wirkt „eingefroren"/„läuft nicht" (Geräte-Befund bei pausenlosem
+  // Reden). Kleiner = responsiver, aber häufiger ein Mid-Word-Schnitt; da die
+  // Vorschau wegwerfbar ist, gewinnt Responsivität. ~5 s ist der Kompromiss
+  // (am Gerät fein justierbar). WICHTIG: betrifft NUR die Vorschau — die
+  // maßgebliche raw_transcript entsteht beim Stopp aus der vollständigen WAV.
+  static const _maxPhraseBytes = 16000 * 2 * 5; // ~5 s
 
   // ── Stufe B: Live-Kategorie-Chips (gegatet, s. kLivePreviewCategories) ────
   Classifier? _liveClassifier;
@@ -185,6 +190,10 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     // Stream trotz pause() noch einen gepufferten Chunk liefert, gehört er nicht
     // in die Aufnahme).
     if (!mounted || _isPaused) return;
+    // INVARIANTE: JEDER Chunk wird geschrieben — unabhängig vom Pegel. Stille,
+    // Hintergrundmusik oder Dauergeräusche beenden die Aufnahme NIE; sie fließen
+    // nur (über den SilenceTracker) in die Segmentierung der wegwerfbaren
+    // Live-Vorschau ein. Einzige Ausnahme oben: der Nutzer hat pausiert.
     final raf = _raf;
     if (raf != null) {
       try {
@@ -425,11 +434,28 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // patchen, Datei schließen. Gibt den fertigen WAV-Pfad zurück (oder null).
   Future<String?> _finalizeWav() async {
     _stopPreviewLoop();
-    await _pcmSub?.cancel();
-    _pcmSub = null;
+    // WICHTIG (Reihenfolge): erst den Recorder stoppen, DANACH die Subscription
+    // abbauen. `stop()` kehrt erst zurück, wenn der native Record-Thread die
+    // letzten Samples encodet und über den EventChannel abgeschickt hat (der
+    // stop-Callback läuft ganz am Ende). Vorher wurde die Subscription ZUERST
+    // gecancelt → der native onCancel nullt den EventSink, die letzten Chunks
+    // (~das Ende des Gesagten) wurden verworfen, wenn man direkt nach dem
+    // Sprechen stoppte.
     try {
       await _recorder.stop();
     } catch (_) {/* egal — wir haben die Datei selbst */}
+    // Der Record-Stream wird nativ beim Stop NICHT geschlossen (kein onDone) und
+    // die Chunk-Events treffen per uiThreadHandler.post erst ASYNCHRON bei
+    // _consumePcm ein — also nach stop(). Deshalb drainen, bis keine neuen Bytes
+    // mehr ankommen (stabile _dataBytes über ein 25-ms-Fenster), gedeckelt auf
+    // ~500 ms. So landet das Ende der Aufnahme sicher in der WAV.
+    var lastBytes = -1;
+    for (var i = 0; i < 20 && _dataBytes != lastBytes; i++) {
+      lastBytes = _dataBytes;
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    await _pcmSub?.cancel();
+    _pcmSub = null;
     final raf = _raf;
     final path = _wavPath;
     _raf = null;
