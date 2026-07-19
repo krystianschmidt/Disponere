@@ -76,7 +76,13 @@ final journalEntriesProvider =
   final activeRecIds = ref.watch(activeJobProvider.select((jobs) {
     final ids = <String>[];
     for (final j in jobs) {
-      final r = j.recordingId;
+      // savedRecordingId ist bereits gesetzt, sobald die Pipeline den Eintrag
+      // früh persistiert (PipelineRecordingSaved) — also BEVOR sie ihn mit
+      // status=done überschreibt und lange vor PipelineDone/recordingId. Ohne
+      // das Verstecken über savedRecordingId blitzte der fertige, aber noch
+      // nicht bestätigte Eintrag kurz in der Timeline auf, bis recordingId
+      // ankam (Geräte-Befund). Beide Ids in die Hidden-Menge.
+      final r = j.recordingId ?? j.savedRecordingId;
       if (r != null) ids.add(r);
     }
     ids.sort();

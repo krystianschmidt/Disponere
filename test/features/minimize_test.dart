@@ -177,6 +177,47 @@ void main() {
     expect(entries.map((e) => e.recording.id), ['job-rec']);
   });
 
+  test(
+      'REGRESSION: ein früh persistierter (savedRecordingId), schon auf done '
+      'stehender Eintrag blitzt NICHT in der Timeline auf — er bleibt versteckt, '
+      'bis der Job bestätigt/abgeräumt ist', () async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+
+    final now = DateTime(2026, 7, 19);
+    // Die Pipeline setzt status=done bereits, BEVOR PipelineDone die recordingId
+    // an den Job meldet — der Job trägt in diesem Fenster nur savedRecordingId.
+    await repo.saveRecording(Recording(
+      id: 'early-rec',
+      userId: 'local',
+      createdAt: now,
+      updatedAt: now,
+      rawTranscript: 'früh gespeichert, schon fertig',
+      cleanedText: 'Fertig.',
+      status: ProcessingStatus.done,
+    ));
+
+    final container = ProviderContainer(overrides: [
+      repositoryProvider.overrideWithValue(repo),
+      activeJobProvider.overrideWith((ref) => _FixedJobs(ref, const [
+            ActiveJob(
+                id: 'job-1',
+                status: JobStatus.running,
+                isText: false,
+                step: 3,
+                statements: [],
+                categories: [],
+                // recordingId noch NICHT gesetzt (PipelineDone steht aus),
+                // savedRecordingId schon.
+                savedRecordingId: 'early-rec'),
+          ])),
+    ]);
+    addTearDown(container.dispose);
+
+    // Trotz status=done in der DB bleibt der Eintrag versteckt (kein Aufblitzen).
+    expect(await container.read(journalEntriesProvider.future), isEmpty);
+  });
+
   testWidgets(
       'Queue: eine zweite Aufnahme während die erste läuft überschreibt sie '
       'nicht — beide gehen durch', (tester) async {

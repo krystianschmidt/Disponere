@@ -7,7 +7,13 @@
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
 **Letztes Update:** 2026-07-19 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-19.60` (Geräte-Test von `.48`–`.60` steht aus) · **Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Basis-Build:** `2026-07-19.61` (`.60` am Gerät getestet, Nacharbeiten → `.61` installiert) · **Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+
+**Geräte-Nacharbeiten `.61` (2026-07-19, nach `.60`-Test):**
+- **Fertig-Button-Spam:** schnelles Mehrfach-Tippen auf das gesperrte „Fertig" stapelte SnackBars → Guard, nur eine Meldung (2 s).
+- **Aufnahme-Ende abgeschnitten** bei schnellem, pausenlosem Reden + sofortigem Stopp (finale `raw_transcript`): `AudioRecord.stop()` verwirft ungelesene Ringpuffer-Samples → jetzt ~300 ms Nachlauf vor `recorder.stop()` (Loop liest den Puffer leer) + robusteres Drainen (stabil über 3×25 ms).
+- **Notiz blitzte kurz in der Liste auf**, bevor sie zur Job-Karte wurde: `journalEntriesProvider` versteckt jetzt auch `savedRecordingId` (früh gesetzt) — Regressionstest ergänzt.
+- **Bekannte Grenze:** laute Hintergrundmusik kann die **Live-Vorschau** auf die Musik statt die Stimme ziehen (ohne Voice-Isolation nicht sauber lösbar); die maßgebliche `raw_transcript` beim Stopp ist davon unabhängig und korrekt.
 
 **UI-Politur `.60` (2026-07-19, nur am Gerät fein prüfbar):**
 - **Bearbeiten-Modus:** „Fertig" gesperrt (gedimmt), solange Titel/Zusammenfassung generieren — Tap zeigt Hinweis, committet erst nach Abschluss. Verwerfen bricht laufende Generierung ab (Cancel-Token).

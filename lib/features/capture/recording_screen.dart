@@ -434,24 +434,36 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // patchen, Datei schließen. Gibt den fertigen WAV-Pfad zurück (oder null).
   Future<String?> _finalizeWav() async {
     _stopPreviewLoop();
-    // WICHTIG (Reihenfolge): erst den Recorder stoppen, DANACH die Subscription
-    // abbauen. `stop()` kehrt erst zurück, wenn der native Record-Thread die
-    // letzten Samples encodet und über den EventChannel abgeschickt hat (der
-    // stop-Callback läuft ganz am Ende). Vorher wurde die Subscription ZUERST
-    // gecancelt → der native onCancel nullt den EventSink, die letzten Chunks
-    // (~das Ende des Gesagten) wurden verworfen, wenn man direkt nach dem
-    // Sprechen stoppte.
+    // 1) NACHLAUF vor dem Stop: Der native Record-Thread liest den AudioRecord-
+    //    Ringpuffer in einer Schleife; `AudioRecord.stop()` verwirft ungelesene
+    //    Samples. Klickt man direkt nach dem letzten Wort auf Stopp, steckt
+    //    dessen Audio noch im Ringpuffer → ohne Nachlauf ginge das Ende verloren
+    //    (Geräte-Befund: schnelles, pausenloses Sprechen, Ende abgeschnitten).
+    //    Während dieser Zeit läuft die Aufnahme normal weiter (Chunks werden
+    //    geschrieben), der Loop liest den Puffer leer. ~300 ms sind unmerklich.
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    // 2) Recorder stoppen — kehrt erst zurück, wenn der native Record-Thread die
+    //    letzten Samples encodet und über den EventChannel abgeschickt hat (der
+    //    stop-Callback läuft ganz am Ende). Erst DANACH die Subscription abbauen
+    //    (vorher wurde sie zuerst gecancelt → der native onCancel nullte den
+    //    EventSink und verwarf die letzten Chunks).
     try {
       await _recorder.stop();
     } catch (_) {/* egal — wir haben die Datei selbst */}
-    // Der Record-Stream wird nativ beim Stop NICHT geschlossen (kein onDone) und
-    // die Chunk-Events treffen per uiThreadHandler.post erst ASYNCHRON bei
-    // _consumePcm ein — also nach stop(). Deshalb drainen, bis keine neuen Bytes
-    // mehr ankommen (stabile _dataBytes über ein 25-ms-Fenster), gedeckelt auf
-    // ~500 ms. So landet das Ende der Aufnahme sicher in der WAV.
+    // 3) Der Record-Stream wird nativ beim Stop NICHT geschlossen (kein onDone),
+    //    und die Chunk-Events treffen per uiThreadHandler.post erst ASYNCHRON bei
+    //    _consumePcm ein — unter UI-Last gebündelt/verzögert. Drainen, bis
+    //    _dataBytes über ein längeres Fenster (3×25 ms) STABIL bleibt, gedeckelt
+    //    auf ~1 s. So landet auch ein verzögert nachgereichtes Ende in der WAV.
     var lastBytes = -1;
-    for (var i = 0; i < 20 && _dataBytes != lastBytes; i++) {
-      lastBytes = _dataBytes;
+    var stable = 0;
+    for (var i = 0; i < 40 && stable < 3; i++) {
+      if (_dataBytes == lastBytes) {
+        stable++;
+      } else {
+        stable = 0;
+        lastBytes = _dataBytes;
+      }
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
     await _pcmSub?.cancel();
