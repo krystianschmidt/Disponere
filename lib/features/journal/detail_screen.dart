@@ -409,11 +409,25 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   }
 
   // „Fertig" während einer laufenden Generierung angetippt: nicht committen,
-  // nur kurz erklären, warum (der Button ist sichtbar gedimmt).
+  // nur kurz erklären, warum (der Button ist sichtbar gedimmt). Guard gegen
+  // schnelles Mehrfach-Tippen: solange die Meldung sichtbar ist, wird keine
+  // weitere eingereiht (sonst stapelten sich viele SnackBars und liefen lange
+  // nach — Geräte-Befund).
+  bool _waitHintActive = false;
   void _showWaitForGeneration() {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(AppLocalizations.of(context)!.waitForGeneration)),
-    );
+    if (_waitHintActive) return;
+    _waitHintActive = true;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context)!.waitForGeneration),
+            duration: const Duration(seconds: 2),
+          ),
+        )
+        .closed
+        .then((_) {
+      if (mounted) _waitHintActive = false;
+    });
   }
 
   void _showError(String action, Object error) {
