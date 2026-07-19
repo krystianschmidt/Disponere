@@ -70,6 +70,13 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   String? _draftTitle;
   bool? _draftTitleConfirmed;
   bool _titleRegenBusy = false;
+  // Läuft gerade eine Generierung (Titel ODER Zusammenfassung)? Dann ist
+  // „Fertig" gesperrt (committen darf erst nach Abschluss).
+  bool get _generating => _regenBusy || _titleRegenBusy;
+  // Cancel-Token für laufende Generierungen: beim Verwerfen hochgezählt, damit
+  // ein noch offener LLM-Aufruf sein Ergebnis nicht mehr in den Draft schreibt
+  // (der native Aufruf lässt sich nicht hart abbrechen — wir verwerfen ihn).
+  int _genToken = 0;
   late final AnimationController _pulseCtrl;
 
   @override
@@ -191,6 +198,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
 
   void _exitEditDiscard() {
     setState(() {
+      // Laufende Generierungen entwerten — ihr Ergebnis darf den verworfenen
+      // Draft nicht wiederbeleben.
+      _genToken++;
       _editMode = false;
       _brushCatId = null;
       _draftMarks = {};
@@ -360,6 +370,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   /// Regeneration setzt titleConfirmed zurück); erst „Fertig" speichert.
   Future<void> _regenerateTitle() async {
     if (_titleRegenBusy) return;
+    final token = _genToken;
     setState(() => _titleRegenBusy = true);
     try {
       final cleanup = ref.read(cleanupProvider);
@@ -371,7 +382,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
           ? [for (final b in bullets.take(3)) b.text].join('. ')
           : (sentences.isEmpty ? text : sentences.take(4).join(' '));
       final res = await cleanup.title(input, language: language);
-      if (!mounted) return;
+      // Draft verworfen, während der Aufruf lief → Ergebnis fallen lassen.
+      if (!mounted || token != _genToken) return;
       setState(() {
         _titleRegenBusy = false;
         if (res.isOk) {
@@ -384,7 +396,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       // bleibt, nur ein leiser, neutraler Hinweis (kein rotes „fehlgeschlagen").
       if (res.isErr) _showTitleRegenHint();
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _genToken) return;
       setState(() => _titleRegenBusy = false);
       _showTitleRegenHint();
     }
@@ -393,6 +405,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   void _showTitleRegenHint() {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(AppLocalizations.of(context)!.titleRegenFailed)),
+    );
+  }
+
+  // „Fertig" während einer laufenden Generierung angetippt: nicht committen,
+  // nur kurz erklären, warum (der Button ist sichtbar gedimmt).
+  void _showWaitForGeneration() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(AppLocalizations.of(context)!.waitForGeneration)),
     );
   }
 
@@ -483,6 +503,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   /// Ergebnis landet im Draft; erst „Fertig" speichert es.
   Future<void> _regenerateSummary() async {
     if (_regenBusy) return;
+    final token = _genToken;
     setState(() => _regenBusy = true);
     try {
       final cleanup = ref.read(cleanupProvider);
@@ -514,7 +535,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         confByIndex: {for (final k in catByIndex.keys) k: 1.0},
         language: language,
       );
-      if (!mounted) return;
+      // Draft verworfen, während der Aufruf lief → Ergebnis fallen lassen.
+      if (!mounted || token != _genToken) return;
       setState(() {
         _draftSummary = summary;
         _draftDirty = true;
@@ -522,7 +544,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         _regenBusy = false;
       });
     } catch (e) {
-      if (!mounted) return;
+      if (!mounted || token != _genToken) return;
       setState(() => _regenBusy = false);
       _showError(AppLocalizations.of(context)!.tabSummary, e);
     }
@@ -692,37 +714,46 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                 ),
               ),
               const SizedBox(width: 8),
-              // Bearbeiten ↔ Fertig (Mockup): Fertig committet den Draft.
+              // Bearbeiten ↔ Fertig (Mockup): Fertig committet den Draft. Während
+              // Titel/Zusammenfassung generiert werden ist „Fertig" gesperrt
+              // (gedimmt) — der Tap erklärt dann nur kurz, warum.
               PressableScale(
                 scale: 0.94,
                 onTap: () {
+                  if (_editMode && _generating) {
+                    _showWaitForGeneration();
+                    return;
+                  }
                   HapticFeedback.selectionClick();
                   _editMode ? _commitEdit() : _enterEdit();
                 },
-                child: Container(
-                  height: 36,
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  decoration: BoxDecoration(
-                    color: _editMode ? context.colors.text : context.colors.surface,
-                    border: Border.all(
-                        color: _editMode ? context.colors.text : context.colors.border),
-                    borderRadius: BorderRadius.circular(999),
+                child: Opacity(
+                  opacity: (_editMode && _generating) ? 0.45 : 1,
+                  child: Container(
+                    height: 36,
+                    padding: const EdgeInsets.symmetric(horizontal: 14),
+                    decoration: BoxDecoration(
+                      color: _editMode ? context.colors.text : context.colors.surface,
+                      border: Border.all(
+                          color: _editMode ? context.colors.text : context.colors.border),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      if (!_editMode) ...[
+                        Icon(Icons.edit_outlined, size: 15, color: context.colors.textMut),
+                        const SizedBox(width: 5),
+                      ],
+                      Text(
+                          _editMode
+                              ? AppLocalizations.of(context)!.doneLabel
+                              : AppLocalizations.of(context)!.editLabel,
+                          style: TextStyle(
+                              fontSize: 13, fontWeight: FontWeight.w700,
+                              // „Fertig" liegt auf c.text-Fill → Label c.bg (onAccent
+                              // war auf hellen Themes dunkel auf dunkel).
+                              color: _editMode ? context.colors.bg : context.colors.textMut)),
+                    ]),
                   ),
-                  child: Row(mainAxisSize: MainAxisSize.min, children: [
-                    if (!_editMode) ...[
-                      Icon(Icons.edit_outlined, size: 15, color: context.colors.textMut),
-                      const SizedBox(width: 5),
-                    ],
-                    Text(
-                        _editMode
-                            ? AppLocalizations.of(context)!.doneLabel
-                            : AppLocalizations.of(context)!.editLabel,
-                        style: TextStyle(
-                            fontSize: 13, fontWeight: FontWeight.w700,
-                            // „Fertig" liegt auf c.text-Fill → Label c.bg (onAccent
-                            // war auf hellen Themes dunkel auf dunkel).
-                            color: _editMode ? context.colors.bg : context.colors.textMut)),
-                  ]),
                 ),
               ),
             ],
@@ -827,7 +858,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                           subject: 'Disponere',
                         ),
                       ),
-                _Tab.raw => Text(rec.rawTranscript,
+                // Roh-Text im Ansichtsmodus auswählbar/kopierbar (langes Drücken
+                // → Auswahl + Kopieren-Menü).
+                _Tab.raw => SelectableText(rec.rawTranscript,
                     style: TextStyle(fontSize: 16, height: 1.7,
                         color: context.colors.textDim2, fontStyle: FontStyle.italic)),
               },

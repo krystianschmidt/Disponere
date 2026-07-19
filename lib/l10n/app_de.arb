@@ -333,6 +333,7 @@
   "regenerateLabel": "Neu generieren",
   "entryTitleLabel": "Titel",
   "titleRegenFailed": "Kein passender Titel gefunden – versuch es noch mal.",
+  "waitForGeneration": "Einen Moment – Titel und Zusammenfassung werden noch generiert.",
   "pickSubcategoryHint": "Optional — wähle eine Unterkategorie.",
   "withoutSubcategory": "Ohne Unterkategorie",
   "noCategories": "Keine Kategorien",

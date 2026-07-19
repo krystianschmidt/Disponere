@@ -32,6 +32,15 @@ final class PipelineStatementReady extends PipelineEvent {
   final Statement statement;
 }
 
+/// Das Rohtranskript wurde FRÜH persistiert (Rohtranskript-Regel) — der Eintrag
+/// existiert ab jetzt in der DB, ist aber noch unfertig. Trägt die `recordingId`
+/// nach außen, damit ein Abbruch den Teil-Eintrag gezielt aufräumen kann (der
+/// [PipelineDone] mit derselben Id kommt erst am Ende).
+final class PipelineRecordingSaved extends PipelineEvent {
+  const PipelineRecordingSaved(this.recordingId);
+  final String recordingId;
+}
+
 final class PipelineError extends PipelineEvent {
   const PipelineError(this.stage, this.error);
   final ProcessingStatus stage;
@@ -230,6 +239,9 @@ class JournalPipeline {
       yield PipelineError(ProcessingStatus.transcribing, saveResult.error);
       return;
     }
+    // Ab hier existiert der (noch unfertige) Eintrag in der DB — Id nach außen
+    // geben, damit ein Abbruch ihn gezielt löschen kann.
+    yield PipelineRecordingSaved(recordingId);
 
     // Transkript ist sicher in der VERSCHLÜSSELTEN DB → die unverschlüsselte
     // WAV-Datei (temp-Verzeichnis) hat ihren Zweck erfüllt und wird gelöscht

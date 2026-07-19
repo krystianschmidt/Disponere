@@ -509,7 +509,11 @@ class _HighlightableTextState extends State<_HighlightableText> {
     final root = TextSpan(style: base, children: spans);
     final scaler = MediaQuery.textScalerOf(context);
     final dir = Directionality.of(context);
-    final richText = RichText(text: root, textScaler: scaler, textDirection: dir);
+    // Ansichtsmodus: der Fließtext ist auswählbar/kopierbar (langes Drücken →
+    // Auswahl + Kopieren). Die farbigen Kategorie-Spans bleiben erhalten; die
+    // Pinsel-Markierung (pulsierender Glow) liegt weiterhin als CustomPaint
+    // dahinter. Bearbeitet wird separat über [_EditCleanArea].
+    final richText = SelectableText.rich(root, textScaler: scaler);
 
     if (ranges.isEmpty) return richText;
 

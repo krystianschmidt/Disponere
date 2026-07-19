@@ -6,8 +6,15 @@
 > **Vollständiges Arbeitsprotokoll Phase 0/1** (jede Runde, verworfene Ansätze, Geräte-Befunde):
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
-**Letztes Update:** 2026-07-18 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-18.59` (Geräte-Test von `.48`–`.59` steht aus) · **346 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-19 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
+**Basis-Build:** `2026-07-19.60` (Geräte-Test von `.48`–`.60` steht aus) · **Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+
+**UI-Politur `.60` (2026-07-19, nur am Gerät fein prüfbar):**
+- **Bearbeiten-Modus:** „Fertig" gesperrt (gedimmt), solange Titel/Zusammenfassung generieren — Tap zeigt Hinweis, committet erst nach Abschluss. Verwerfen bricht laufende Generierung ab (Cancel-Token).
+- **Aufnahme-Stop-Cutoff behoben:** `_finalizeWav` stoppt jetzt erst den Recorder und drainet den PCM-Stream adaptiv, bevor es abbaut (vorher ging beim schnellen Stop das Ende verloren).
+- **Ladeprozess abbrechbar:** „Abbrechen" im ProcessingScreen-Header (neben Minimieren, nicht auf der Job-Karte) mit Rückfrage; `ActiveJobController.cancel()` stoppt die Pipeline wirklich + löscht den Teil-Eintrag (neues Event `PipelineRecordingSaved`).
+- **Ansichtsmodus:** Roh- und Bereinigt-Text im Detail sind `SelectableText` (kopierbar).
+- **Live-Vorschau robuster** bei pausenlosem/schnellem Reden + Dauergeräuschen: periodischer Commit ~5 s statt erst 8 s (sonst wirkte die Vorschau „eingefroren"). **Verifiziert:** die gespeicherte `raw_transcript` kommt aus der vollständigen WAV (30-s-Fenster, keine Längengrenze) und ist von Stille/Geräuschen unabhängig — Hintergrundmusik/Dauergeräusche stoppen die Aufnahme **nie** (jeder PCM-Chunk wird bedingungslos geschrieben; Invariante in `_consumePcm` fixiert).
 
 ---
 
