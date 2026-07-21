@@ -80,7 +80,7 @@ void main() {
         // Genau EIN Recording-Paket, fertig verarbeitet.
         expect(repo.recordings, hasLength(1));
         final rec = repo.recordings.single;
-        expect(rec.status, ProcessingStatus.done);
+        expect(rec.status, ProcessingStatus.ready);
         expect(rec.rawTranscript, scenario.rawTranscript);
         expect(rec.cleanedText, isNotNull);
         expect(rec.cleanedText, isNot(contains('ähm')));
@@ -156,7 +156,7 @@ void main() {
       final rec = repo.recordings.single;
       expect(rec.rawTranscript, raw);
       expect(rec.cleanedText, raw); // Fallback: Rohtext als cleanedText
-      expect(rec.status, ProcessingStatus.done);
+      expect(rec.status, ProcessingStatus.ready);
       // Trotz Cleanup-Fehler wurde per Satz-Split klassifiziert.
       expect(repo.statementsFor(rec.id), isNotEmpty);
     });
@@ -181,7 +181,7 @@ void main() {
       final rec = repo.recordings.single;
       expect(rec.rawTranscript, raw);
       expect(rec.cleanedText, isNotNull);
-      expect(rec.status, ProcessingStatus.done);
+      expect(rec.status, ProcessingStatus.ready);
       // Keine Statements, weil jede Klassifikation fehlschlug.
       expect(repo.statementsFor(rec.id), isEmpty);
     });
@@ -416,7 +416,7 @@ void main() {
 
       expect(events.last, isA<PipelineDone>());
       final rec = repo.recordings.single;
-      expect(rec.status, ProcessingStatus.done);
+      expect(rec.status, ProcessingStatus.ready);
       expect(rec.title, isNull);
     });
 

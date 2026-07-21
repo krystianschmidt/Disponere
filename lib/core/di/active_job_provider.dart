@@ -1,14 +1,18 @@
 import 'dart:async';
 
+import 'package:disponere/core/background/processing_foreground_service.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/identity/user_identity.dart';
+import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/result.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/processing_status.dart';
+import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
 import 'package:disponere/l10n/app_localizations.dart';
 import 'package:disponere/pipeline/pipeline.dart';
+import 'package:flutter/widgets.dart' show Locale;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
@@ -50,6 +54,9 @@ class ActiveJob {
     this.error,
     this.recordingId,
     this.savedRecordingId,
+    this.recoverFrom,
+    this.runRecordingId,
+    this.runCreatedAt,
   });
 
   /// Lokale Job-ID (kein Recording — die kommt erst mit [recordingId] bei
@@ -82,8 +89,10 @@ class ActiveJob {
 
   final Object? error;
 
-  /// Non-null erst nach `PipelineDone` — der Eintrag ist dann vollständig
-  /// gespeichert und über `repositoryProvider.getRecording` abrufbar.
+  /// Der fertige, über `repositoryProvider.getRecording` abrufbare Eintrag —
+  /// gesetzt bei `PipelineDone` (frischer Job) bzw. sofort bei einer wieder-
+  /// hergestellten „fertig zur Ansicht"-Karte ([enqueueReadyForReview]). Bis
+  /// dahin null; der noch unfertige Anker steckt derweil in [savedRecordingId].
   final String? recordingId;
 
   /// Id des FRÜH persistierten (noch unfertigen) Eintrags — gesetzt ab
@@ -92,8 +101,28 @@ class ActiveJob {
   /// darüber gelöscht. Kein Signal für „fertig".
   final String? savedRecordingId;
 
+  /// Crash-Recovery: die abgebrochene Aufnahme, die dieser Job fortsetzt (statt
+  /// neu zu starten). `status == transcribing` → erneut transkribieren (aus
+  /// `audioPath`); sonst (cleaning/classifying/summarizing) → Stufen 2–4 aus dem
+  /// gespeicherten Rohtranskript neu. null bei normalen (frischen) Jobs.
+  final Recording? recoverFrom;
+
+  /// Fürs Persistieren des DURABLEN ANKERS eines frischen Jobs: schon beim
+  /// Einreihen wird eine Recording-Zeile (transcribing bzw. cleaning) mit dieser
+  /// Id/Zeit gespeichert, damit auch eine WARTENDE (queued) Aufnahme einen
+  /// App-Neustart überlebt (Recovery findet sie). Die Pipeline nutzt genau diese
+  /// Id/createdAt weiter (kein zweiter Eintrag). null bei Recovery-Jobs (die
+  /// tragen die vorhandene Zeile in [recoverFrom]).
+  final String? runRecordingId;
+  final DateTime? runCreatedAt;
+
   bool get done => status == JobStatus.done;
   int get totalSteps => isText ? 3 : 4;
+
+  /// Aufnahmezeit dieses Jobs (für die Sortierung der Karten). NICHT die
+  /// Einreih-Position nehmen: die Recovery reiht Jobs in DB-Reihenfolge ein
+  /// (`created_at DESC`), sodass die Liste dann verdreht wäre.
+  DateTime? get startedAt => runCreatedAt ?? recoverFrom?.createdAt;
 
   ActiveJob copyWith({
     JobStatus? status,
@@ -119,7 +148,28 @@ class ActiveJob {
         error: error ?? this.error,
         recordingId: recordingId ?? this.recordingId,
         savedRecordingId: savedRecordingId ?? this.savedRecordingId,
+        recoverFrom: recoverFrom,
+        runRecordingId: runRecordingId,
+        runCreatedAt: runCreatedAt,
       );
+}
+
+/// Job-Karten IMMER neueste Aufnahme zuerst. Bewusst nach [ActiveJob.startedAt]
+/// statt nach der Listen-Position: beim App-Start reiht die Recovery die Jobs in
+/// DB-Reihenfolge ein (`created_at DESC`), die Liste wäre sonst verdreht — dann
+/// stünde z. B. eine ältere „fertig zur Ansicht"-Karte über der neueren, noch
+/// ladenden Aufnahme (Geräte-Befund). Jobs ohne Zeit (Altfälle) hängen hinten an.
+List<ActiveJob> jobsNewestFirst(List<ActiveJob> jobs) {
+  final sorted = [...jobs];
+  sorted.sort((a, b) {
+    final ta = a.startedAt;
+    final tb = b.startedAt;
+    if (ta == null && tb == null) return 0;
+    if (ta == null) return 1;
+    if (tb == null) return -1;
+    return tb.compareTo(ta); // neueste zuerst
+  });
+  return sorted;
 }
 
 /// Stufen-Labels wie im (früheren) `_steps`-Getter von ProcessingScreen —
@@ -139,6 +189,8 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
   final Ref _ref;
   StreamSubscription<PipelineEvent>? _sub;
   static const _uuid = Uuid();
+  static const _foreground = ProcessingForegroundService();
+  bool _serviceWanted = false;
 
   ActiveJob? _byId(String id) {
     for (final j in state) {
@@ -147,11 +199,55 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     return null;
   }
 
+  /// EINZIGER Weg, die Job-Liste zu setzen — hält den Foreground-Service in
+  /// Sync (siehe [_syncForegroundService]).
+  void _setJobs(List<ActiveJob> jobs) {
+    state = jobs;
+    _syncForegroundService();
+  }
+
+  /// Meldet, ob die App gerade sichtbar ist. Solange sie im VORDERGRUND ist,
+  /// braucht es keinen Foreground-Service (Android friert nichts ein) — und
+  /// vor allem keine Benachrichtigung. Erst beim Verlassen der App wird er
+  /// gestartet, beim Zurückkommen wieder gestoppt.
+  void setAppForeground(bool inForeground) {
+    if (_appInForeground == inForeground) return;
+    _appInForeground = inForeground;
+    vlog('[Foreground] App ${inForeground ? 'VORDERGRUND' : 'HINTERGRUND'} '
+        '(Jobs aktiv: ${state.any((j) => j.status == JobStatus.running || j.status == JobStatus.queued)})');
+    _syncForegroundService();
+  }
+
+  bool _appInForeground = true;
+
+  /// Hält den Foreground-Service genau dann, wenn Arbeit läuft/wartet UND die
+  /// App im Hintergrund ist — damit Android den Prozess nicht einfriert (sonst
+  /// pausiert die Verarbeitung, bis der Nutzer die App wieder öffnet). Im
+  /// Vordergrund oder bei leerer Queue wird er gestoppt (Benachrichtigung weg).
+  /// Nur bei ECHTEN Wechseln (nicht bei jedem Stufen-Update).
+  void _syncForegroundService() {
+    final hasWork = state.any((j) =>
+        j.status == JobStatus.running || j.status == JobStatus.queued);
+    final wanted = hasWork && !_appInForeground;
+    if (wanted == _serviceWanted) return;
+    _serviceWanted = wanted;
+    if (!wanted) {
+      unawaited(_foreground.ensureStopped());
+      return;
+    }
+    // Benachrichtigungstext in der App-Sprache (kein BuildContext hier).
+    final l10n = lookupAppLocalizations(Locale(_ref.read(languageProvider)));
+    unawaited(_foreground.ensureRunning(
+      title: l10n.processingNotificationTitle,
+      text: l10n.processingNotificationText,
+    ));
+  }
+
   void _update(String id, ActiveJob Function(ActiveJob) f) {
-    state = [
+    _setJobs([
       for (final j in state)
         if (j.id == id) f(j) else j,
-    ];
+    ]);
   }
 
   /// Reiht einen neuen Job ein. Genau EINE Quelle: [audioPath] ODER [rawText].
@@ -168,12 +264,42 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     assert((audioPath != null) != (rawText != null),
         'Entweder audioPath ODER rawText angeben');
     final id = _uuid.v4();
-    state = [
+    final isText = rawText != null;
+    final recId = _uuid.v4();
+    final now = DateTime.now();
+
+    // DURABLER ANKER sofort speichern (nicht erst, wenn der Job LÄUFT): so
+    // überlebt auch eine WARTENDE Aufnahme in der Queue einen App-Neustart —
+    // der RecoveryService findet sie und nimmt sie wieder auf. Audio → Anker
+    // `transcribing` (STT steht noch aus); Text → `cleaning` (Text IST das
+    // Rohtranskript). Die Pipeline nutzt genau diese Id/createdAt weiter (kein
+    // Zweit-Eintrag). Fire-and-forget: der Write ist in ms durch, lange bevor
+    // der Nutzer killen kann; die Job-Karte steht sofort (kein Warten auf I/O).
+    final anchor = Recording(
+      id: recId,
+      userId: _ref.read(currentUserIdProvider),
+      createdAt: now,
+      updatedAt: now,
+      audioPath: audioPath,
+      rawTranscript: isText ? rawText.trim() : '',
+      status: isText ? ProcessingStatus.cleaning : ProcessingStatus.transcribing,
+      language: language,
+    );
+    unawaited(_ref.read(repositoryProvider).saveRecording(anchor));
+
+    // Benachrichtigungs-Erlaubnis JETZT holen — hier ist die App garantiert im
+    // Vordergrund, der System-Dialog also beantwortbar. Beim späteren Verlassen
+    // der App wäre es zu spät (der Dialog bliebe offen, und ohne Erlaubnis
+    // beendet Android den Foreground-Service sofort wieder). Einmalig: danach
+    // ist der Aufruf nur noch ein Status-Abruf.
+    unawaited(_foreground.ensurePermission());
+
+    _setJobs([
       ...state,
       ActiveJob(
         id: id,
         status: JobStatus.queued,
-        isText: rawText != null,
+        isText: isText,
         step: 0,
         statements: const [],
         categories: const [],
@@ -182,10 +308,86 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
         restrictSubcategory: restrictSubcategory,
         audioPath: audioPath,
         rawText: rawText,
+        runRecordingId: recId,
+        runCreatedAt: now,
+        // Ab jetzt bekannt (Anker existiert) → Abbruch räumt ihn, Timeline
+        // versteckt ihn schon vor PipelineRecordingSaved.
+        savedRecordingId: recId,
       ),
-    ];
+    ]);
     _startNextIfIdle();
     return id;
+  }
+
+  /// Crash-Recovery: reiht eine beim App-Absturz abgebrochene Aufnahme wieder
+  /// ein (aus dem persistierten Anker). Läuft danach wie ein minimierter Job
+  /// (Job-Karte in Home/Journal → antippen → Ergebnis → Speichern). [recording]
+  /// ist die unfertige DB-Zeile (status != done).
+  String enqueueRecovery(Recording recording) {
+    final id = _uuid.v4();
+    // status=transcribing → STT-Resume (4 Schritte); sonst Rohtranskript da →
+    // nur Stufen 2–4 (wie eine getippte Notiz, 3 Schritte).
+    final sttResume = recording.status == ProcessingStatus.transcribing;
+    _setJobs([
+      ...state,
+      ActiveJob(
+        id: id,
+        status: JobStatus.queued,
+        isText: !sttResume,
+        step: 0,
+        statements: const [],
+        categories: const [],
+        language: recording.language,
+        // audioPath/rawText NICHT setzen: der Recovery-Pfad in _run liest die
+        // Quelle aus recoverFrom (recording.audioPath bzw. -.rawTranscript).
+        savedRecordingId: recording.id,
+        recoverFrom: recording,
+      ),
+    ]);
+    _startNextIfIdle();
+    return id;
+  }
+
+  /// Crash-Recovery einer FERTIG verarbeiteten, aber noch nicht bestätigten
+  /// Notiz (`status == ready`): sie kommt genau so zurück, wie sie vor dem
+  /// App-Schließen stand — als „fertig zur Ansicht"-Karte. Es wird NICHTS neu
+  /// verarbeitet; Statements/Kategorien werden nur nachgeladen, damit der
+  /// Ergebnis-Screen sie zeigt.
+  String enqueueReadyForReview(Recording recording) {
+    final id = _uuid.v4();
+    _setJobs([
+      ...state,
+      ActiveJob(
+        id: id,
+        status: JobStatus.done, // fertig — wartet nur auf „Speichern"
+        isText: false, // rein kosmetisch (Schritt-Anzeige), Job ist ohnehin durch
+        step: 4,
+        statements: const [],
+        categories: const [],
+        language: recording.language,
+        recordingId: recording.id,
+        savedRecordingId: recording.id,
+      ),
+    ]);
+    unawaited(_hydrateReadyJob(id, recording.id));
+    return id; // KEIN _startNextIfIdle: hier ist nichts zu verarbeiten
+  }
+
+  // Statements + Kategorien des fertigen Eintrags nachladen (der Ergebnis-Screen
+  // bekommt sie aus dem Job).
+  Future<void> _hydrateReadyJob(String jobId, String recordingId) async {
+    final repo = _ref.read(repositoryProvider);
+    final cats =
+        await repo.getCategories(userId: _ref.read(currentUserIdProvider));
+    final stmts = await repo.getStatementsForRecording(recordingId);
+    if (_byId(jobId) == null) return; // zwischenzeitlich abgeräumt
+    _update(
+      jobId,
+      (j) => j.copyWith(
+        categories: cats.isOk ? cats.value : const [],
+        statements: stmts.isOk ? stmts.value : const [],
+      ),
+    );
   }
 
   void _startNextIfIdle() {
@@ -233,23 +435,50 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     // Queue wartet, würde sonst z.B. Whisper mit falschem Sprach-Flag
     // transkribieren. `job.language` ist beim Aufnahme-/Tipp-Start eingefangen.
     final language = job.language;
-    final stream = job.isText
-        ? pipeline.runFromText(
-            rawText: job.rawText!,
-            userId: userId,
-            categories: categories,
-            restrictCategoryId: job.restrictCategoryId,
-            restrictSubcategory: job.restrictSubcategory,
-            language: language,
-          )
-        : pipeline.run(
-            audioPath: job.audioPath!,
-            userId: userId,
-            categories: categories,
-            restrictCategoryId: job.restrictCategoryId,
-            restrictSubcategory: job.restrictSubcategory,
-            language: language,
-          );
+    final recover = job.recoverFrom;
+    final Stream<PipelineEvent> stream;
+    if (recover != null) {
+      // Crash-Recovery: entweder erneut transkribieren (STT-Fenster) oder die
+      // Stufen 2–4 aus dem gespeicherten Rohtranskript neu (der Normalfall).
+      stream = recover.status == ProcessingStatus.transcribing
+          ? pipeline.run(
+              audioPath: recover.audioPath ?? '',
+              userId: userId,
+              categories: categories,
+              language: language,
+              recordingId: recover.id,
+              createdAt: recover.createdAt,
+            )
+          : pipeline.resume(
+              recording: recover,
+              userId: userId,
+              categories: categories,
+            );
+    } else {
+      // Frischer Job: die Pipeline setzt auf dem beim Einreihen gespeicherten
+      // Anker auf (runRecordingId/runCreatedAt) — kein zweiter Eintrag.
+      stream = job.isText
+          ? pipeline.runFromText(
+              rawText: job.rawText!,
+              userId: userId,
+              categories: categories,
+              restrictCategoryId: job.restrictCategoryId,
+              restrictSubcategory: job.restrictSubcategory,
+              language: language,
+              recordingId: job.runRecordingId,
+              createdAt: job.runCreatedAt,
+            )
+          : pipeline.run(
+              audioPath: job.audioPath!,
+              userId: userId,
+              categories: categories,
+              restrictCategoryId: job.restrictCategoryId,
+              restrictSubcategory: job.restrictSubcategory,
+              language: language,
+              recordingId: job.runRecordingId,
+              createdAt: job.runCreatedAt,
+            );
+    }
 
     // Bei Text-Eingabe ist „Transkribieren" nicht in der Liste → Stufen-Index
     // um 1 nach vorn schieben.
@@ -327,10 +556,10 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     final wasRunning = job.status == JobStatus.running;
     // Zuerst aus der Liste nehmen: ein evtl. gerade anlaufender _run sieht dann
     // `_byId(id) == null` und bricht von selbst ab (auch die Listen-Lücke).
-    state = [
+    _setJobs([
       for (final j in state)
         if (j.id != id) j,
-    ];
+    ]);
     if (wasRunning) {
       // Warten, bis die Pipeline wirklich steht — danach schreibt sie nichts mehr.
       await _sub?.cancel();
@@ -344,15 +573,24 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     if (wasRunning) _startNextIfIdle();
   }
 
+  /// Alle Jobs entfernen (z. B. „Alles löschen" in den Einstellungen räumt die
+  /// zugehörigen Einträge aus der DB — die Job-Karten dürfen dann nicht als tote
+  /// Karten zurückbleiben). Stoppt zuerst einen ggf. laufenden Lauf.
+  Future<void> clearAll() async {
+    await _sub?.cancel();
+    _sub = null;
+    _setJobs(const []);
+  }
+
   /// Job abgeschlossen (gespeichert/verworfen) — verschwindet aus Home/Journal,
   /// der fertige Eintrag zeigt sich fortan normal. Läuft (defensiv) der gerade
   /// aktive Job weg, wird die Subscription abgebrochen und der nächste gestartet.
   void clear(String id) {
     final job = _byId(id);
-    state = [
+    _setJobs([
       for (final j in state)
         if (j.id != id) j,
-    ];
+    ]);
     if (job?.status == JobStatus.running) {
       unawaited(_sub?.cancel());
       _sub = null;

@@ -116,25 +116,58 @@ class JournalPipeline {
     String? restrictCategoryId,
     String? restrictSubcategory,
     String language = 'de',
+    // Für die Crash-Recovery: eine bestehende (status=transcribing) Aufnahme
+    // erneut transkribieren, statt eine neue anzulegen. Dann existiert der Anker
+    // schon → nicht noch einmal speichern, ursprüngliche createdAt beibehalten.
+    String? recordingId,
+    DateTime? createdAt,
   }) async* {
     final sw = Stopwatch()..start();
+    final recId = recordingId ?? _uuid.v4();
+    final created = createdAt ?? DateTime.now();
+
+    // FRÜHER, DURABLER ANKER (vor der Transkription): Recording mit
+    // status=transcribing + audio_path speichern, damit ein Absturz WÄHREND der
+    // STT wiederaufsetzbar ist (Recovery findet die Zeile + die WAV). Bei einem
+    // Recovery-Lauf (recordingId gesetzt) existiert der Anker bereits.
+    if (recordingId == null) {
+      final now = DateTime.now();
+      final anchor = Recording(
+        id: recId,
+        userId: userId,
+        createdAt: created,
+        updatedAt: now,
+        audioPath: audioPath,
+        rawTranscript: '',
+        status: ProcessingStatus.transcribing,
+        language: language,
+      );
+      final anchorRes = await repository.saveRecording(anchor);
+      if (anchorRes.isErr) {
+        yield PipelineError(ProcessingStatus.transcribing, anchorRes.error);
+        return;
+      }
+    }
+    yield PipelineRecordingSaved(recId);
 
     // --- Stufe 1: Transkription ---
     yield const PipelineStage(ProcessingStatus.transcribing);
     final transcriptResult =
         await transcription.transcribe(audioPath, language: language);
     if (transcriptResult.isErr) {
-      // Auch im Fehlerfall: Audio-Klartext nicht liegen lassen (harte Regel
-      // „niemals unverschlüsselt speichern"). Es gibt keinen Retry-Flow, der
-      // die Datei bräuchte.
-      // TODO(phase2): Retry-Flow — Audio bis zum erfolgreichen Transkript
-      //   VERSCHLÜSSELT aufbewahren, statt es zu verwerfen.
+      // Audio-Klartext nicht liegen lassen (harte Regel „niemals unverschlüsselt
+      // speichern") UND den Anker entfernen — sonst würde die Recovery dieselbe
+      // kaputte Aufnahme bei jedem Start erneut (vergeblich) zu transkribieren
+      // versuchen (Endlos-Retry).
       _discardAudio(audioPath);
+      await repository.deleteRecording(recId);
       yield PipelineError(ProcessingStatus.transcribing, transcriptResult.error);
       return;
     }
 
     yield* _processTranscript(
+      recordingId: recId,
+      createdAt: created,
       rawTranscript: transcriptResult.value,
       audioPath: audioPath,
       userId: userId,
@@ -143,6 +176,30 @@ class JournalPipeline {
       restrictSubcategory: restrictSubcategory,
       msTranscribe: sw.elapsedMilliseconds,
       language: language,
+    );
+  }
+
+  /// Crash-Recovery für eine Aufnahme, deren Rohtranskript bereits persistiert
+  /// ist (status cleaning/classifying/summarizing), die aber vor `done`
+  /// abgebrochen wurde: die Stufen 2–4 laufen aus dem gespeicherten
+  /// Rohtranskript neu (kein STT nötig). [recording] ist die abgebrochene Zeile.
+  Stream<PipelineEvent> resume({
+    required Recording recording,
+    required String userId,
+    required List<Category> categories,
+  }) async* {
+    yield PipelineRecordingSaved(recording.id);
+    yield* _processTranscript(
+      recordingId: recording.id,
+      createdAt: recording.createdAt,
+      rawTranscript: recording.rawTranscript,
+      audioPath: '', // Audio ist längst verworfen; nur die Stufen 2–4 laufen neu
+      userId: userId,
+      categories: categories,
+      restrictCategoryId: null,
+      restrictSubcategory: null,
+      msTranscribe: 0,
+      language: recording.language,
     );
   }
 
@@ -157,6 +214,10 @@ class JournalPipeline {
     String? restrictCategoryId,
     String? restrictSubcategory,
     String language = 'de',
+    // Wie run(): auf einem beim Einreihen gespeicherten Anker aufsetzen (Text-
+    // Notizen legen den Anker als `cleaning` an) — kein zweiter Eintrag.
+    String? recordingId,
+    DateTime? createdAt,
   }) async* {
     final text = rawText.trim();
     if (text.isEmpty) {
@@ -166,7 +227,11 @@ class JournalPipeline {
           ProcessingStatus.transcribing, StateError('Leere Text-Eingabe'));
       return;
     }
+    final recId = recordingId ?? _uuid.v4();
+    yield PipelineRecordingSaved(recId);
     yield* _processTranscript(
+      recordingId: recId,
+      createdAt: createdAt ?? DateTime.now(),
       rawTranscript: text,
       audioPath: '', // kein Audio — nichts zu löschen, nichts zu persistieren
       userId: userId,
@@ -181,6 +246,8 @@ class JournalPipeline {
   /// Gemeinsame Stufen 2–4 für Audio- und Text-Eingang: Roh persistieren →
   /// Cleanup → Klassifikation → Zusammenfassung → Paket speichern.
   Stream<PipelineEvent> _processTranscript({
+    required String recordingId,
+    required DateTime createdAt,
     required String rawTranscript,
     required String audioPath,
     required String userId,
@@ -190,8 +257,18 @@ class JournalPipeline {
     required int msTranscribe,
     String language = 'de',
   }) async* {
-    final recordingId = _uuid.v4();
     final now = DateTime.now();
+
+    // RESUME (Crash-Recovery): evtl. vorhandene (Teil-)Statements dieses Eintrags
+    // aus einem abgebrochenen Lauf entfernen, damit die Stufen 2–4 sauber neu
+    // aufsetzen (keine Duplikate). Bei einem frischen Lauf gibt es keine → No-op.
+    final existingStmts =
+        await repository.getStatementsForRecording(recordingId);
+    if (existingStmts.isOk) {
+      for (final s in existingStmts.value) {
+        await repository.deleteStatement(s.id);
+      }
+    }
 
     // Stufen-Zeitmessung (fürs Vergleichen von Läufen; Ausgabe am Ende).
     final sw = Stopwatch()..start();
@@ -224,10 +301,11 @@ class JournalPipeline {
     vlog('[Pipeline] raw: $rawTranscript');
 
     // Rohtranskript SOFORT persistieren — danach darf nichts mehr verloren gehen.
+    // createdAt bleibt die ursprüngliche Aufnahmezeit (bei Recovery erhalten).
     var recording = Recording(
       id: recordingId,
       userId: userId,
-      createdAt: now,
+      createdAt: createdAt,
       updatedAt: now,
       audioPath: audioPath,
       rawTranscript: rawTranscript,
@@ -239,12 +317,11 @@ class JournalPipeline {
       yield PipelineError(ProcessingStatus.transcribing, saveResult.error);
       return;
     }
-    // Ab hier existiert der (noch unfertige) Eintrag in der DB — Id nach außen
-    // geben, damit ein Abbruch ihn gezielt löschen kann.
-    yield PipelineRecordingSaved(recordingId);
+    // PipelineRecordingSaved wird bereits von den Einstiegen (run/resume/
+    // runFromText) emittiert, sobald die Zeile existiert — hier NICHT erneut.
 
     // Transkript ist sicher in der VERSCHLÜSSELTEN DB → die unverschlüsselte
-    // WAV-Datei (temp-Verzeichnis) hat ihren Zweck erfüllt und wird gelöscht
+    // WAV-Datei hat ihren Zweck erfüllt und wird gelöscht
     // (harte Regel: Klartext darf nicht auf der Platte bleiben). Es gibt in
     // Phase 1 keine Audio-Wiedergabe; die Wahrheit ist das Rohtranskript.
     _discardAudio(audioPath);
@@ -405,11 +482,15 @@ class JournalPipeline {
     final msTitle = lap();
 
     // Recording mit Fließtext + Stichpunkten + Titel aktualisieren (ein Paket).
+    // Status = `ready`, NICHT `done`: die Verarbeitung ist durch, aber der
+    // Nutzer hat den Eintrag noch nicht im Ergebnis-Screen bestätigt. Erst
+    // „Im Journal speichern" setzt `done` (→ Timeline). So überlebt der
+    // „fertig zur Ansicht"-Zustand ein App-Schließen (Recovery stellt ihn her).
     recording = recording.copyWith(
       cleanedText: cleanedText,
       summary: summary,
       title: title,
-      status: ProcessingStatus.done,
+      status: ProcessingStatus.ready,
       updatedAt: DateTime.now(),
     );
     await repository.saveRecording(recording);

@@ -96,8 +96,37 @@ void main() {
 
     final jobs = container.read(activeJobProvider);
     expect(jobs.single.status, JobStatus.done);
-    expect(repo.recordings.single.status, ProcessingStatus.done);
+    expect(repo.recordings.single.status, ProcessingStatus.ready);
     expect(repo.recordings.single.rawTranscript, 'Heute war im Büro viel Stress.');
+  });
+
+  test(
+      'REGRESSION Job-Karten-Reihenfolge: NEUESTE Aufnahme zuerst — unabhängig '
+      'von der Einreih-Reihenfolge. (Die Recovery reiht in DB-Reihenfolge ein '
+      '(created_at DESC); vorher stand dadurch eine ältere „fertig zur '
+      'Ansicht"-Karte über der neueren, noch ladenden Aufnahme.)', () {
+    final older = ActiveJob(
+      id: 'alt',
+      status: JobStatus.done, // fertig zur Ansicht
+      isText: false,
+      step: 4,
+      statements: const [],
+      categories: const [],
+      runCreatedAt: DateTime(2026, 7, 20, 9),
+    );
+    final newer = ActiveJob(
+      id: 'neu',
+      status: JobStatus.running, // lädt noch
+      isText: false,
+      step: 1,
+      statements: const [],
+      categories: const [],
+      runCreatedAt: DateTime(2026, 7, 20, 11),
+    );
+
+    // Egal wie herum eingereiht: die neuere (noch ladende) steht oben.
+    expect(jobsNewestFirst([newer, older]).map((j) => j.id), ['neu', 'alt']);
+    expect(jobsNewestFirst([older, newer]).map((j) => j.id), ['neu', 'alt']);
   });
 
   test('journalEntriesProvider blendet noch nicht fertige Aufnahmen aus', () async {

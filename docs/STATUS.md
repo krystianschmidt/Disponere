@@ -6,8 +6,19 @@
 > **Vollständiges Arbeitsprotokoll Phase 0/1** (jede Runde, verworfene Ansätze, Geräte-Befunde):
 > [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md).
 
-**Letztes Update:** 2026-07-19 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
-**Basis-Build:** `2026-07-19.62` (`.61` am Gerät getestet → Live-Vorschau + Concurrency nachgezogen → `.62`) · **Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-20 · **Phase 1 ✅ abgeschlossen & abgenommen** · **Phase 2 läuft**
+**Basis-Build:** `2026-07-20.66` (Crash-Recovery + persistenter Review-Zustand + Hintergrund-Verarbeitung) · **357 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+
+> ⚠️ **Offen (vor Store-Build zwingend):** Die aktuellen Geräte-Builds laufen mit `--dart-define=DISPONERE_VERBOSE=true`. `vlog` schreibt dabei **Roh-Transkripte und Titel im Klartext ins Android-Log** — bewusst noch an für die Geräte-Diagnose der Hintergrund-Verarbeitung (Entscheidung 2026-07-20), muss aber später raus (`TODO(phase3)` in [diagnostics.dart](../lib/core/diagnostics.dart)).
+
+**Hintergrund-Verarbeitung `.66`:** Android fror den Prozess ein, sobald die App in den Hintergrund ging (Verarbeitung pausierte). Jetzt hält ein **Foreground-Service** (`flutter_foreground_task`, Typ `dataSync`, leise Benachrichtigung) den Prozess am Leben, solange Jobs laufen/warten; leere Queue → Service stoppt. Beim echten Schließen (aus dem Verlauf wischen) endet er mit dem Prozess — Recovery fängt das ab. Neue Dependency + Manifest-Einträge (`FOREGROUND_SERVICE_DATA_SYNC` + Service-Deklaration).
+
+**Recovery-Nacharbeiten `.64`/`.65` (nach Geräte-Test):**
+- **`.64`** — Wartende (queued) Aufnahmen gingen ganz verloren (Anker entstand erst beim LAUFEN) → `enqueue` legt den durablen Anker jetzt **sofort beim Einreihen** an. Kill während der Transkription verlor die Aufnahme, weil das Orphan-Cleanup die noch gebrauchte WAV löschte (voller Pfadvergleich schlug fehl: `/data/user/0/…` vs. `/data/data/…`) → Vergleich jetzt über den **Dateinamen**.
+- **`.65`** — **Persistenter „fertig zur Ansicht"-Zustand:** Pipeline endet auf **`ready`** (neu) statt `done`; erst „Speichern" hebt auf `done` (= Timeline). Recovery bringt `ready`-Notizen als Job-Karte zurück, statt sie still anzunehmen. Bestehende `done`-Einträge unberührt (keine Migration).
+
+**Crash-Recovery `.63` (2026-07-20):** Eine Notiz, deren Verarbeitung durch App-Schließen abbrach, ging verloren (lag unsichtbar mit status != done in der DB, nichts setzte fort). Jetzt: durabler Anker VOR der Transkription (Recording `transcribing` + WAV in `application-support/pending_audio`, überlebt Neustart); beim Start scannt der `RecoveryService` alle unfertigen Einträge und nimmt sie wieder auf — `cleaning`/`classifying`/`summarizing` → Stufen 2–4 aus dem Rohtranskript neu (`pipeline.resume`), `transcribing` + WAV → erneut transkribieren (`pipeline.run` mit vorhandener Id/createdAt), sonst entfernt; verwaiste WAVs werden gelöscht. Recovery-Jobs laufen wie minimierte Jobs. +6 Host-Tests. **Live-Vorschau:** Worker-Yield aus `.62` rückgängig — läuft jetzt wieder immer; Fast-Speech-Fix bleibt.
+**Offen (STT-Fenster-Kosten):** die WAV liegt jetzt unverschlüsselt in app-support bis zur STT (statt temp) — nötig für die Recovery; wird nach dem Rohtranskript sofort gelöscht.
 
 **Live-Vorschau + parallele Prozesse `.62` (2026-07-19):**
 - **Live-Bug bei schnellem Reden behoben:** der Commit leerte den ganzen Vorschau-Puffer und verwarf so das Audio, das *während* des mehrsekündigen Decodes hereinkam → schnelles Dauerreden wurde „nicht mehr nachgeholt". Jetzt wird nur der dekodierte Teil entfernt (selbstkorrigierend).

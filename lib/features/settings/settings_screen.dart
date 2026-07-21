@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/di/active_job_provider.dart';
 import '../../core/di/providers.dart';
 import '../../core/diagnostics.dart';
 import '../../core/identity/user_identity.dart';
@@ -198,6 +199,9 @@ class _ClearEntriesTileState extends ConsumerState<_ClearEntriesTile> {
         final res = await repo.deleteTask(t.id);
         if (res.isOk) tasks++;
       }
+      // Auch die aktiven Job-Karten (laufend/wartend/„fertig zur Ansicht")
+      // abräumen — ihre Einträge sind jetzt weg; sonst blieben tote Karten.
+      await ref.read(activeJobProvider.notifier).clearAll();
     } catch (_) {/* best-effort */}
     if (!mounted) return;
     setState(() => _busy = false);

@@ -205,6 +205,8 @@
   "entryTitleLabel": "Title",
   "titleRegenFailed": "No suitable title found – try again.",
   "waitForGeneration": "One moment – the title and summary are still being generated.",
+  "processingNotificationTitle": "Processing note",
+  "processingNotificationText": "Continues in the background.",
   "pickSubcategoryHint": "Optional — pick a subcategory.",
   "withoutSubcategory": "No subcategory",
   "noCategories": "No categories",

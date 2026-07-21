@@ -52,7 +52,7 @@ void main() {
         expect(events.last, isA<PipelineDone>());
         expect(repo.recordings, hasLength(1));
         final rec = repo.recordings.single;
-        expect(rec.status, ProcessingStatus.done);
+        expect(rec.status, ProcessingStatus.ready);
         expect(rec.rawTranscript, s.rawTranscript);
         expect(rec.cleanedText, isNotNull);
 
@@ -84,7 +84,7 @@ void main() {
           .toList();
 
       final rec = repo.recordings.single;
-      expect(rec.status, ProcessingStatus.done);
+      expect(rec.status, ProcessingStatus.ready);
       // Ganzes Rohtranskript bleibt unversehrt (nichts geht über Segmente verloren).
       expect(rec.rawTranscript, longSpokenTranscript);
 

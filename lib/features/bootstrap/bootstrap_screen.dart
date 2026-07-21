@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'package:disponere/core/theme/app_palette.dart';
 
+import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/lang/language_controller.dart';
+import 'package:disponere/core/recovery/recovery_service.dart';
 import 'package:disponere/core/theme/app_colors.dart';
 import 'package:disponere/data/classifier/embedding_classifier.dart';
 import 'package:disponere/data/cleanup/gemma_cleanup_service.dart';
@@ -139,6 +141,17 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
   }
 
   Future<void> _go() async {
+    if (!mounted) return;
+    // Crash-Recovery VOR der Navigation: unfertige Notizen (durch App-Schließen
+    // abgebrochen) wieder in die Queue stellen. Best-effort — blockiert den Start
+    // nicht (Fehler werden verschluckt); die Jobs laufen danach im Hintergrund,
+    // der Nutzer sieht sie als Job-Karten in Home/Journal.
+    try {
+      await RecoveryService(
+        ref.read(repositoryProvider),
+        ref.read(activeJobProvider.notifier),
+      ).recover(userId: ref.read(currentUserIdProvider));
+    } catch (_) {/* Recovery darf den Start nie verhindern */}
     if (!mounted) return;
     // NavigatorState vorab greifen — bleibt über Async-Grenzen/pushReplacement gültig.
     final nav = Navigator.of(context);
