@@ -7,12 +7,11 @@ import 'package:disponere/core/theme/app_palette.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:path_provider/path_provider.dart';
 import 'package:record/record.dart';
 import 'package:uuid/uuid.dart';
 
+import '../../core/audio/pending_audio.dart';
 import '../../core/audio/silence_tracker.dart';
-import '../../core/di/active_job_provider.dart';
 import '../../core/di/providers.dart';
 import '../../core/lang/language_controller.dart';
 import '../../core/result.dart';
@@ -233,20 +232,6 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     _previewTimer = null;
   }
 
-  // Begrenzt den Vorschau-Puffer auf die letzten [maxBytes] (verwirft die
-  // ältesten) — hält Decode-Dauer und Speicher beschränkt, wenn die Vorschau
-  // eine Weile pausiert war (z. B. Worker an einen Job abgegeben). Die
-  // Aufnahme-WAV ist davon UNBERÜHRT — hier geht es nur um den wegwerfbaren
-  // Vorschau-Puffer.
-  void _trimAudioTo(int maxBytes) {
-    if (_audio.length <= maxBytes) return;
-    final all = _audio.toBytes();
-    _audio.clear();
-    _audio.add(all.sublist(all.length - maxBytes));
-    _lastDecodeBytes = 0;
-    _silence.reset(); // Puffer beginnt jetzt mitten in einer Äußerung
-  }
-
   // Ein Intervall (ein Decode): den Puffer seit der letzten Pause dekodieren,
   // anzeigen und — an einer Sprechpause (oder der Sicherheits-Kappung) — die
   // fertige Phrase festschreiben. Robust — jeder Fehler ist ein stiller no-op
@@ -259,17 +244,6 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         _isStopping ||
         _isStarting ||
         _previewBusy) {
-      return;
-    }
-    // WORKER TEILEN: Läuft gerade eine Notiz-Verarbeitung, nutzt deren Pipeline
-    // DENSELBEN Whisper-Worker (Singleton, seriell). Dann die Vorschau aussetzen
-    // — sonst konkurrieren beide um den Worker und die laufende Verarbeitung
-    // würde langsamer. Die AUFNAHME (WAV) läuft unbeeinflusst weiter; nur die
-    // wegwerfbare Vorschau pausiert. Den Puffer dabei auf die jüngsten ~5 s
-    // begrenzen, damit nach dem Job kein riesiger Rückstau auf einmal dekodiert
-    // (und der Speicher nicht unbegrenzt wächst).
-    if (ref.read(activeJobProvider).any((j) => j.status == JobStatus.running)) {
-      _trimAudioTo(_maxPhraseBytes);
       return;
     }
     // Erst arbeiten, wenn genug NEUES Audio da ist (spart Rechenzeit).
@@ -378,7 +352,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         Navigator.of(context).pop();
         return;
       }
-      final dir = await getTemporaryDirectory();
+      // Durables Verzeichnis (nicht temp): überlebt einen App-Neustart, damit
+      // eine beim Verarbeiten abgebrochene Aufnahme wiederaufgesetzt werden kann.
+      final dir = await pendingAudioDir();
       _wavPath = '${dir.path}/${_uuid.v4()}.wav';
       // WAV-Datei anlegen + Platzhalter-Header schreiben; PCM hängen wir an.
       _raf = File(_wavPath!).openSync(mode: FileMode.write);

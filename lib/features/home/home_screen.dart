@@ -706,7 +706,9 @@ class _RecentEntries extends ConsumerWidget {
         // Eintrag gleich erscheint. Die volle Queue steht im Journal
         // („Gerade eben"); Home bleibt auf eine Karte beschränkt.
         if (jobs.isNotEmpty)
-          JobCard(job: jobs.last)
+          // Der NEUESTE Job nach Aufnahmezeit (nicht nach Einreih-Position —
+          // die Recovery reiht in DB-Reihenfolge ein, s. jobsNewestFirst).
+          JobCard(job: jobsNewestFirst(jobs).first)
         else
           entriesAsync.when(
             loading: () => const _EmptyRecentCard(),

@@ -920,7 +920,9 @@ class _TimelineList extends StatelessWidget {
     final children = <Widget>[];
     if (jobs.isNotEmpty) {
       children.add(_MonthSeparator(label: AppLocalizations.of(context)!.justNowLabel));
-      for (final job in jobs.reversed) {
+      // Neueste Aufnahme oben — nach Aufnahmezeit, nicht nach Einreih-Position
+      // (s. jobsNewestFirst).
+      for (final job in jobsNewestFirst(jobs)) {
         children.add(Padding(
           padding: const EdgeInsets.fromLTRB(22, 0, 22, 11),
           child: JobCard(job: job),
@@ -1324,7 +1326,14 @@ Future<void> _openJob(BuildContext context, WidgetRef ref, ActiveJob job) async 
   final repo = ref.read(repositoryProvider);
   final recResult = await repo.getRecording(job.recordingId!);
   if (!context.mounted) return;
-  if (recResult.isErr) return;
+  if (recResult.isErr) {
+    // Der Eintrag existiert nicht mehr (z. B. „Alles löschen" in den
+    // Einstellungen hat ihn entfernt, während die „Fertig"-Karte noch im
+    // Speicher stand). Selbstheilung: die tote Karte abräumen, damit sie nicht
+    // reaktionslos hängen bleibt.
+    ref.read(activeJobProvider.notifier).clear(job.id);
+    return;
+  }
   final restrictCategory = job.restrictCategoryId == null
       ? null
       : job.categories.where((c) => c.id == job.restrictCategoryId).firstOrNull;

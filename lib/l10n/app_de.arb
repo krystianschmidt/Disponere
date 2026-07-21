@@ -334,6 +334,8 @@
   "entryTitleLabel": "Titel",
   "titleRegenFailed": "Kein passender Titel gefunden – versuch es noch mal.",
   "waitForGeneration": "Einen Moment – Titel und Zusammenfassung werden noch generiert.",
+  "processingNotificationTitle": "Notiz wird verarbeitet",
+  "processingNotificationText": "Läuft im Hintergrund weiter.",
   "pickSubcategoryHint": "Optional — wähle eine Unterkategorie.",
   "withoutSubcategory": "Ohne Unterkategorie",
   "noCategories": "Keine Kategorien",

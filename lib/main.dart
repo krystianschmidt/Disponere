@@ -1,4 +1,5 @@
 import 'package:disponere/app.dart';
+import 'package:disponere/core/background/processing_foreground_service.dart';
 import 'package:disponere/core/diagnostics.dart';
 import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/lang/language_controller.dart';
@@ -13,6 +14,9 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // Welcher Stand läuft? Erste Zeile im Log — verhindert Tests gegen alte Builds.
   logBuildTag();
+  // Plugin-Vorgabe: Kommunikations-Port zum Task-Isolate des Foreground-Service
+  // einrichten (hält die Verarbeitung im Hintergrund am Leben).
+  ProcessingForegroundService.initCommunicationPort();
   sherpa.initBindings();
   // LLM (Qwen) für Spike 2 Cleanup. Embeddings (Spike 3) laufen über onnxruntime
   // (e5-small), nicht über flutter_gemma — daher keine embeddingBackends nötig.

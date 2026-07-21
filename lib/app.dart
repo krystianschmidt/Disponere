@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'core/di/active_job_provider.dart';
 import 'core/lang/language_controller.dart';
 import 'core/theme/app_palette.dart';
 import 'core/theme/theme_controller.dart';
@@ -30,12 +31,18 @@ class DisponereApp extends ConsumerStatefulWidget {
   ConsumerState<DisponereApp> createState() => _DisponereAppState();
 }
 
-class _DisponereAppState extends ConsumerState<DisponereApp> {
+class _DisponereAppState extends ConsumerState<DisponereApp>
+    with WidgetsBindingObserver {
   Timer? _clock;
 
   @override
   void initState() {
     super.initState();
+    // App-Lebenszyklus beobachten: verlässt der Nutzer die App, während Notizen
+    // verarbeitet werden, muss ein Foreground-Service anspringen (sonst friert
+    // Android den Prozess ein und die Verarbeitung pausiert). Im Vordergrund
+    // braucht es ihn nicht — und vor allem keine Benachrichtigung.
+    WidgetsBinding.instance.addObserver(this);
     // Auto-Theme „Tagesverlauf" hängt an der Uhrzeit → periodisch neu auflösen,
     // damit der Wechsel Tag/Nacht ohne Neustart greift.
     // TODO(phase2): exakt auf die 7-/19-Uhr-Grenze legen statt fixem Intervall.
@@ -45,7 +52,20 @@ class _DisponereAppState extends ConsumerState<DisponereApp> {
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    super.didChangeAppLifecycleState(state);
+    // `resumed` = sichtbar/bedienbar. Alles andere (inactive/hidden/paused/
+    // detached) behandeln wir als „nicht im Vordergrund" — der Service wird
+    // beim Verlassen gestartet, solange die App noch starten DARF (Android
+    // verbietet das Starten aus dem echten Hintergrund heraus).
+    ref
+        .read(activeJobProvider.notifier)
+        .setAppForeground(state == AppLifecycleState.resumed);
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
     super.dispose();
   }

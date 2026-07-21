@@ -6,6 +6,7 @@ import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:disponere/domain/models/category.dart';
+import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
 import 'package:disponere/features/journal/detail_screen.dart';
@@ -49,9 +50,23 @@ class ResultScreen extends ConsumerStatefulWidget {
 class _ResultScreenState extends ConsumerState<ResultScreen> {
   _Tab _tab = _Tab.clean;
 
+  /// Bestätigt den Eintrag: `ready` → `done`. ERST damit wird er ein normaler
+  /// Timeline-Eintrag. Vorher (ready) bleibt er die „fertig zur Ansicht"-Karte —
+  /// auch über ein App-Schließen hinweg (der Zustand ist persistent).
+  Future<void> _confirm() async {
+    final rec = widget.recording;
+    if (rec.status == ProcessingStatus.done) return; // schon bestätigt
+    await ref.read(repositoryProvider).saveRecording(
+          rec.copyWith(
+              status: ProcessingStatus.done, updatedAt: DateTime.now()),
+        );
+  }
+
   // Speichern beendet den Job (Home/Journal zeigen den fertigen Eintrag
   // fortan ganz normal statt der Job-Karte, s. activeJobProvider).
-  void _save() {
+  Future<void> _save() async {
+    await _confirm();
+    if (!mounted) return;
     ref.read(activeJobProvider.notifier).clear(widget.jobId);
     Navigator.of(context).popUntil((r) => r.isFirst);
   }
@@ -59,7 +74,9 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   // Speichern (Eintrag ist bereits persistiert) und direkt die Detail-Ansicht
   // öffnen — dort lässt sich korrigieren. Ersetzt den Result-Screen im Stack,
   // sodass „Zurück" aus dem Detail zur Startseite führt.
-  void _saveAndEdit() {
+  Future<void> _saveAndEdit() async {
+    await _confirm();
+    if (!mounted) return;
     ref.read(activeJobProvider.notifier).clear(widget.jobId);
     Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(

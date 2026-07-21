@@ -205,6 +205,8 @@
   "entryTitleLabel": "Titolo",
   "titleRegenFailed": "Nessun titolo adatto trovato, riprova.",
   "waitForGeneration": "Un attimo: titolo e riassunto sono ancora in fase di generazione.",
+  "processingNotificationTitle": "Elaborazione della nota",
+  "processingNotificationText": "Prosegue in background.",
   "pickSubcategoryHint": "Facoltativo — scegli una sottocategoria.",
   "withoutSubcategory": "Senza sottocategoria",
   "noCategories": "Nessuna categoria",
