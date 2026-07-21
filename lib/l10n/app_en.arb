@@ -1,5 +1,9 @@
 {
   "@@locale": "en",
+  "recordingLangScopeRecording": "Only this recording",
+  "recordingLangScopeNote": "Only this note",
+  "switchLanguageTitle": "Switch language?",
+  "switchLanguageBody": "Your current recording will be discarded and restarted in the new language.",
   "appTitle": "Disponere",
   "settingsTitle": "Settings",
   "settingsLanguage": "Language",

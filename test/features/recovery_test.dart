@@ -273,6 +273,48 @@ void main() {
         hasLength(2)); // keine ging verloren
   });
 
+  testWidgets(
+      'Einreihen einer GETIPPTEN Notiz persistiert sofort einen durablen '
+      'cleaning-Anker mit dem Volltext (kein STT-Fenster) — sie überlebt einen '
+      'Kill und läuft aus dem Anker bis ready durch',
+      (tester) async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    await repo.seedDefaultCategories('local');
+    final container = ProviderContainer(overrides: [
+      repositoryProvider.overrideWithValue(repo),
+      // STT darf im Tipp-Pfad NIE laufen — failWith würde es verraten.
+      pipelineProvider.overrideWithValue(_fake(repo)),
+    ]);
+    addTearDown(container.dispose);
+    await tester.pumpWidget(UncontrolledProviderScope(
+        container: container, child: const SizedBox()));
+
+    container
+        .read(activeJobProvider.notifier)
+        .enqueue(rawText: 'Heute war im Büro viel Stress.');
+    await tester.pump(); // den (unawaited) Anker-Save durchlaufen lassen
+
+    // SOFORT (noch vor dem 400-ms-Anlauf): der Anker steht als `cleaning` mit
+    // dem getippten Text (nicht `transcribing`, es gibt kein STT-Fenster) und
+    // ohne Audio. Ein Kill hier würde die Notiz NICHT verlieren.
+    final anchor = repo.recordings.single;
+    expect(anchor.status, ProcessingStatus.cleaning);
+    expect(anchor.rawTranscript, 'Heute war im Büro viel Stress.');
+    expect(anchor.audioPath ?? '', isEmpty);
+
+    // Weiterlaufen lassen: die Stufen 2–4 laufen aus dem Anker durch bis `ready`.
+    for (var i = 0;
+        i < 40 && !container.read(activeJobProvider).any((j) => j.done);
+        i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    final saved = repo.recordings.single;
+    expect(saved.id, anchor.id); // dieselbe Zeile — kein Zweit-Eintrag
+    expect(saved.status, ProcessingStatus.ready);
+    expect(saved.cleanedText, isNotNull);
+  });
+
   test('Recovery: cleaning-Zeile mit LEEREM Rohtranskript ist nicht '
       'wiederherstellbar → entfernt', () async {
     final repo = InMemoryJournalRepository();

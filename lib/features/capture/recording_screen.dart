@@ -22,6 +22,7 @@ import '../../domain/services/classifier.dart';
 import '../../domain/services/transcription_service.dart';
 import '../../l10n/app_localizations.dart';
 import 'processing_screen.dart';
+import 'recording_language_chip.dart';
 
 /// Pegel (0..1) eines PCM16-LE-Chunks für die Wellenform: Effektivwert (RMS) der
 /// Samples, LINEAR verstärkt. Rein & deterministisch → host-testbar. Weil der
@@ -411,6 +412,104 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     super.dispose();
   }
 
+  // Temporäre Aufnahmesprache (nur für diese Aufnahme) gewählt. Weil die
+  // maßgebliche Transkription beim Stopp die GANZE WAV mit EINEM Sprach-Flag
+  // dekodiert, kann eine Sprache nicht rückwirkend für schon aufgenommenes Audio
+  // gelten (der frühere Teil würde falsch erkannt). Darum IMMER rückfragen: bei
+  // „Verwerfen" wird die bisherige Aufnahme weggeworfen und in der neuen Sprache
+  // NEU begonnen („eine Notiz = eine Sprache" bleibt sauber). Bei Abbruch bleibt
+  // die alte Sprache (der Chip zeigt sie weiter, weil er `_language` spiegelt) —
+  // die Aufnahme ist noch pausiert (Popover-Öffnen pausiert), der Nutzer setzt
+  // selbst fort. (Ein früherer „nahtlos, solange _dataBytes==0"-Sonderfall ist
+  // entfernt: die Aufnahme läuft ab dem Start sofort mit, der Fall griff also
+  // praktisch nie — immer-rückfragen ist einfacher und vorhersehbar.)
+  Future<void> _onLanguageChanged(String code) async {
+    if (code == _language || _isStopping) return;
+    final l10n = AppLocalizations.of(context)!;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (_) => AlertDialog(
+        backgroundColor: context.colors.inset,
+        title: Text(l10n.switchLanguageTitle),
+        content: Text(l10n.switchLanguageBody),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: Text(l10n.cancel,
+                style: TextStyle(color: context.colors.text2)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: Text(l10n.discard, style: TextStyle(color: AppColors.coral)),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    await _restartInLanguage(code);
+  }
+
+  // Bricht die laufende Aufnahme ab und wirft die WAV weg (ohne den Screen zu
+  // verlassen) — gemeinsame Basis von Abbrechen und Sprachwechsel-Neustart.
+  Future<void> _teardownRecording() async {
+    _stopPreviewLoop();
+    await _pcmSub?.cancel();
+    _pcmSub = null;
+    try {
+      await _recorder.stop();
+    } catch (_) {/* wir verwerfen die Datei ohnehin */}
+    try {
+      _raf?.closeSync();
+    } catch (_) {}
+    _raf = null;
+    final path = _wavPath;
+    if (path != null) {
+      try {
+        final f = File(path);
+        if (f.existsSync()) f.deleteSync(); // unverschlüsselte WAV nicht liegen lassen
+      } catch (_) {}
+    }
+    _wavPath = null;
+  }
+
+  // Verwirft die bisherige Aufnahme und startet frisch in [code] — der ganze
+  // Aufnahme-/Vorschau-Zustand wird zurückgesetzt, danach läuft _initRecording
+  // wie beim ersten Start (neue WAV, neuer Stream, neue Sprache).
+  Future<void> _restartInLanguage(String code) async {
+    await _teardownRecording();
+    if (!mounted) return;
+    setState(() {
+      _language = code;
+      _isStarting = true;
+      _isPaused = false;
+      _dataBytes = 0;
+      _elapsedSeconds = 0;
+      _ampEvents = 0;
+      _previewText = '';
+      _previewBusy = false;
+      _lastDecodeBytes = 0;
+      _committed = '';
+      _audio.clear();
+      _silence.reset();
+      for (var i = 0; i < _levels.length; i++) {
+        _levels[i] = 0.05;
+      }
+      _micLevel = 0;
+      _detectedCategoryIds.clear();
+      _liveCategories = const [];
+      _classifierReady = false;
+      _lastClassifiedLen = 0;
+    });
+    await _initRecording();
+  }
+
+  // Vorgabe: Sobald der Nutzer die Sprache wählt (Popover offen), pausiert die
+  // Aufnahme — er setzt danach SELBST über den Pause/Fortsetzen-Knopf fort.
+  void _onLanguageMenuOpened() {
+    if (_isStarting || _isStopping || _isPaused) return;
+    unawaited(_togglePause());
+  }
+
   Future<void> _togglePause() async {
     if (_isStarting || _isStopping) return;
     try {
@@ -531,21 +630,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   }
 
   Future<void> _doCancel() async {
-    try {
-      _stopPreviewLoop();
-      await _pcmSub?.cancel();
-      _pcmSub = null;
-      await _recorder.stop();
-      try {
-        _raf?.closeSync();
-      } catch (_) {}
-      _raf = null;
-      final path = _wavPath;
-      if (path != null) {
-        final f = File(path);
-        if (f.existsSync()) f.deleteSync(); // unverschlüsselte WAV nicht liegen lassen
-      }
-    } catch (_) {}
+    await _teardownRecording();
     if (mounted) Navigator.of(context).pop();
   }
 
@@ -572,6 +657,10 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
                 isStarting: _isStarting,
                 isPaused: _isPaused,
                 restrictCategory: widget.restrictCategory,
+                language: _language,
+                languageEnabled: !_isStarting && !_isStopping,
+                onLanguageChanged: _onLanguageChanged,
+                onLanguageMenuOpened: _onLanguageMenuOpened,
               ),
               const SizedBox(height: 18),
               _LiveTranscriptArea(
@@ -609,12 +698,20 @@ class _RecordingHeader extends StatelessWidget {
     required this.isStarting,
     this.isPaused = false,
     this.restrictCategory,
+    required this.language,
+    required this.languageEnabled,
+    required this.onLanguageChanged,
+    required this.onLanguageMenuOpened,
   });
   final String elapsed;
   final Animation<double> blinkAnim;
   final bool isStarting;
   final bool isPaused;
   final Category? restrictCategory;
+  final String language;
+  final bool languageEnabled;
+  final ValueChanged<String> onLanguageChanged;
+  final VoidCallback onLanguageMenuOpened;
 
   @override
   Widget build(BuildContext context) {
@@ -647,6 +744,14 @@ class _RecordingHeader extends StatelessWidget {
                 fontWeight: FontWeight.w600,
                 color: context.colors.textMut,
                 letterSpacing: 0.5),
+          ),
+          const SizedBox(width: 8),
+          RecordingLanguageChip(
+            language: language,
+            scopeLabel: AppLocalizations.of(context)!.recordingLangScopeRecording,
+            enabled: languageEnabled,
+            onChanged: onLanguageChanged,
+            onOpened: onLanguageMenuOpened,
           ),
           if (restrict != null) ...[
             const SizedBox(width: 8),

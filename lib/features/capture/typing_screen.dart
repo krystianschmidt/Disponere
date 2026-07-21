@@ -7,6 +7,7 @@ import 'package:disponere/l10n/app_localizations.dart';
 
 import '../../domain/models/category.dart';
 import 'processing_screen.dart';
+import 'recording_language_chip.dart';
 
 /// Tipp-Eingabe (Home-Fan „Tippen"): der getippte Text ist ein fertiges
 /// Roh-Transkript und läuft durch die Pipeline ab Stufe 2 (Cleanup →
@@ -26,7 +27,10 @@ class TypingScreen extends ConsumerStatefulWidget {
 
 class _TypingScreenState extends ConsumerState<TypingScreen> {
   final _controller = TextEditingController();
-  late final String _language;
+  // Verarbeitungssprache dieser Notiz — beim Öffnen aus der App-Sprache
+  // initialisiert, aber über den Sprach-Chip temporär umstellbar (nur für diese
+  // Notiz). Daher mutable, nicht final.
+  late String _language;
 
   @override
   void initState() {
@@ -86,6 +90,14 @@ class _TypingScreenState extends ConsumerState<TypingScreen> {
                       ),
                     ),
                     const Spacer(),
+                    RecordingLanguageChip(
+                      language: _language,
+                      scopeLabel:
+                          AppLocalizations.of(context)!.recordingLangScopeNote,
+                      alignEnd: true,
+                      onChanged: (code) => setState(() => _language = code),
+                    ),
+                    const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 4),
                       decoration: BoxDecoration(
