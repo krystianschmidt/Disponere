@@ -24,6 +24,22 @@
   "@languageTasksGermanOnly": {
     "description": "Hinweis auf dem Sprachauswahl-Screen zur v1-Grenze"
   },
+  "recordingLangScopeRecording": "Nur diese Aufnahme",
+  "@recordingLangScopeRecording": {
+    "description": "Kopfzeile des Sprach-Popovers im Aufnahme-Header: die gewählte Sprache gilt nur für diese eine Aufnahme, nicht die App-Sprache"
+  },
+  "recordingLangScopeNote": "Nur diese Notiz",
+  "@recordingLangScopeNote": {
+    "description": "Kopfzeile des Sprach-Popovers im Tippen-Header: die gewählte Sprache gilt nur für diese eine getippte Notiz"
+  },
+  "switchLanguageTitle": "Sprache wechseln?",
+  "@switchLanguageTitle": {
+    "description": "Titel der Rückfrage, wenn die Aufnahmesprache mit bereits aufgenommenem Audio gewechselt wird"
+  },
+  "switchLanguageBody": "Die bisherige Aufnahme wird verworfen und in der neuen Sprache neu begonnen.",
+  "@switchLanguageBody": {
+    "description": "Text der Rückfrage beim Sprachwechsel mit vorhandenem Audio (Verwerfen & Neustart)"
+  },
   "navRecord": "Aufnehmen",
   "navJournal": "Journal",
   "navTasks": "Aufgaben",

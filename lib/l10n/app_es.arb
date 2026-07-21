@@ -1,5 +1,9 @@
 {
   "@@locale": "es",
+  "recordingLangScopeRecording": "Solo esta grabación",
+  "recordingLangScopeNote": "Solo esta nota",
+  "switchLanguageTitle": "¿Cambiar idioma?",
+  "switchLanguageBody": "La grabación actual se descartará y se reiniciará en el nuevo idioma.",
   "appTitle": "Disponere",
   "settingsTitle": "Ajustes",
   "settingsLanguage": "Idioma",
