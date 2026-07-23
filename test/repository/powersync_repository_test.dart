@@ -159,6 +159,71 @@ void main() {
     expect((await repo.migrateLocalUserId(to: target)).isOk, isTrue);
     expect((await repo.getCategories(userId: target)).value, hasLength(7));
   }, timeout: const Timeout(Duration(seconds: 30)));
+
+  test('PowerSync-Repo: applyEntryEdit ersetzt Statements + wendet Tasks atomar an',
+      () async {
+    final opened = await _tryOpen();
+    if (opened == null) {
+      markTestSkipped('PowerSync native sqlite im Host-Test nicht verfügbar.');
+      return;
+    }
+    addTearDown(opened.cleanup);
+
+    final repo = PowerSyncJournalRepository(opened.db);
+    await repo.seedDefaultCategories('local');
+    final beruf = (await repo.getCategories(userId: 'local')).value
+        .firstWhere((c) => c.name == 'Arbeit').id;
+    final now = DateTime(2026, 7, 23, 9);
+
+    await repo.saveRecording(Recording(
+      id: 'r1', userId: 'local', createdAt: now, updatedAt: now,
+      rawTranscript: 'roh', cleanedText: 'alt', status: ProcessingStatus.done,
+    ));
+    // Zwei alte Statements + zwei alte Aufgaben.
+    for (final i in [0, 1]) {
+      await repo.saveStatement(Statement(
+        id: 'old-$i', recordingId: 'r1', userId: 'local', text: 'alt $i',
+        categoryId: beruf, confidence: 0.4, userConfirmed: false,
+        orderIndex: i, createdAt: now, updatedAt: now,
+      ));
+    }
+    await repo.saveTask(Task(
+      id: 'keep', userId: 'local', text: 'bleibt', done: false,
+      recordingId: 'r1', createdAt: now, updatedAt: now,
+    ));
+    await repo.saveTask(Task(
+      id: 'gone', userId: 'local', text: 'weg', done: false,
+      recordingId: 'r1', createdAt: now, updatedAt: now,
+    ));
+
+    final res = await repo.applyEntryEdit(
+      recordingId: 'r1',
+      statements: [
+        Statement(
+          id: 'neu', recordingId: 'r1', userId: 'local', text: 'neu',
+          categoryId: beruf, confidence: 1, userConfirmed: true,
+          orderIndex: 0, createdAt: now, updatedAt: now),
+      ],
+      recording: Recording(
+        id: 'r1', userId: 'local', createdAt: now, updatedAt: now,
+        rawTranscript: 'roh', cleanedText: 'NEU', status: ProcessingStatus.done),
+      newTasks: [
+        Task(id: 'add', userId: 'local', text: 'neue Aufgabe', done: false,
+            recordingId: 'r1', sourceText: 'neu', createdAt: now, updatedAt: now),
+      ],
+      removedTaskIds: ['gone'],
+    );
+    expect(res.isOk, isTrue, reason: '${res.isErr ? res.error : ''}');
+
+    // Statements komplett ersetzt (alte weg, nur die neue da).
+    final stmts = (await repo.getStatementsForRecording('r1')).value;
+    expect(stmts.map((s) => s.id), ['neu']);
+    // Recording aktualisiert.
+    expect((await repo.getRecording('r1')).value.cleanedText, 'NEU');
+    // Aufgaben: 'gone' gelöscht, 'keep' + 'add' da.
+    final taskIds = (await repo.watchTasks(userId: 'local').first).map((t) => t.id).toSet();
+    expect(taskIds, {'keep', 'add'});
+  }, timeout: const Timeout(Duration(seconds: 30)));
 }
 
 /// Versucht, die Test-DB zu öffnen; liefert null bei jedem Fehler.

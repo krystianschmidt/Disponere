@@ -136,7 +136,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     final restrictCategory = job.restrictCategoryId == null
         ? null
         : job.categories.where((c) => c.id == job.restrictCategoryId).firstOrNull;
-    Navigator.of(context).pushReplacement(
+    unawaited(Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => ResultScreen(
           jobId: job.id,
@@ -146,7 +146,7 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
           restrictCategory: restrictCategory,
         ),
       ),
-    );
+    ));
   }
 
   // Abbrechen (Nutzer): kurze Rückfrage (die Verarbeitung + das Rohtranskript

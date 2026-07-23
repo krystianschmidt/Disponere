@@ -18,7 +18,7 @@ Einordnung **und** Halluzinationen — auf dem PC.
 - `test/cleanup/cleanup_corpus_test.dart` — simulierte (auch kaputte) Modell-Ausgaben → richtige Annahme/Ablehnung/Fallback (kaputtes JSON, Mojibake, Englisch, falsche Bullet-Anzahl).
 - `test/pipeline/pipeline_corpus_test.dart` + `pipeline_test.dart` — volle Pipeline mit Fakes: neutral-only → Summary ohne Kategorie, Beschränkung, **1:1 Bullet↔Kategorie**, Fail-per-Stufe (Rohtranskript überlebt).
 - `test/classifier/…` — Gold-Set gegen den Keyword-Fake.
-- `test/core/task_extraction_test.dart` — deterministische Aufgaben-Erkennung: echte To-dos erkannt, Nicht-Aufgaben (Vergangenheit, „muss sagen", Negation, Füll-Reminder „das darf ich nicht vergessen", Lern-Vorsatz „… zu tun lernen") abgelehnt.
+- `test/cleanup/extract_tasks_test.dart` — Hybrid-Aufgaben-Erkennung: deterministischer Marker-Vorfilter (`taskCandidateIndices`) + binäre Modell-Antwort (`isTaskAnswer`, 1/0). (Die alte rein-deutsche Regex `task_extraction.dart` samt Test wurde `.78` entfernt.)
 - `test/cleanup/cleanup_text_test.dart` — Textnachbearbeitung: Anmerkungen/Zögerlaute (ähm/öhm/hm) raus, Mojibake-Reparatur, Deutsch-Guard.
 
 **PC-Real (`python scratchpad/real_suite.py`):**
@@ -41,7 +41,7 @@ Einordnung **und** Halluzinationen — auf dem PC.
 
 > **SYNC-Paare** — beide Seiten ändern, sonst driftet die Wahrheit (Kommentare markieren es):
 > - Prototypen + Margen: `lib/domain/models/category.dart` ↔ `scratchpad/e5_classifier.py`
-> - Aufgaben-Marker/Ausschlüsse: `lib/core/text/task_extraction.dart` ↔ `scratchpad/quality_suite.py`
+> - Aufgaben-Marker/Ausschlüsse: `lib/core/lang/language_config.dart` (`taskMarkers`/`taskExcludeMarkers`) ↔ `scratchpad/quality_suite.py`
 > - Cleanup-/Summary-Prompts: `lib/data/cleanup/gemma_cleanup_service.dart` ↔ `scratchpad/cleanup_probe.py`
 
 ## Was auf dem PC installiert ist (und wo)

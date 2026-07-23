@@ -78,11 +78,11 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
     await _confirm();
     if (!mounted) return;
     ref.read(activeJobProvider.notifier).clear(widget.jobId);
-    Navigator.of(context).pushReplacement(
+    unawaited(Navigator.of(context).pushReplacement(
       MaterialPageRoute<void>(
         builder: (_) => DetailScreen(recordingId: widget.recording.id),
       ),
-    );
+    ));
   }
 
   void _showDiscardDialog() {

@@ -1,0 +1,492 @@
+# Phase 2 — Arbeitsprotokoll (Snapshot bis 2026-07-23)
+
+> Ausgelagert aus [../STATUS.md](../STATUS.md), damit der lebende Stand kurz bleibt
+> (STATUS-Regel: "≤ 1 Bildschirm"). Hier das **vollständige Änderungsprotokoll Phase 2**
+> (Builds `.35`–`.78`, AP-0…AP-2, Feature-Details, Geräte-Befunde). Analog
+> [../phase1/Verlauf_Phase1.md](../phase1/Verlauf_Phase1.md) für Phase 0/1.
+
+---
+
+**Best-Practice-Härtung `.78` (2026-07-23, kein Nutzer-Verhaltenswechsel · 383 Tests grün):** Nach der Code-Bewertung die 5 Punkte abgearbeitet: **(1)** Bearbeiten-Draft-Logik aus dem 1200-Zeilen-`detail_screen`-State in eine **reine, host-getestete [EditDraft](../../lib/features/journal/edit_draft.dart)-Klasse** extrahiert (Widget delegiert nur noch; Wort-Marks, Aufgaben-Auswahl, Commit-Datenbau) + **11 Unit-Tests**; Widget-Tests unverändert grün. **(2)** Edit-Commit **atomar**: neue Repo-Methode `applyEntryEdit` (Statements ersetzen + Recording + Aufgaben in **einer** Transaktion) über alle 3 Impls, geteilte Row-Writer (kein SQL-Duplikat) + Tests. **(3)** **Lints verschärft** (`unawaited_futures`, `prefer_final_locals`, `avoid_dynamic_calls` u.a.), 9 Stellen gefixt. **(4)** **CI** (`.github/workflows/ci.yml`: analyze + test bei Push/PR). **(5)** Verbose-Logging bleibt opt-in (dart-define, Release aus). Analyze sauber.
+
+**Audit Kategorien/Aufgaben im Bearbeiten-Modus `.77`+ (2026-07-23):** Gesamter Lebenszyklus geprüft (Anlegen/Bearbeiten/Löschen/Recovery/App-Kill/Abbruch). **3 Fehler behoben:** (1) Body-Text-Änderung remappt jetzt auch die Wort-Indizes gesetzter neuer Aufgaben (sonst verschob sich `sourceText`); (2) Tag-`×` entfernt pendente neue Aufgaben derselben Kategorie mit (keine Aufgabe ohne Kategorie-Stelle); (3) Commit nimmt den zusammenhängenden Gesamtbereich einer Aufgabe (robust bei aufgetrennter Markierung). **Bestätigt sauber:** Lösch-Kaskaden (Notiz→Statements weg/Aufgaben bleiben; Kategorie→umhängen; Alles-Löschen→inkl. Aufgaben), keine doppelten Aufgaben bei Recovery, kein Halbschreiben bei App-Kill (Draft nur im Speicher). **Entscheidung:** Aufgabe über schon kategorisierten Text → **überschreibt** (wie Kategorie-Pinsel). +1 Regressionstest (371 grün). Verhaltens-Überblick neu dokumentiert: [App-Durchlaeufe.md](../App-Durchlaeufe.md).
+
+**Basis-Build:** `2026-07-22.77` (Aufgaben im Bearbeiten-Modus, Interaktion nach Geräte-Feedback überarbeitet · Titel-/Notiz-Bugfixes · Temporäre Aufnahmesprache · Crash-Recovery) · **370 Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+
+**Aufgaben-Interaktion überarbeitet `.77` (2026-07-22, nach `.76`-Gerätetest):** (1) Hinzufügen-Sprechblase = nur ✓ (kein Textfeld — der Text steht ja markiert; `sourceText==text`, umbenennen bleibt im Aufgaben-Tab). (2) Bestehende Aufgaben sind **auch im normalen Bearbeiten-Textfeld** unterstrichen (`_MarkedTextController`), nicht erst im Aufgaben-Modus. (3) Kollision behoben (Markierung + Löschen-Sprechblase gleichzeitig) — Löschen ist entkoppelt. (4) Eine Aufgabe ist **immer ein zusammenhängender Bereich** (Ziehen wählt eine contiguous Spanne). (5) **Löschen** läuft im normalen Textfeld: unterstrichene Aufgabe **lange drücken** → System-Auswahlmenü mit „Aufgabe entfernen" (kurz = Text bearbeiten); im Hinzufügen-Modus keine Löschblase. Abbrechen einer Auswahl entkategorisiert eine bereits kategorisierte Stelle nicht (Vorbestand-Snapshot). +3 Task-Edit-Tests (View-Underline, +Aufgabe-Menü, Markieren→✓→Fertig speichert Task+Statement).
+
+**Aufgaben im Bearbeiten-Modus + 2 Bugfixes `.76` (2026-07-22):**
+- **Bug Titel:** Inline-Titel bearbeiten schloss die Tastatur sofort (das obere Chrome inkl. Titel-Feld klappte beim Tastatur-Öffnen weg) → Titel-Zeile bleibt beim Titel-Tippen stehen (`_titleEditing`-Guard).
+- **Bug Aufgabe ohne Notiz:** wo sonst „Zur Notiz" steht, jetzt dezenter Hinweis „Notiz gelöscht" (nur wenn die Ursprungsnotiz gelöscht wurde).
+- **Feature:** Auto-Aufgaben werden im Fließtext **dezent unterstrichen** (Kategoriefarbe). `Task` hat neuen **`sourceText`-Anker** (getrennt vom editierbaren Label, durch Schema/PowerSync/E2EE) — Unterstreichung hängt am Anker, nicht am Label. Im Bearbeiten-Modus neben „+ Kategorie" ein **„+ Aufgabe"**: kurzes Kategorie-Menü → Aufgaben-Modus, über Text **wischen** legt eine Aufgabe an (unterstrichen + Kategoriefarbe + Puls); aktive Aufgabe = **Sprechblase** mit editierbarem Label + ✓; bestehende Aufgabe antippen → Sprechblase „Aufgabe entfernen". Eine markierte Aufgabe erzeugt **auch** eine Kategorie-Textstelle (Statement); Entfernen lässt die Kategorie-Stelle stehen. Erledigen behält die Unterstreichung, Löschen entfernt sie. Pure Logik (`taskAnchorRanges`) + View-Underline + Edit-Chip/Menü host-getestet; die Wisch-/Sprechblasen-Interaktion ist am Gerät zu prüfen.
+
+**Sprachwechsel während der Aufnahme `.74`→`.75` (2026-07-21):** Eine Notiz trägt genau **eine** Sprache (`recordings.language`); die maßgebliche Transkription beim Stopp dekodiert die **ganze** WAV mit **einem** Flag — eine Sprache kann also nicht rückwirkend für schon aufgenommenes Audio gelten. Entscheidung: **verwerfen & neu beginnen.** Bei jedem Sprachwechsel (mit Änderung) kommt die **Rückfrage** „Sprache wechseln?" → **Verwerfen** wirft die bisherige Aufnahme weg und startet frisch in der neuen Sprache (`_restartInLanguage`: Teardown + Zustand-Reset + `_initRecording`); **Abbrechen** behält die alte Sprache (Aufnahme bleibt pausiert). `.75`: der `.74`-Sonderfall „vor dem ersten Sprechen nahtlos umstellen (`_dataBytes==0`)" ist **entfernt** — er griff am Gerät nie (die Aufnahme läuft ab dem Start sofort mit), immer-rückfragen ist einfacher. `_doCancel` nutzt jetzt den gemeinsamen `_teardownRecording`. Mehrsprachig-pro-Notiz bewusst verworfen (Pipeline-Umbau, widerspricht „ein Paket"). Tippen unverändert. **Klassifikation:** stimmt gleichsprachig (Query+Prototyp+Neutral in der Notiz-Sprache) — aber nur für Default-Kategorien nativ; **eigene/umbenannte Kategorien + künftige Unterkategorien brauchen native Prototypen pro Sprache** → als **Muss-Backlog (Phase 3)** festgehalten in [Mehrsprachigkeit_Plan.md § Backlog — dynamische Kategorien](Mehrsprachigkeit_Plan.md) + `TODO(phase3)` im Code.
+
+**Temporäre Aufnahmesprache `.73` (2026-07-21, Design-Handoff „Option 1b"):** Neuer **Sprach-Chip** im Kopf der **Aufnahme- UND Tipp-Screens** ([recording_language_chip.dart](../../lib/features/capture/recording_language_chip.dart)) zeigt den aktuellen Erkennungs-Sprachcode (z. B. „EN") und öffnet per Tap ein Popover mit allen 6 Sprachen. Die Wahl gilt **nur für diese eine Aufnahme/Notiz** — App-Sprache (Einstellungen) bleibt unberührt, nichts wird persistiert (transient im Screen-`_language`, fließt über `language:` in die Pipeline). **Vorgabe umgesetzt:** beim Öffnen des Popovers **pausiert die laufende Aufnahme**; der Nutzer setzt danach selbst über Pause/Fortsetzen fort. Reusable Widget (OverlayPortal + LayerLink, Tap-außerhalb schließt), grüne App-Tokens statt Mockup-Grün. +3 Chip-Tests. Scannen existiert (noch) nicht → nur Aufnahme/Tippen. Offen (Handoff 1a): Home-Screen-Variante vor dem Start — separat, bei Bedarf.
+
+> ⚠️ **Offen (vor Store-Build zwingend):** Die aktuellen Geräte-Builds laufen mit `--dart-define=DISPONERE_VERBOSE=true`. `vlog` schreibt dabei **Roh-Transkripte und Titel im Klartext ins Android-Log** — bewusst noch an für die Geräte-Diagnose der Hintergrund-Verarbeitung (Entscheidung 2026-07-20), muss aber später raus (`TODO(phase3)` in [diagnostics.dart](../../lib/core/diagnostics.dart)).
+
+**Hintergrund-Verarbeitung `.66`:** Android fror den Prozess ein, sobald die App in den Hintergrund ging (Verarbeitung pausierte). Jetzt hält ein **Foreground-Service** (`flutter_foreground_task`, Typ `dataSync`, leise Benachrichtigung) den Prozess am Leben, solange Jobs laufen/warten; leere Queue → Service stoppt. Beim echten Schließen (aus dem Verlauf wischen) endet er mit dem Prozess — Recovery fängt das ab. Neue Dependency + Manifest-Einträge (`FOREGROUND_SERVICE_DATA_SYNC` + Service-Deklaration).
+
+**Recovery-Nacharbeiten `.64`/`.65` (nach Geräte-Test):**
+- **`.64`** — Wartende (queued) Aufnahmen gingen ganz verloren (Anker entstand erst beim LAUFEN) → `enqueue` legt den durablen Anker jetzt **sofort beim Einreihen** an. Kill während der Transkription verlor die Aufnahme, weil das Orphan-Cleanup die noch gebrauchte WAV löschte (voller Pfadvergleich schlug fehl: `/data/user/0/…` vs. `/data/data/…`) → Vergleich jetzt über den **Dateinamen**.
+- **`.65`** — **Persistenter „fertig zur Ansicht"-Zustand:** Pipeline endet auf **`ready`** (neu) statt `done`; erst „Speichern" hebt auf `done` (= Timeline). Recovery bringt `ready`-Notizen als Job-Karte zurück, statt sie still anzunehmen. Bestehende `done`-Einträge unberührt (keine Migration).
+
+**Crash-Recovery `.63` (2026-07-20):** Eine Notiz, deren Verarbeitung durch App-Schließen abbrach, ging verloren (lag unsichtbar mit status != done in der DB, nichts setzte fort). Jetzt: durabler Anker VOR der Transkription (Recording `transcribing` + WAV in `application-support/pending_audio`, überlebt Neustart); beim Start scannt der `RecoveryService` alle unfertigen Einträge und nimmt sie wieder auf — `cleaning`/`classifying`/`summarizing` → Stufen 2–4 aus dem Rohtranskript neu (`pipeline.resume`), `transcribing` + WAV → erneut transkribieren (`pipeline.run` mit vorhandener Id/createdAt), sonst entfernt; verwaiste WAVs werden gelöscht. Recovery-Jobs laufen wie minimierte Jobs. +6 Host-Tests. **Live-Vorschau:** Worker-Yield aus `.62` rückgängig — läuft jetzt wieder immer; Fast-Speech-Fix bleibt.
+**Offen (STT-Fenster-Kosten):** die WAV liegt jetzt unverschlüsselt in app-support bis zur STT (statt temp) — nötig für die Recovery; wird nach dem Rohtranskript sofort gelöscht.
+
+**Live-Vorschau + parallele Prozesse `.62` (2026-07-19):**
+- **Live-Bug bei schnellem Reden behoben:** der Commit leerte den ganzen Vorschau-Puffer und verwarf so das Audio, das *während* des mehrsekündigen Decodes hereinkam → schnelles Dauerreden wurde „nicht mehr nachgeholt". Jetzt wird nur der dekodierte Teil entfernt (selbstkorrigierend).
+- **Worker teilen:** Live-Vorschau + Pipeline nutzen denselben Whisper-Worker (Singleton, seriell) → läuft ein Hintergrund-Job, setzt die Vorschau aus, damit die Verarbeitung nicht ausgebremst wird. Aufnahme (WAV) immer unbeeinflusst.
+- **Concurrency verifiziert:** Jobs serialisiert (genau einer läuft, Rest FIFO-Queue, kein Verlust). **Qualität der Notiz-Verarbeitung leidet NICHT**, wenn man parallel eine neue Notiz startet (jeder finale Lauf nutzt die vollständige WAV unabhängig).
+
+**Geräte-Nacharbeiten `.61` (2026-07-19, nach `.60`-Test):**
+- **Fertig-Button-Spam:** schnelles Mehrfach-Tippen auf das gesperrte „Fertig" stapelte SnackBars → Guard, nur eine Meldung (2 s).
+- **Aufnahme-Ende abgeschnitten** bei schnellem, pausenlosem Reden + sofortigem Stopp (finale `raw_transcript`): `AudioRecord.stop()` verwirft ungelesene Ringpuffer-Samples → jetzt ~300 ms Nachlauf vor `recorder.stop()` (Loop liest den Puffer leer) + robusteres Drainen (stabil über 3×25 ms).
+- **Notiz blitzte kurz in der Liste auf**, bevor sie zur Job-Karte wurde: `journalEntriesProvider` versteckt jetzt auch `savedRecordingId` (früh gesetzt) — Regressionstest ergänzt.
+- **Bekannte Grenze:** laute Hintergrundmusik kann die **Live-Vorschau** auf die Musik statt die Stimme ziehen (ohne Voice-Isolation nicht sauber lösbar); die maßgebliche `raw_transcript` beim Stopp ist davon unabhängig und korrekt.
+
+**UI-Politur `.60` (2026-07-19, nur am Gerät fein prüfbar):**
+- **Bearbeiten-Modus:** „Fertig" gesperrt (gedimmt), solange Titel/Zusammenfassung generieren — Tap zeigt Hinweis, committet erst nach Abschluss. Verwerfen bricht laufende Generierung ab (Cancel-Token).
+- **Aufnahme-Stop-Cutoff behoben:** `_finalizeWav` stoppt jetzt erst den Recorder und drainet den PCM-Stream adaptiv, bevor es abbaut (vorher ging beim schnellen Stop das Ende verloren).
+- **Ladeprozess abbrechbar:** „Abbrechen" im ProcessingScreen-Header (neben Minimieren, nicht auf der Job-Karte) mit Rückfrage; `ActiveJobController.cancel()` stoppt die Pipeline wirklich + löscht den Teil-Eintrag (neues Event `PipelineRecordingSaved`).
+- **Ansichtsmodus:** Roh- und Bereinigt-Text im Detail sind `SelectableText` (kopierbar).
+- **Live-Vorschau robuster** bei pausenlosem/schnellem Reden + Dauergeräuschen: periodischer Commit ~5 s statt erst 8 s (sonst wirkte die Vorschau „eingefroren"). **Verifiziert:** die gespeicherte `raw_transcript` kommt aus der vollständigen WAV (30-s-Fenster, keine Längengrenze) und ist von Stille/Geräuschen unabhängig — Hintergrundmusik/Dauergeräusche stoppen die Aufnahme **nie** (jeder PCM-Chunk wird bedingungslos geschrieben; Invariante in `_consumePcm` fixiert).
+
+---
+
+## Wo wir stehen
+
+**Phase 1 (Lokaler MVP) ist am Gerät abgenommen** (Samsung, Android 12+, sechs QC-Runden).
+Die Kette reden → transkribieren → bereinigen → sortieren → farbige Timeline läuft on-device,
+verschlüsselt, offline. DoD-Checkliste komplett: [Qualitaetspruefung_Phase1.md](../phase1/Qualitaetspruefung_Phase1.md) §3.
+
+**Phase 2 läuft** — das Geräte-Unabhängige ist vorgezogen und steht: **Edit-Modus** (Text
+editieren, Wort-/Passagen-Markierung pro Kategorie, Kategorie-Korrektur, Summary neu generieren),
+**Aufgaben-Tab** (auto + manuell, „Zur Notiz"-Link), **Kategorien + Unterkategorien**,
+Android-Zurück-Navigation, Wellenform aus echtem PCM-Pegel, **Live-Transkript** (Silence-
+segmentiert, am Gerät abgenommen) und **Mehrsprachigkeit v1** (6 Sprachen de/en/es/fr/it/pt:
+Settings-Auswahl steuert UI + Pipeline; [Plan/Details](Mehrsprachigkeit_Plan.md)).
+
+**Vollständiger Stand + Reihenfolge des Offenen:** [phase2/Uebergabe_Phase2.md](Uebergabe_Phase2.md).
+
+## Nächster Schritt
+
+Phase-2-Kern läuft. **AP-0 ✅** (geräteverifiziert), **AP-1 Crypto-Layer ✅** (geräteverifiziert) und
+**AP-2 E2EE-Grenze ✅ isoliert gebaut** (Decorator + Tests, noch nicht live) — Branch
+`feature/user-identity`, s. Abschnitte unten. **AP-3 Backend ✅ geplant** (2026-07-14):
+voll self-hosted · E-Mail Magic-Link · EU — Bauplan/DDL/Sync-Rules/Runbook in
+[AP3-Backend-Plan.md](AP3-Backend-Plan.md). **Als Nächstes:** du provisionierst die EU-Infra
+(Postgres + GoTrue + PostgREST + PowerSync, Docker; Runbook §3), ich baue die Repo-Artefakte
+(`server/schema.sql`, `sync_rules.yaml`, Connector-Gerüst). Dann **AP-4** (`connect()` + E2EE-Decorator
+live + Bestands-Migration Klartext→Chiffrat). **AP-4-Client-Gerüst vorgebaut** (2026-07-14, noch nicht
+live): `SupabaseConnector` ([lib/data/sync/](../../lib/data/sync/supabase_connector.dart)) + `SyncConfig`
+(dart-define-Guard, Default aus) + `supabase_flutter`; `connect()`-Sketch als `TODO(ap4)` in
+`database.dart`. **Account-Modell** steht: local-first, optional, erst bei AP-3. **Markdown-Export
+(AP-7-Rest) ✅**, Edit-Modus komplett.
+**Geräte-Test AP-0 ✅ (2026-07-13, Build `.43` auf R3CN910C7ZK):** `.43` über den Bestand installiert
+(Daten erhalten) → der vorhandene Eintrag vom 11. Juli (angelegt unter `user_id='local'`) erscheint
+nach dem Start weiter in der Timeline, obwohl diese jetzt auf die neue UUID filtert → `migrateLocalUserId`
+hat die Bestands-Zeilen real umgeschrieben (kein Datenverlust). Kategorien/Farben intakt, Badge weiter
+„Lokal · Offline". Parallel offene Geräte-Tests: IT tagebuch-artig (Pipeline-Fix `.37`) + DE-Regression.
+
+## AP-0 — stabile User-Identität (2026-07-13, Build `.43`)
+
+Das harte `'local'` (Phase-1-Platzhalter) ist überall durch eine echte, geräteübergreifend gedachte
+User-ID ersetzt — Fundament für Sync/E2EE (AP-1…AP-8), komplett ohne Backend/2. Gerät testbar.
+- **Quelle:** `UserIdentityStore` ([lib/core/identity/user_identity.dart](../../lib/core/identity/user_identity.dart))
+  erzeugt beim Erst-Setup eine UUID v4, persistiert im Secure Storage (Muster wie DB-Key/Sprache).
+  `main()` lädt sie und injiziert `currentUserIdProvider` (wie `languageInitProvider`).
+- **Verdrahtung:** `journalEntriesProvider`/`categoriesListProvider`/`tasksProvider` + processing/
+  detail/settings/bootstrap lesen `currentUserIdProvider` statt `'local'`.
+- **Migration:** `JournalRepository.migrateLocalUserId(to:)` schreibt Bestands-Zeilen
+  (categories/recordings/statements/tasks) einmalig beim Start von `'local'` auf die neue ID um —
+  **atomar + idempotent**, No-op wenn Ziel = `'local'`. Läuft in bootstrap VOR dem Seed (sonst
+  legte der Seed ein zweites Kategorie-Set an). Konstante `kLegacyLocalUserId` = Migrations-Quelle
+  UND Provider-Default (Tests seeden weiter unter `'local'` → kein Test-Umbau).
+- **Tests:** +4 (In-Memory-Migration ×3, echter SQL-Pfad ×1). 291 grün; der SQL-Pfad lief auf dem
+  Host **nicht** geskippt (native SQLite ladbar) → real verifiziert. Keine Klassifikations-/Pipeline-
+  Änderung → Deutsch byte-identisch, Gold unberührt.
+- **Account-Modell entschieden (2026-07-13): local-first, Account OPTIONAL, erst bei AP-3 (Sync).**
+  Kein Login beim Erststart; der Account autorisiert nur den Sync-Download, entsperrt keinen Inhalt
+  (Sicherheits-Anker = Passphrase, AP-1/AP-5). Lokale ID → Account-ID beim Anlegen via
+  `migrateLocalUserId`. Details: [Implementierung §11](Implementierung_Phase2_MultiDevice-E2EE.md).
+
+## AP-1 — Crypto-Layer (2026-07-14, ✅ geräteverifiziert)
+
+Die Verschlüsselungs-Mechanik (isoliert, ohne Sync/DB — Implementierung §5). **Verschlüsselt noch
+nichts in der echten DB** (das ist AP-2); nur die Schlüssel-Hierarchie + Inhalts-Chiffre.
+- **libsodium via `sodium_libs` 3.4.6+4** (`sodium` 3.4.6). Hinweis: `sodium_libs` ist auf pub.dev
+  „discontinued, replaced by sodium" — v4 ist mit unseren SDK-Constraints inkompatibel, v3-Paar
+  funktioniert. `TODO(phase3)`: auf `sodium` v4 migrieren, wenn Constraints es zulassen.
+- **Interfaces** (`domain/services/`, sodium-frei): `KeyManager` (Setup/Unlock/Recovery/Passphrase-
+  Wechsel) + `ContentCipher` (Feld ↔ Blob). **Modell** `domain/models/crypto_vault.dart`
+  (`EncryptedVault`+`KdfParams`+`KeySetupResult` — nur Wrapper, kein Klartext-Schlüssel; JSON-fähig,
+  spätere `user_keys`-Basis). **Impl** `lib/core/crypto/` gegen libsodium: `crypto_pwhash`
+  (Argon2id, MODERATE-Default, übersteuerbar) → KEK; DEK = `secretbox_keygen`, zweifach gewrappt
+  (Passphrase-KEK + Recovery-Key); Inhalt = `secretbox_easy`, Blob `base64(nonce++cipher)`, frische
+  Nonce je Aufruf. Passphrase-Wechsel wrappt nur den DEK neu (Daten unberührt).
+- **Tests:** Host-Unit-Tests (`test/crypto/crypto_test.dart`) überspringen SAUBER, wenn libsodium am
+  Host nicht lädt (wie das PowerSync-Repo) — bestätigt: lädt am Windows-Host NICHT. 291 Host-Tests
+  grün + 4 Crypto übersprungen; `flutter analyze` sauber.
+- **Geräte-Verifikation ✅** (`integration_test/crypto_real_test.dart` auf R3CN910C7ZK/arm64,
+  2026-07-14): `.so` lädt, Round-trip + frische Nonce + Manipulation-wirft, Passphrase-Wechsel (nur
+  DEK re-wrap, alte Daten lesbar, alte Passphrase sperrt aus), Recovery entsperrt denselben DEK —
+  **alle grün**. Gemessen: **Argon2id MODERATE createVault≈701 ms · unlock≈681 ms** (interaktiver
+  Unlock ok; auf dem schwächeren Floor-Gerät ggf. nachmessen — `KdfParams`-Override im `SodiumKeyManager`).
+
+## AP-2 — E2EE-Grenze (2026-07-14, ✅ isoliert gebaut · noch nicht live)
+
+`EncryptedJournalRepository` ([lib/data/repository/encrypted_journal_repository.dart](../../lib/data/repository/encrypted_journal_repository.dart))
+— ein **Decorator** um ein beliebiges `JournalRepository`, der Inhalt beim Schreiben ver- und beim
+Lesen entschlüsselt; Domain-Modelle bleiben nach außen Klartext, die Persistenz/der Server sieht nur
+Chiffrat.
+- **Verschlüsselt:** `recordings.rawTranscript/cleanedText/summary[].text`, `statements.text`,
+  `tasks.text`. **Klartext (Metadaten):** id/user_id/Zeitstempel/status/language/category_id/
+  subcategory/confidence/order_index. **Kategorien bleiben Klartext** (App-Config; `description` =
+  Classifier-Prototyp, den `seedDefaultCategories` in SQL vergleicht — Verschlüsselung bräche das;
+  Kategorie-Sensibilität ist offene Entscheidung, Implementierung §11).
+- **Schema-Präfix `enc:v1:`** vor dem Chiffrat → **tolerantes Lesen**: Werte ohne Präfix = Alt-Klartext
+  werden unverändert durchgereicht (additive Live-Migration später).
+- **Isoliert:** noch NICHT in `providers.dart` verdrahtet — App läuft weiter auf dem Klartext-Repo
+  (SQLCipher schützt at-rest). Live-Flip + Bestands-Migration Klartext→Chiffrat kommt mit AP-4
+  (zusammen mit Vault/Unlock). `TODO(ap4)` im Repo vermerkt.
+- **Tests:** `test/repository/encrypted_repository_test.dart` (8) über In-Memory-Repo + reversiblem
+  `FakeContentCipher` (libsodium lädt am Host nicht; echte Krypto ist AP-1-geräteverifiziert): Chiffrat
+  at-rest, Round-trip, `user_id`-Filter + `category_id`-Aggregation intakt, Alt-Klartext lesbar,
+  Kategorien Klartext. **299 Host-Tests grün** (+4 Crypto skip); `flutter analyze` sauber.
+
+## Markdown-Export (AP-7-Rest, 2026-07-14, Build `.44`) — Edit-Modus komplett
+
+Detail → Bereinigt-Tab → „Markdown" → **„Markdown teilen"** exportiert den Eintrag als `.md` über
+das System-Teilen-Sheet (`share_plus`; Datei `disponere-<datum>.md`). Neben dem schon vorhandenen
+„Markdown kopieren". Verdrahtung über einen Riverpod-Seam `markdownShareProvider`
+([lib/core/share/markdown_share.dart](../../lib/core/share/markdown_share.dart)) → host-testbar ohne
+Plattform-Kanal. 1 neuer Widget-Test (Sharer bekommt Markdown + `.md`-Name), +1 ARB-Key
+`shareMarkdown` in allen 6 Sprachen. **300 Host-Tests grün.** **Am Gerät bestätigt** (Build `.44`,
+2026-07-14: Teilen-Sheet öffnet mit der `.md`). Edit-Modus damit final abgeschlossen.
+
+## Ladeprozess minimieren (2026-07-15) — Design `Ladeprozess Minimieren.dc.html`
+
+Der volle Ladeschirm (Transkribieren → Bereinigen → Sortieren → Zusammenfassen) lässt sich jetzt
+wegtippen („Minimieren"), während die Pipeline im Hintergrund weiterläuft — bisher blockierte
+`ProcessingScreen` die Navigation vollständig (im Code als `TODO(perf)` vermerkt).
+- **Fortschritt lebt jetzt in `activeJobProvider`** ([lib/core/di/active_job_provider.dart](../../lib/core/di/active_job_provider.dart),
+  `ActiveJob`/`ActiveJobController`) statt im `State` von `ProcessingScreen` — überlebt daher
+  `Navigator.pop`. `ProcessingScreen` ist nur noch seine Anzeige (plus ein synchroner Schritt-0-
+  Fallback fürs allererste Frame, bevor der Provider seedet).
+  `ResultScreen` bekommt denselben Minimieren-Button im Header; Speichern/Speichern & bearbeiten/
+  Verwerfen räumen den Job danach ab (`.clear()`).
+- **Job-Karte** (`JobCard` in [journal_screen.dart](../../lib/features/journal/journal_screen.dart)) ersetzt
+  in Home den „Zuletzt"-Slot und erscheint im Journal oben unter „Gerade eben" — Spinner + Stufenname
+  während der Verarbeitung, Haken + „Fertig · Bereit zur Ansicht" danach; Tippen öffnet den
+  Ladeschirm (läuft noch) bzw. direkt das Ergebnis (fertig).
+  `journalEntriesProvider` filtert dabei jetzt auf `status == done` — das Rohtranskript wird zwar
+  sofort persistiert (Pipeline-Kontrakt), soll aber erst als Eintrag erscheinen, wenn die Pipeline
+  durchgelaufen ist (vorher unsichtbar, weil `ProcessingScreen` die Navigation blockierte; jetzt
+  durch Minimieren real erreichbar).
+- **Nicht abgedeckt (TODO im Code):** ein zweiter Job während einer noch läuft (z. B. Aufnahme
+  starten, obwohl eine minimierte noch verarbeitet) wird nicht eingereiht — der neue Start ersetzt
+  den alten stillschweigend; die alte Pipeline bricht beim Abbruch der Subscription ab (Rohtranskript
+  bleibt als Datenleiche in der DB, taucht aber wegen des Status-Filters nirgends auf).
+- **Visueller Abgleich gegen das Mockup** (Golden-Screenshots mit echter `HankenGrotesk`-Schrift,
+  danach wieder entfernt — kein Teil der Suite) deckte zwei echte Bugs auf, beide gefixt:
+  (1) `_ResultHeader` überlief bei realistischem Datum, weil der Minimieren-Button der Zeile Platz
+  wegnahm — jetzt bleibt „NEUER EINTRAG" (kurz, konstant) immer voll sichtbar, das variable Datum
+  weicht mit Ellipsis aus (`Flexible`, richtige Priorität). (2) **Der eigentliche Kern-Bug:**
+  `ProcessingScreen._start()` hatte noch einen `mounted`-Guard aus der alten Architektur — minimierte
+  der Nutzer INNERHALB des 400-ms-Anlauf-Delays, brach der Start lautlos ab, die Aufnahme ging
+  komplett verloren (nie transkribiert, nie gespeichert). Fix: die `ActiveJobController`-Referenz wird
+  synchron in `initState` gesichert und der Start hängt nicht mehr am Mounted-Status. Zusätzlich fing
+  ein `_minimized`-Flag ab, dass `ref.listen` während der Pop-Exit-Transition (Element bleibt
+  gemountet, bis die Animation fertig ist) noch einmal feuert und den bereits verlassenen Screen per
+  `pushReplacement` auf ResultScreen umzulenken versucht. `allLocalHint` bekam dabei den vollen
+  Mockup-Text („… du kannst währenddessen weitermachen.") in allen 6 Sprachen.
+- **Tests:** `test/features/minimize_test.dart` (neu, 2 Tests) — deckt genau den Kern-Bug oben ab
+  (Minimieren vor dem Anlauf-Delay lässt die Pipeline trotzdem bis `PipelineDone` durchlaufen) sowie
+  den `journalEntriesProvider`-Status-Filter. Bestehender `test/features/typing_test.dart`-Flow
+  (Tippen → ProcessingScreen → ResultScreen) unverändert grün. **303 Host-Tests grün** (+4 Crypto
+  Skip). 5 neue ARB-Keys in allen 6 Sprachen (`minimizeAction`, `jobDoneTitle`, `jobDoneSubtitle`,
+  `jobActiveSubtitle`, `justNowLabel`) + `allLocalHint`-Copy-Update.
+- **Geräte-Befund `.45` (2026-07-16): Doppel-Eintrag im Journal.** Eine fertig verarbeitete Aufnahme
+  stand doppelt da — einmal als Job-Karte („Fertig · Bereit zur Ansicht"), einmal als normaler
+  Listeneintrag. Ursache: die Pipeline setzt `status=done` bereits automatisch beim Abschluss
+  (kein echter „Speichern"-Schritt dahinter, das war schon vor „Minimieren" so — nur sichtbar
+  wurde es erst jetzt, weil man währenddessen navigieren kann). Der reine Status-Filter in
+  `journalEntriesProvider` reichte darum nicht. **Fix:** zusätzlich blendet der Provider die
+  Aufnahme des GERADE AKTIVEN Jobs aus (`activeJobProvider.select((j) => j?.recordingId)`) — aus
+  Nutzersicht ist ein Eintrag erst „richtig" da, wenn im Ergebnis-Screen „Speichern"/„Speichern &
+  bearbeiten" getippt wurde (räumt den Job über `.clear()` ab); bis dahin bleibt er exklusiv die
+  Job-Karte, unabhängig vom technischen DB-Status. „Verworfen" entfernt den Eintrag ohnehin
+  komplett (unverändert). Test: `minimize_test.dart` (3. Test). **Build `.46`.**
+- **Geräte-Befund `.46` (2026-07-16): zweite Aufnahme überschrieb die erste → jetzt QUEUE (`.47`).**
+  Startete man eine neue Aufnahme, während eine minimierte noch verarbeitet wurde, ersetzte der neue
+  Job den alten stillschweigend (das war der bewusst offengelassene TODO-Punkt). **Entscheidung:
+  Warteschlange, keine Parallelverarbeitung** — zwei volle Pipelines gleichzeitig (Whisper + Qwen +
+  e5 doppelt, STT auf Main-Isolate) wären fürs Mittelklasse-Floor-Gerät zu viel Last. Umbau
+  `ActiveJobController` von einem einzelnen `ActiveJob?` auf eine **`List<ActiveJob>` + `JobStatus`
+  (queued/running/done/error)**: es läuft stets nur EIN Job, weitere warten (`queued`) und starten
+  automatisch, sobald der laufende fertig ist (`onDone` → `_startNextIfIdle`). Aufnehmen bleibt
+  jederzeit möglich. UI: `JobCard` kennt jetzt auch „Wartet …" (queued, Uhr-Icon) und einen
+  Fehler-Zustand; **Journal** listet alle aktiven Jobs unter „Gerade eben" (neueste zuerst), **Home**
+  zeigt den neuesten. `ProcessingScreen`/`ResultScreen` sind jetzt jobId-basiert (`enqueue` gibt die
+  ID zurück; Karten-Tap öffnet genau seinen Job). `journalEntriesProvider` blendet die recordingIds
+  **aller** aktiven Jobs aus (nicht nur eines). **Zwei subtile Bugs dabei gefixt:** (1) Riverpod
+  verbietet Provider-Mutation in `initState` → `enqueue` läuft jetzt im Post-Frame-Callback (feuert
+  noch im selben Frame, kein Datenverlust); (2) die synchrone `enqueue`-Benachrichtigung feuerte
+  `ProcessingScreen`s `ref.listen` VOR `setState(_jobId=…)` → Screen schloss sich fälschlich selbst
+  (Guard: Listener ignoriert Änderungen, solange `_jobId` noch nicht adoptiert ist). Tests:
+  `minimize_test.dart` (4. Test: zwei Aufnahmen nacheinander, beide persistiert — keine geht
+  verloren). 3 neue ARB-Keys × 6 Sprachen (`jobQueuedTitle`, `jobQueuedSubtitle`, `jobErrorSubtitle`).
+  **305 Host-Tests grün.** **Build `.47`.**
+- **Noch offen:** Geräte-Test von `.47` steht aus.
+
+## Journal-Mehrfachauswahl (2026-07-16, Build `.48`)
+
+Langdruck auf eine Notiz in der Journal-Liste startet einen Auswahl-Modus (Nutzerwunsch). Aktionen
+per Nachfrage festgelegt: **Löschen** + **Als Markdown teilen** (Umkategorisieren bewusst ausgelassen —
+semantisch heikel bei mehreren Kategorie-Statements pro Eintrag, gehört in den Einzel-Bearbeiten-Modus).
+- **UX:** Langdruck → Auswahl-Modus; die Kopfzeile wird zu „N ausgewählt" + `X` (schließen) + „Alle
+  auswählen"/„Auswahl aufheben"; Karten zeigen einen Auswahl-Kreis (leer/Haken) + Akzent-Rahmen;
+  weiteres Tippen toggelt. Unten eine Aktionsleiste **Teilen · Löschen** (bei 0 Auswahl ausgegraut).
+  Such-/Filterzeilen und die „Gerade eben"-Jobkarten sind im Auswahl-Modus ausgeblendet.
+- **Löschen:** Bestätigungsdialog („N Notizen löschen?") → `repo.deleteRecording` je Eintrag → Modus
+  verlassen. **Teilen:** alle gewählten Einträge via `buildEntryMarkdown` (bestehender Export) zu EINER
+  `.md` (getrennt mit `---`), über `markdownShareProvider` (System-Teilen-Sheet).
+- **Zustand als Provider** (`journalSelectionProvider`, `Set<String>?`), nicht lokaler State — damit der
+  **Shell-`PopScope`** den Android-Zurück abfangen und erst nur die Auswahl verlassen kann (Muster wie
+  `tasksOpenListProvider`; sonst würde derselbe Back-Gesture zusätzlich den Tab wechseln). Immer neue
+  Sets zuweisen (Identität ändert sich → Provider rebuildet).
+- **Tests:** `journal_selection_test.dart` (3): Langdruck→Tap→Sammel-Löschen (gegen In-Memory-Repo),
+  Alle auswählen→Teilen (injizierter Sharer, prüft dass alle Einträge im Markdown landen), X verlässt
+  den Modus. `JournalEntryCard` bekam optionale Auswahl-Parameter (Default aus → Home „Zuletzt"
+  unverändert). 3 neue ARB-Keys × 6 Sprachen (`selectedCount`, `selectAll`/`clearSelection`,
+  `selectionShare`/`selectionDelete`, `deleteSelectedTitle`/`deleteSelectedBody`). **308 Host-Tests grün.**
+- **Press-Feedback (`.49`→`.50`, Nutzerwunsch):** Erst nur an der Journal-Karte (`.49`); auf Feedback
+  („auf Home sichtbar, in der Liste weniger; auch beim normalen Tap fehlt es; generell auf Buttons")
+  zu einem **geteilten `PressableScale`** ([lib/core/widgets/pressable_scale.dart](../../lib/core/widgets/pressable_scale.dart))
+  verallgemeinert: Kind schrumpft beim Drücken (0.97, 110 ms), federt zurück — Tap UND Langdruck.
+  **Wichtig:** nutzt rohe Pointer-Events (`Listener`) statt `GestureDetector.onTapDown`, damit das
+  Feedback AUCH in scrollenden Listen SOFORT erscheint (in der `ListView` verzögert onTapDown durch
+  die Scroll-Unterscheidung → genau der „in der Liste weniger sichtbar"-Effekt); ein Scroll (Pointer >
+  `kTouchSlop`) löst das Feedback wieder. Angewandt: Journal-Karten/`JobCard`/Auswahl-Aktionsleiste,
+  **Aufgaben** (Listen-Karten, +, Neu, Speichern/Löschen, Kategorie-Pills), **Ergebnis** (Speichern/
+  Speichern&bearbeiten/Verwerfen, Minimieren), **Home** (Mic-Taste, Fan Tippen/Scannen, Beschränken-
+  Pill), **Verarbeiten**-Minimieren, **Tippen**-Absenden.
+- **Aufgabe erledigen/zurückholen sichtbar (`.50`, Nutzerwunsch):** `_TaskRow` ist jetzt StatefulWidget
+  — beim Antippen der Checkbox zeigt die Zeile SOFORT den neuen Zustand (Häkchen poppt via
+  `AnimatedScale`, Text durchgestrichen) + Haptik (`selectionClick`), federt ein und blendet aus
+  (`AnimatedOpacity`/`AnimatedScale`, 240 ms); **erst NACH** der Animation (`onEnd`) läuft `setTaskDone`
+  (Persistenz), das die Zeile in den anderen Abschnitt (Offen/Erledigt) verschiebt. Gilt für beide
+  Richtungen. Bestehender `tasks_test.dart` deckt den Toggle-durch-Animation-Pfad ab (pumpAndSettle) →
+  grün. **Noch NICHT mit Press-Feedback:** Einstellungen, Detail-Screen, Kategorie-Editor,
+  Aufnahme-Screen, diverse Dialoge (Folge-Runde bei Bedarf). **308 Host-Tests grün.**
+- **Feinschliff Interaktion (`.51`, Nutzerfeedback nach `.50`):**
+  - **Press-Feedback jetzt wirklich app-weit:** zusätzlich Detail-Screen (Zurück/Löschen/Bearbeiten,
+    Tabs, Markdown-Chips), Einstellungen (Zeilen/Zurück/FAQ/Kategorie-Zeilen/Dashed-Button),
+    Kategorie-Editor (Farb-Swatches/Unterkategorien/Speichern/Löschen), Sprache, Erscheinungsbild
+    (Theme-Kacheln/Akzent-Swatches), Aufnahme (Abbrechen/Stopp/Pause), Onboarding, Bestätigungs-
+    Dialoge, Journal-Filter-Chips/Zeit-Pills, Aufgaben-Segmente. Aktiv-Zustände von Chips/Tabs/
+    Sprachzeilen wechseln jetzt per `AnimatedContainer` statt hart.
+  - **Haptik** beim Antippen einer Aufgabe (öffnet Bearbeiten) und beim Detail-Bearbeiten/Fertig.
+  - **Markdown-Schalter** (`_SubToggle`): statische `TextDecoration.underline` ersetzt durch eine
+    eigene Unterstreichung, die beim Umschalten aus der Mitte herauswächst. **Gotcha:**
+    `CrossAxisAlignment.stretch` braucht eine begrenzte Breite — in der Row war sie unendlich
+    (Absturz „BoxConstraints forces an infinite width", von den Detail-Tests gefangen) → `IntrinsicWidth`.
+  - **Kategorie-Tags im Detail:** farbige Tap-Welle (Material-Ink in der Tag-Farbe, auf die Pill
+    geclippt) — analog zur Nav-Leiste; der bestehende Auswahl-Puls bleibt.
+  - **Ruhigere Übergänge:** Journal-Suche blendet die Trefferliste über (`AnimatedSwitcher`, Key =
+    Treffer-IDs → nur bei echter Ergebnis-Änderung, nicht pro Tastendruck; Auswahl-Toggles/Job-
+    Updates bleiben an Ort und Stelle inkl. Scroll-Position). Auswahl-Kopfzeile blendet + resized
+    (`AnimatedSwitcher` + `AnimatedSize`), Aktionsleiste wächst mit. **Bewusst NICHT
+    `AnimatedCrossFade`:** das hält beide Kopfzeilen dauerhaft im Baum — die unsichtbare (Opacity 0
+    hit-testet weiter!) läge über der sichtbaren und könnte deren Taps abfangen.
+- **Geräte-Befunde `.51` → Fixes in `.52`:**
+  - **🐛 Aufgaben-Anlegen war KAPUTT (alter AP-0-Rest, nicht aus dieser Runde):**
+    `_TaskEditSheet._save` schrieb `userId: t?.userId ?? 'local'` — den harten Phase-1-Platzhalter.
+    Seit AP-0 filtert `tasksProvider` aber auf die stabile User-ID (UUID) → neu angelegte Aufgaben
+    wurden gespeichert, waren aber **nie sichtbar**. Fix: `ref.read(currentUserIdProvider)`.
+    **Warum kein Test das fing:** `currentUserIdProvider` defaultet im Test auf `kLegacyLocalUserId`
+    (`'local'`), damit die Fixtures passen — 'local' == 'local' → grün. Neuer Regressionstest
+    (`tasks_test.dart`) überschreibt den Provider mit einer ECHTEN ID und prüft `saved.userId`.
+    Das war der letzte verbliebene `'local'`-Schreibpfad im `lib/` (per Grep verifiziert).
+  - **Tab-/Segment-Wechsel wirkte träge, „Schatten am letzten Feld":** die in `.51` ergänzte
+    `AnimatedContainer`-Blende ließ die Markierung der ZULETZT gewählten Lasche 180 ms nachleuchten.
+    Aktiv-Zustand wechselt wieder **sofort** (Detail-Tabs, Ergebnis-Tabs, Aufgaben-Segmente,
+    Filter-Chips, Zeit-Pills, Sprachzeilen); nur der PRESS animiert.
+  - **Markdown-Unterstreichung ging nicht:** zwei Sackgassen — `AnimatedContainer.transform`
+    (Matrix4Tween **zerlegt** die Matrix; Skalierung auf 0 ist singulär) und dann
+    `IntrinsicWidth` + `FractionallySizedBox` (dessen intrinsische Breite **teilt durch den
+    widthFactor** → bei 0 unendlich → Layout-Assertion, von den Detail-Tests gefangen).
+    Jetzt: `Stack` — der Text bestimmt die Breite, der Balken liegt positioniert darunter und
+    wächst per `AnimatedFractionallySizedBox` aus der Mitte (im `Positioned` fragt niemand Intrinsics).
+  - **Press-Feedback konnte hängenbleiben:** wird ein Button mitten im Druck deaktiviert,
+    verschwand der `Listener` → Pointer-Up kam nie an. `didUpdateWidget` löst den Druck jetzt.
+  - **Detail: Kategorie-Auswahl an den Bereinigt-Tab gekoppelt** (Nutzerwunsch): Tag antippen
+    außerhalb von „Bereinigt" springt dorthin (der Pinsel wirkt nur dort); den Tab verlassen hebt
+    die Auswahl (Hervorhebung/Pinsel) auf, statt einen unsichtbar „aktiven" Tag zurückzulassen.
+    2 neue Tests. **311 Host-Tests grün.**
+  - **`.53` Nachtrag (gleicher Grund, zweiter Pfad):** auch **„+ Kategorie"** (`_addDraftTag`)
+    springt jetzt auf „Bereinigt" — die frisch hinzugefügte Kategorie wird sofort zum Pinsel, war
+    aus dem Zusammenfassungs-Tab heraus also im falschen Fenster ausgewählt. +1 Test (**312 grün**).
+- **Noch offen:** Geräte-Test von `.48`–`.53` steht aus.
+
+## Notiz-Titel (2026-07-18, Build `.54`) — Design `Notiz-Titel Optionen.dc.html`
+
+Jede Aufnahme bekommt einen kurzen **automatischen Titel** (LLM), sichtbar auf der Journal-Karte
+und im Detail-Kopf, editierbar, und als `#`-Überschrift im Markdown-Export. Design: bewusst
+zurückhaltend (ein Auto-Titel liegt bei offenem Inhalt öfter daneben, soll nicht wie eine feste
+Tatsache wirken) — finale Lösung aus dem Design-Projekt = „1a ohne Pill + 1c/2a".
+- **Pipeline-Schritt** (`CleanupService.title`, `GemmaCleanupService`): läuft nach der Summary unter
+  der bestehenden Stufe „Zusammenfassen" (keine neue `PipelineStage`). Eingabe = die verdichteten
+  Summary-Bullets (klein → beste Chance fürs 1.5B), sonst der Anfang des bereinigten Texts. Prompt
+  `titlePrompt` (Klartext-Antwort, 3–6 Wörter, Zielsprache, nichts erfinden) in **allen 6 Sprachen**.
+  **Fail-soft + LEISE:** schlägt der Schritt fehl, bleibt `title` null → die UI blendet die Zeile aus
+  (bewusst KEIN Fehlerzustand, kein „Unbenannt").
+- **Guard `acceptTitle`** (statisch, host-getestet wie `acceptSummary`): strippt Verpackung
+  (führendes `#`/„Titel:"-Label/Anführungszeichen/Schluss-Punkt), nimmt nur die erste Zeile,
+  repariert Mojibake; verwirft (⇒ null) bei >60 Zeichen · >10 Wörtern · CJK/Fremdsprache
+  (`looksLikeLanguage`) · JSON-Optik · **Echo** (kein geteiltes Inhaltswort mit der Quelle → das
+  1.5B hat das Few-Shot-Beispiel abgeschrieben, gleiche Logik wie `relateOrFallback`).
+- **Datenmodell:** `recordings.title` + `title_confirmed` (additiv, Altbestand NULL = kein
+  Titel/unbestätigt; keine Migration). `Recording.title/titleConfirmed`, Repo-Mapper + INSERT,
+  **E2EE-Decorator** verschlüsselt `title` (inhaltstragend), `titleConfirmed` bleibt Klartext.
+- **UI:** Journal-Karte = gedämpfte kursive Zeile zwischen Kopf und Vorschau (immer kursiv, nicht
+  antippbar, leer ⇒ verborgen; erscheint via geteilte `JournalEntryCard` auch auf Home). Detail-Kopf
+  = leise Zeile über dem Datum, **unbestätigt kursiv `text3`, bestätigt normal `text2`, kein Badge**.
+  Tap → Inline-`TextField` (`_EntryTitle`) → Commit setzt `titleConfirmed`; leer ⇒ `''` ⇒ Zeile weg.
+  Bearbeiten-Modus: ↻-Icon (`_TitleRegenIcon`) generiert neu → unbestätigter Draft-Vorschlag, erst
+  „Fertig" speichert. Body-Edit fasst `titleConfirmed` nicht an.
+- **Markdown:** `# <Titel>` statt „# Eintrag" (Fallback bleibt), Dateiname `entryExportFileName` mit
+  Titel-Slug (`disponere-<datum>-<slug>.md`, max 40, sonst nur Datum). 1 ARB-Key `entryTitleLabel` ×6.
+- **Tests:** `title_guard_test.dart` (14), Titel-Assertions in entry_markdown/pipeline/encrypted+
+  powersync-Repo/journal_card/detail_edit + `titlePrompt`-Check über alle 6 Configs. **339 Host-Tests
+  grün** (+4 Crypto Skip); `flutter analyze` sauber.
+- **Geräte-Befund `.54` → Fix `.55`:** (1) Titel-Regeneration im Bearbeiten-Modus warf bei
+  Guard-Reject eine ROTE „fehlgeschlagen: Titel unbrauchbar"-Meldung — laut Design ist ein
+  Titel-Fehlschlag aber KEIN Error-State → jetzt nur ein leiser neutraler Hinweis (`titleRegenFailed`
+  ×6), alter Titel bleibt. (2) Titel kam „manchmal" durch, sonst stand „Eintrag": der Echo-Guard
+  („Titel muss ein Inhaltswort mit der Quelle teilen") lehnte legitime ABSTRAHIERENDE Titel
+  („Stressiger Arbeitstag") ab → `title=null` → Markdown/Anzeige-Fallback „Eintrag". Ersetzt durch
+  einen gezielten Check: nur der **exakte Few-Shot-Beispieltitel** wird abgelehnt (`titleExample` pro
+  Sprache), abstrahierende Titel kommen durch. **Bestandseinträge ohne Titel bleiben „Eintrag" bis zur
+  manuellen Neu-Generierung** (der Pipeline-Schritt lief nur beim Anlegen).
+- **Geräte-Befund `.55` → Fix `.56`:** (1) „Kein Titel trotz viel Text" — der Guard verwarf zu
+  lange 1.5B-Ausgaben KOMPLETT (>60 Zeichen/>10 Wörter); jetzt wird stattdessen **gekürzt**. (2)
+  **Dopplungen** — Guard fasst doppelte Komma-Klauseln + Wort-Wiederholungen zusammen (`_dedupeTitle`),
+  Titel-Input auf die **ersten 3 Bullets** begrenzt. (3) Titel jetzt AUCH im **Ergebnis-Screen** direkt
+  nach der Aufnahme (unter „NEUER EINTRAG", kursiv/gedimmt). `[GemmaTitle]`-Verbose-Logging.
+- **Geräte-Log `.56` → Qualitäts-Fix `.58`:** Das `[GemmaTitle]`-Log zeigte das echte 1.5B-Verhalten:
+  gute Titel möglich („Brutally effective kettlebell complex"), aber oft (a) **Aufzählung** des Inhalts
+  („Feet straight, knees bent, hips back, …"), (b) **„Notiz:"-Echo** (Modell vervollständigt die
+  Vorlage), (c) bei kurzem/leerem Input **Prompt-Anweisung als Titel** („3 bis 6 Wörter, sachlich, …").
+  Fixes: **Prompt** (6 Sprachen) „Fasse das HAUPTTHEMA in EINER Phrase zusammen — zähle NICHT auf" +
+  abschließender **„Antwort:"-Primer** (Few-Shot-Completion gegen das Label-Echo); **Kürzung** füllt
+  bei zu kurzer erster Klausel weitere bis ~7 Wörter auf (statt nur „Feet straight"); neuer
+  **Prompt-Echo-Guard** (Titel, der wörtlich im Prompt-Text steckt → verworfen → Zeile leer statt
+  Müll). Titel ist **pro Notiz-Sprache** (`recordings.language`), nicht UI-Sprache — de-Notiz →
+  de-Prompt/-Guard, en-Notiz → en. **Altbestand:** unter `.56` gespeicherte Müll-Titel (z. B. „3 bis
+  6 Wörter") bleiben, bis die Notiz per ↻/Löschen neu betitelt wird (Titel wird nur beim Anlegen erzeugt).
+- **345 Host-Tests grün** (+4 Crypto Skip), `flutter analyze` sauber.
+- **Noch offen:** Geräte-Beobachtung von `.58` (ob Aufzählung/Echo seltener werden — 1.5B-Titelqualität
+  ist geräte-/nichtdeterministisch, nur am Gerät prüfbar).
+
+## Bug-Fix: Job-Sprache lief live statt eingefroren (2026-07-18, Build `.59`)
+
+**Nutzer-Befund:** ändert man die App-Sprache, während eine Aufnahme/Notiz minimiert im Hintergrund
+(`activeJobProvider`) verarbeitet wird oder noch in der Queue wartet, kommt am Ende "fast nichts mehr
+raus". **Ursache:** `RecordingScreen`/`TypingScreen` fingen die Sprache zwar korrekt beim Start ein
+(`_language`), gaben sie aber nie an `ProcessingScreen`/`enqueue` weiter — `ActiveJobController._run()`
+las stattdessen `_ref.read(languageProvider)` **live im Moment des Job-Starts**. Lief ein Job
+minimiert/queued weiter, während der Nutzer in den Einstellungen die Sprache wechselte, transkribierte
+Whisper mit dem FALSCHEN Sprach-Flag und Cleanup/Summary/Titel-Guards (`looksLikeLanguage` etc.)
+verwarfen den Großteil der Ausgabe.
+- **Fix:** `ActiveJob` bekommt ein neues `language`-Feld, beim `enqueue()` fest verdrahtet (aus
+  `RecordingScreen._language`/neu `TypingScreen._language`, sonst Fallback `ref.read(languageProvider)`
+  in `ProcessingScreen`). `_run()` nutzt `job.language` statt live nachzulesen — ein späterer
+  Sprachwechsel kann einen bereits gestarteten/wartenden Job nicht mehr beeinflussen.
+  `TypingScreen` wurde dafür zu `ConsumerStatefulWidget` (fing bisher gar keine Sprache ein).
+- **Test:** `minimize_test.dart` (neuer Test) — Job mit `language:'en'` einreihen, Sprache auf `'de'`
+  wechseln während der Job läuft, prüft dass `FakeCleanupService.lastCleanLanguage == 'en'` bleibt.
+  Gegen den alten Code (`_ref.read(languageProvider)` statt `job.language`) verifiziert rot.
+- **Offener Nebenpunkt (nicht umgesetzt, siehe [Mehrsprachigkeit_Plan.md § Offene Entscheidungen](Mehrsprachigkeit_Plan.md)):**
+  Nutzerwunsch, den Sprach-Fallback (aktuell überall `'de'`) generell auf Englisch umzustellen —
+  `TODO(phase3)`, größerer Umbau, dort festgehalten statt hier umgesetzt.
+- **346 Host-Tests grün** (+4 Crypto Skip), `flutter analyze` sauber.
+- **Noch offen:** Geräte-Test.
+
+## Mehrsprachiger Geräte-Test 2026-07-11 (Build `.38`) — Befund & Fixe
+
+Gleicher Text in 6 Sprachen aufgenommen, Logs analysiert:
+- **Roh-Transkript (Whisper) in JEDER Sprache perfekt** (null Zeichenfehler). Cleanup/Summary/Kategorien
+  in allen Sprachen brauchbar; native Klassifikation wirkt (Kategorien werden vergeben).
+- **Zeichenfehler behoben:** Qwen reichte bei Akzenten byte-level-BPE-Platzhalter durch (í→ÃŃ, ß→ÃŁ,
+  È→ÃĪ; teils Latin-1 é→Ã©). `fixMojibake` deckte nur de-Umlaute → jetzt **alle Latin-Akzente**
+  (generiert+verifiziert, gemischter Text bleibt heil).
+- **Aufgaben-Parser gehärtet:** ES/IT/FR-Task-Extraktion schlug fehl („kein JSON-Array") — das 1.5B-Qwen
+  gab Prosa/bare Zahlen statt `[…]`. der damalige Parser akzeptierte auch bare Zahlen (in `.41` dann ganz durch die Hybrid-Erkennung ersetzt). **Rest-Grenze:**
+  liefert das Modell reine Prosa, gibt es weiter 0 Aufgaben; EN neigt zu Über-Selektion (1 von 2 Tasks
+  unpassend). Non-de-Task-Qualität bleibt geräte-abhängig (`TODO(phase3)` Prompt-Tuning).
+- **Offen — Geschwindigkeit (eigenes Thema):** lange Einträge dauern 3–4,5 min. Transkribieren 2–3 min
+  **und** Bereinigen 2–4 min. Nutzer-Idee „Roh-STT via Live-Transkript überspringen" ist real (~40 %),
+  aber Architektur-Umbau mit Qualitäts-Risiko (Live committet bei Dauerreden an 8-s-Kappung → Bruchstellen);
+  **größerer Hebel wäre das Bereinigen.** Braucht einen eigenen Plan + Geräte-A/B.
+
+## Update Build `.39`/`.40`/`.41`/`.42` (2026-07-12)
+
+- **Aufgaben: LLM für ALLE Sprachen** (inkl. Deutsch). Der gleiche Text ergab de=1 Aufgabe (Regex),
+  EN/ES=3 (LLM) — die Regex unterschätzt. Deutsch nutzt jetzt auch `extractTasks`; die Regex ist
+  deaktiviert (`autoTasks:false`), bleibt für Rollback bis zur Geräte-Bestätigung (dann löschen).
+- **`.41` Aufgaben-Erkennung ist jetzt HYBRID:** deterministischer Intent-Marker-Vorfilter je
+  Sprache (`LanguageConfig.taskMarkers` minus `taskExcludeMarkers`, hohe Recall) + LLM-ja/nein je
+  Kandidat (`extractTasks`, Ausgabe 1/0). Löst die instabile Listen-Auswahl ab (verpasste am Gerät
+  die Finanzen-Aufgabe). PC-Messung de 6/6 · es 3/3 Recall UND Precision (fängt die möchte-/
+  einkaufen-Aufgabe, weist Vergangenheit/Redewendung/Wunsch ab); nur Kandidaten gehen an den LLM
+  (spart Zeit). Verifizieren via `scratchpad/task_hybrid.py`.
+- **Aufgaben-Tab-Navigation** (`tasksOpenListProvider`): Re-Tap auf den Tab in einer Kategorie führt
+  zur Übersicht; Android-Zurück in einer Kategorie geht erst zur Übersicht, nicht auf Aufnehmen.
+- **Kategorien non-de:** Nutzer-Entscheid = **native Per-Sprache-Kalibrierung (Phase 3)**. PC-Befund:
+  die ES-Prototypen trennen kaum (Scores ~0,86, Trabajo *ties* den Sieger in 3/5 Sätzen) → Geräte-
+  int8-Drift kippt alles auf Trabajo. Pivot-zu-Deutsch wurde erwogen und verworfen. TODO(phase3):
+  Gold-Set + Prototyp-Nachschärfung + Margen-Sweep je Sprache (`scratchpad/es_investigate.py` als Start).
+
+- **`.42` Kontrast-Fix:** primäre Aktions-Buttons ('Im Journal speichern', 'Fertig' im Bearbeiten-
+  Modus, 'sortieren & speichern') nutzten `c.text` als Fill + `c.onAccent` als Label → auf hellen
+  Themes (Hell/Papier/Ruhe/Tagesverlauf-Tag) dunkel auf dunkel. Label jetzt `c.bg` (auf dunklen no-op).
+- **`.42` Aufräumen:** die überholte Listen-Auswahl (`parseTaskIndices`, `taskPrompt`) entfernt; die
+  de-Regex (`task_extraction.dart`/`autoTasks`) als vestigialer Rollback mit `TODO(phase3)` markiert.
+- **Aufzählungs-Split (Ansatz A) = eigener Branch (offen):** eine Aufzählung mit gemischten Kategorien
+  ('einkaufen, Wäsche waschen und Stromrechnung bezahlen') soll bei der SEGMENTIERUNG feiner getrennt
+  werden, damit Klassifikation/Färbung/Aufgaben jedes Item einzeln behandeln (LLM-Split verworfen: das
+  1.5B erfindet). `TODO(phase3)` in `text_utils.splitSentences`.
+
+## Bekannte Lücken / Baustellen (weiterhin offen)
+
+- **Cleanup-Qualität hat keinen Auto-Test** — `integration_test/pipeline_real_test.dart` ist `SKIP`
+  (flutter_gemma läuft nicht im Harness). Prüfwege: `scratchpad/cleanup_probe.py` (Ollama-Proxy) +
+  Gerätetest per `adb logcat`.
+- **Transkription auf Main-Isolate** — betrifft nur den e5-Classifier (STT läuft im Worker-Isolate).
+  Relevant für die gegateten Live-Kategorien (s.u.); Classifier-in-Isolate ist als `TODO(phase2)` vermerkt.
+- **Live-Transkript** — ✅ **am Gerät abgenommen** (Build `2026-07-10.35`): Pseudo-Live, chunked
+  Whisper im STT-Worker, **Silence-segmentiert** (committet nur an Sprechpausen via RMS-VAD
+  `SilenceTracker`, `_maxPhraseBytes`-Kappung ~8 s), ein Decode/Tick, Halluzinations-Guards (kurze/
+  stille Puffer nicht dekodieren), Vorschau wegwerfbar (nicht persistiert). Latenz-Tuning:
+  `numThreads 2→4`, Kappung 20→8 s, Schwelle 0,08→0,10/300 ms. **Grenze bewusst akzeptiert:** nie
+  „sofort" wie Streaming-Tastaturen — Whisper ist ~0,6× Echtzeit + nicht streaming. Echtes
+  Wort-für-Wort bräuchte ein **Streaming-Transducer** (sherpa `OnlineRecognizer`) als 2. Modell —
+  zurückgestellt (Lizenz/Pro-Sprache, CLAUDE.md-Entscheidung). Live-Kategorie-Chips optional/gegatet
+  (`DISPONERE_LIVE_CATEGORIES`, Default AUS — e5 läuft auf Main).
+- **`cleanupOldModels()` ist best-effort** — bei stillem Fehlschlag alte Modell-Dateien manuell (App-Deinstall).
+- **Klassifikator-Rest-Grenze** — mehrdeutige Einzelsätze kippen am Gerät durch int8-Drift knapp
+  daneben; nicht schwellbar, Korrektur via Edit-Modus (siehe [Übergabe](Uebergabe_Phase2.md) §4).
+- **Mehrsprachige Pipeline stabilisiert** (Build `.37`, Branch `feature/pipeline-multilingual`):
+  Klassifikation läuft **nativ pro Aufnahme-Sprache** (behebt die non-de-Über-Ablehnung; PC-Messung
+  IT/ES/FR 0→100 %), Auto-Aufgaben **universell** (LLM-Schritt non-de, de=Regex bis validiert),
+  **Sprach-Tests über alle 6 Configs** (286 grün). Details:
+  [Mehrsprachigkeit_Plan §✅ Behoben](Mehrsprachigkeit_Plan.md). **Offen (Phase 3):**
+  Feinkalibrierung je Sprache am Gerät (volles Gold-Set/Margen-Sweep, int8-Drift); Deutsch-Aufgaben
+  auf LLM vereinheitlichen, sobald LLM ≥ Regex belegt; **Geräte-Test des Fix (IT tagebuch-artig +
+  DE-Regression) steht aus**.
+- **Diagnose-Logs geben Nutzerinhalt aus** — per `kVerboseLog` gegatet, **Default AUS** (sichere
+  Produktions-Haltung). Zum Testen am Gerät explizit einschalten: `--dart-define=DISPONERE_VERBOSE=true`
+  (unsere Release-Builds tun das).

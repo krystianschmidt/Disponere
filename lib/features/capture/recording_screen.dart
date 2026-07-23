@@ -605,7 +605,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         );
         return;
       }
-      Navigator.of(context).pushReplacement(
+      unawaited(Navigator.of(context).pushReplacement(
         MaterialPageRoute<void>(
             builder: (_) => ProcessingScreen(
                   audioPath: path,
@@ -613,7 +613,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
                   restrictCategoryId: widget.restrictCategory?.id,
                   restrictSubcategory: widget.restrictSubcategory,
                 )),
-      );
+      ));
     } catch (e) {
       if (!mounted) return;
       setState(() => _isStopping = false);

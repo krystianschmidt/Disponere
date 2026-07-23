@@ -12,6 +12,11 @@ import 'package:disponere/domain/services/journal_repository.dart';
 import 'package:powersync/powersync.dart';
 import 'package:uuid/uuid.dart';
 
+/// Gebundenes `execute` — entweder von `_db` (Auto-Transaktion) oder von einem
+/// Transaktions-`tx`. So brauchen die geteilten Row-Writer den sqlite_async-
+/// Kontexttyp (`SqliteWriteContext`, nur transitiv verfügbar) nicht zu importieren.
+typedef _Exec = Future<Object?> Function(String sql, [List<Object?> params]);
+
 // ignore_for_file: avoid_catches_without_on_clauses
 class PowerSyncJournalRepository implements JournalRepository {
   const PowerSyncJournalRepository(this._db);
@@ -19,10 +24,11 @@ class PowerSyncJournalRepository implements JournalRepository {
   final PowerSyncDatabase _db;
   static const _uuid = Uuid();
 
-  @override
-  Future<Result<void>> saveRecording(Recording r) async {
-    try {
-      await _db.execute(
+  // ── Row-Writer (geteilt) ────────────────────────────────────────────────────
+  // EINE Quelle für das INSERT je Tabelle, damit save*() UND applyEntryEdit()
+  // (Transaktion) dieselbe Spaltenliste nutzen — kein Auseinanderdriften bei
+  // Schema-Änderungen. [exec] ist `_db.execute` (Auto-Transaktion) oder `tx.execute`.
+  Future<void> _writeRecordingRow(_Exec exec, Recording r) => exec(
         'INSERT OR REPLACE INTO recordings '
         '(id, user_id, created_at, updated_at, audio_path, raw_transcript, '
         'cleaned_text, summary, status, language, title, title_confirmed) '
@@ -33,12 +39,37 @@ class PowerSyncJournalRepository implements JournalRepository {
           r.audioPath, r.rawTranscript,
           r.cleanedText,
           jsonEncode(r.summary.map((b) => b.toJson()).toList()),
-          r.status.name,
-          r.language,
-          r.title,
-          r.titleConfirmed ? 1 : 0,
+          r.status.name, r.language, r.title, r.titleConfirmed ? 1 : 0,
         ],
       );
+
+  Future<void> _writeStatementRow(_Exec exec, Statement s) => exec(
+        'INSERT OR REPLACE INTO statements '
+        '(id, recording_id, user_id, text, category_id, subcategory, confidence, '
+        'user_confirmed, order_index, created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          s.id, s.recordingId, s.userId, s.text, s.categoryId, s.subcategory,
+          s.confidence, s.userConfirmed ? 1 : 0, s.orderIndex,
+          s.createdAt.toIso8601String(), s.updatedAt.toIso8601String(),
+        ],
+      );
+
+  Future<void> _writeTaskRow(_Exec exec, Task t) => exec(
+        'INSERT OR REPLACE INTO tasks '
+        '(id, user_id, text, done, recording_id, category_id, subcategory, source_text, created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          t.id, t.userId, t.text, t.done ? 1 : 0, t.recordingId,
+          t.categoryId, t.subcategory, t.sourceText,
+          t.createdAt.toIso8601String(), t.updatedAt.toIso8601String(),
+        ],
+      );
+
+  @override
+  Future<Result<void>> saveRecording(Recording r) async {
+    try {
+      await _writeRecordingRow(_db.execute, r);
       return const Ok(null);
     } catch (e, st) {
       return Err(e, stackTrace: st);
@@ -97,17 +128,7 @@ class PowerSyncJournalRepository implements JournalRepository {
   @override
   Future<Result<void>> saveStatement(Statement s) async {
     try {
-      await _db.execute(
-        'INSERT OR REPLACE INTO statements '
-        '(id, recording_id, user_id, text, category_id, subcategory, confidence, '
-        'user_confirmed, order_index, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          s.id, s.recordingId, s.userId, s.text, s.categoryId, s.subcategory,
-          s.confidence, s.userConfirmed ? 1 : 0, s.orderIndex,
-          s.createdAt.toIso8601String(), s.updatedAt.toIso8601String(),
-        ],
-      );
+      await _writeStatementRow(_db.execute, s);
       return const Ok(null);
     } catch (e, st) {
       return Err(e, stackTrace: st);
@@ -328,16 +349,37 @@ class PowerSyncJournalRepository implements JournalRepository {
   @override
   Future<Result<void>> saveTask(Task t) async {
     try {
-      await _db.execute(
-        'INSERT OR REPLACE INTO tasks '
-        '(id, user_id, text, done, recording_id, category_id, subcategory, source_text, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          t.id, t.userId, t.text, t.done ? 1 : 0, t.recordingId,
-          t.categoryId, t.subcategory, t.sourceText,
-          t.createdAt.toIso8601String(), t.updatedAt.toIso8601String(),
-        ],
-      );
+      await _writeTaskRow(_db.execute, t);
+      return const Ok(null);
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  @override
+  Future<Result<void>> applyEntryEdit({
+    required String recordingId,
+    required List<Statement> statements,
+    Recording? recording,
+    List<Task> newTasks = const [],
+    List<String> removedTaskIds = const [],
+  }) async {
+    try {
+      await _db.writeTransaction((tx) async {
+        // Alle Statements der Aufnahme ersetzen (Rebuild aus den Marks).
+        await tx.execute(
+            'DELETE FROM statements WHERE recording_id = ?', [recordingId]);
+        for (final s in statements) {
+          await _writeStatementRow(tx.execute, s);
+        }
+        if (recording != null) await _writeRecordingRow(tx.execute, recording);
+        for (final id in removedTaskIds) {
+          await tx.execute('DELETE FROM tasks WHERE id = ?', [id]);
+        }
+        for (final t in newTasks) {
+          await _writeTaskRow(tx.execute, t);
+        }
+      });
       return const Ok(null);
     } catch (e, st) {
       return Err(e, stackTrace: st);

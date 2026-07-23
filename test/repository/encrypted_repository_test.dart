@@ -151,6 +151,50 @@ void main() {
     expect(read.rawTranscript, 'alter Klartext'); // unverändert, kein Krypto-Fehler
   });
 
+  test('applyEntryEdit: neue Statements/Tasks at-rest verschlüsselt, atomar',
+      () async {
+    // Ausgangsstand: ein Recording + Alt-Statement + Alt-Task im inneren Repo.
+    await repo.saveRecording(_rec('r1'));
+    await repo.saveStatement(_stmt('s-old', 'r1', text: 'alt', cat: 'c1'));
+    await repo.saveTask(Task(
+      id: 't-old', userId: 'u1', text: 'alte Aufgabe', done: false,
+      recordingId: 'r1', categoryId: 'c1',
+      createdAt: DateTime(2026, 7, 14), updatedAt: DateTime(2026, 7, 14),
+    ));
+
+    await repo.applyEntryEdit(
+      recordingId: 'r1',
+      statements: [_stmt('s-new', 'r1', text: 'neu bearbeitet', cat: 'c2')],
+      newTasks: [
+        Task(
+          id: 't-new', userId: 'u1', text: 'neue Aufgabe', done: false,
+          recordingId: 'r1', categoryId: 'c2', sourceText: 'neu bearbeitet',
+          createdAt: DateTime(2026, 7, 14), updatedAt: DateTime(2026, 7, 14)),
+      ],
+      removedTaskIds: ['t-old'],
+    );
+
+    // At rest: neuer Statement-Text ist Chiffrat, Kategorie bleibt Klartext.
+    final storedStmt = inner.statements.single; // Altes ersetzt (delete-all)
+    expect(storedStmt.id, 's-new');
+    expect(storedStmt.text, startsWith(_scheme));
+    expect(storedStmt.text, isNot(contains('bearbeitet')));
+    expect(storedStmt.categoryId, 'c2');
+
+    // Alt-Task entfernt, neuer Task at-rest verschlüsselt.
+    expect(inner.tasks.map((t) => t.id), ['t-new']);
+    expect(inner.tasks.single.text, startsWith(_scheme));
+    expect(inner.tasks.single.text, isNot(contains('Aufgabe')));
+
+    // Lesen über den Decorator → alles wieder Klartext.
+    final readStmt =
+        (await repo.getStatementsForRecording('r1')).value.single;
+    expect(readStmt.text, 'neu bearbeitet');
+    final readTask = await repo.watchTasks(userId: 'u1').first;
+    expect(readTask.single.text, 'neue Aufgabe');
+    expect(readTask.single.categoryId, 'c2');
+  });
+
   test('Kategorien bleiben Klartext (durchgereicht)', () async {
     await repo.seedDefaultCategories('u1');
     final cats = (await repo.getCategories(userId: 'u1')).value;

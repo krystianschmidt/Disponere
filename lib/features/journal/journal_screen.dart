@@ -1318,9 +1318,9 @@ class _JobIcon extends StatelessWidget {
 // direkt ins Ergebnis.
 Future<void> _openJob(BuildContext context, WidgetRef ref, ActiveJob job) async {
   if (job.status != JobStatus.done) {
-    Navigator.of(context).push(
+    unawaited(Navigator.of(context).push(
       MaterialPageRoute<void>(builder: (_) => ProcessingScreen(jobId: job.id)),
-    );
+    ));
     return;
   }
   final repo = ref.read(repositoryProvider);
@@ -1337,7 +1337,7 @@ Future<void> _openJob(BuildContext context, WidgetRef ref, ActiveJob job) async 
   final restrictCategory = job.restrictCategoryId == null
       ? null
       : job.categories.where((c) => c.id == job.restrictCategoryId).firstOrNull;
-  Navigator.of(context).push(
+  unawaited(Navigator.of(context).push(
     MaterialPageRoute<void>(
       builder: (_) => ResultScreen(
         jobId: job.id,
@@ -1347,7 +1347,7 @@ Future<void> _openJob(BuildContext context, WidgetRef ref, ActiveJob job) async 
         restrictCategory: restrictCategory,
       ),
     ),
-  );
+  ));
 }
 
 // Farbige Gutter-Leiste links: ein Segment pro Kategorie des Eintrags

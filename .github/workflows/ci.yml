@@ -1,0 +1,40 @@
+name: CI
+
+# Sichert die grüne Latte: bei jedem Push auf main und bei jedem Pull Request
+# laufen Format-Check, Analyzer und die (host-lauffähige) Test-Suite. Kein
+# Android-Build/Gerät nötig — die Tests nutzen Fakes/In-Memory-Repo; die
+# Crypto-Tests überspringen sich host-seitig selbst.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  analyze-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter --version
+
+      - name: Abhängigkeiten
+        run: flutter pub get
+
+      # Lokalisierung wird aus den ARB-Quellen generiert (die .dart-Generate sind
+      # gitignored) → vor Analyze/Test erzeugen.
+      - name: Lokalisierung generieren
+        run: flutter gen-l10n
+
+      # Kein `dart format`-Gate: das Projekt nutzt bewusst einen kompakten,
+      # handgesetzten Stil (mehrere Properties je Zeile) — `dart format` würde
+      # ihn großflächig umbrechen. Der Analyzer (flutter_lints) ist der Maßstab.
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Tests
+        run: flutter test
