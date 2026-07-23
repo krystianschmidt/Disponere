@@ -71,8 +71,15 @@ class EncryptedJournalRepository implements JournalRepository {
   Statement _encStmt(Statement s) => s.copyWith(text: _enc(s.text));
   Statement _decStmt(Statement s) => s.copyWith(text: _dec(s.text));
 
-  Task _encTask(Task t) => t.copyWith(text: _enc(t.text));
-  Task _decTask(Task t) => t.copyWith(text: _dec(t.text));
+  // text UND sourceText sind Notiz-Inhalt → beide verschlüsseln. sourceText ist
+  // nullable: null bleibt null (copyWith(sourceText: null) lässt den Wert
+  // unverändert, und der ist dann bereits null).
+  Task _encTask(Task t) => t.copyWith(
+      text: _enc(t.text),
+      sourceText: t.sourceText == null ? null : _enc(t.sourceText!));
+  Task _decTask(Task t) => t.copyWith(
+      text: _dec(t.text),
+      sourceText: t.sourceText == null ? null : _dec(t.sourceText!));
 
   JournalEntry _decEntry(JournalEntry e) => JournalEntry(
         recording: _decRec(e.recording),

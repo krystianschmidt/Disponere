@@ -694,6 +694,22 @@ class _TaskEditSheetState extends ConsumerState<_TaskEditSheet> {
                             Icon(Icons.chevron_right_rounded, size: 16, color: c.accent),
                           ]),
                         ),
+                      )
+                    // Aufgabe stammt aus einem Eintrag, der inzwischen gelöscht
+                    // wurde (die Aufgabe überlebt das). Statt des „Zur Notiz"-
+                    // Links ein dezenter Hinweis an derselben Stelle.
+                    else if (recId != null)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                          Icon(Icons.link_off_rounded, size: 13, color: c.textFaint),
+                          const SizedBox(width: 4),
+                          Text(AppLocalizations.of(context)!.taskNoteDeleted,
+                              style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontStyle: FontStyle.italic,
+                                  color: c.textDim)),
+                        ]),
                       ),
                   ],
                 );

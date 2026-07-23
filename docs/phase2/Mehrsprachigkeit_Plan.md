@@ -200,6 +200,47 @@ Weg; Runtime-Locale-Wechsel ohne Neustart via `MaterialApp.locale`).
   nicht aus dem gespeicherten Namen).
 - Kein Whisper-Auto-Detect (Sprache = Einstellung); Code-Switching außen vor (wie im Plan oben).
 
+## Backlog (Phase 3) — dynamische Kategorien: native Prototypen für EIGENE Kategorien + Unterkategorie-Auto-Zuordnung
+
+> **Muss gemacht werden** (bestätigt 2026-07-21). Ausgelöst durch die temporäre Aufnahmesprache
+> (`.73`–`.75`): dort wurde bewusst geprüft, ob die Einordnung bei fremdsprachiger Notiz stimmt.
+
+**Der Kern der Lücke.** Die native Klassifikation (§ „✅ Behoben 2026-07-11") gilt **nur für die
+unveränderten Default-Kategorien** — für sie liefert `defaultCategoriesFor(language)` einen Prototyp
+in der Aufnahme-Sprache. Für **selbst angelegte oder umbenannte** Kategorien gibt es das nicht:
+`prototypeTextForLanguage` fällt dann auf `prototypeTextFor` (Name + Unterkategorien bzw. die vom
+Nutzer eingegebene Beschreibung) zurück — also den **Prototyp in der App-Sprache**, während Query +
+Neutral in der Aufnahme-Sprache liegen. Damit tritt für diese Kategorien **genau die
+Same-Language-Asymmetrie wieder auf**, die der Geräte-Befund 2026-07-11 beschreibt (gleichsprachige
+Neutral-Referenz gewinnt gegen fremdsprachigen Prototyp → Über-Ablehnung bzw. Fehltreffer). Der
+Sprach-Umschalter selbst erzeugt das Problem nicht (eine Notiz = eine Sprache, Klassifikation
+gleichsprachig) — es ist die **bestehende** Grenze des mehrsprachigen Designs, sichtbar geworden.
+
+**Warum das dringlicher wird (Design-Richtung, [Themen Optionen.dc.html] / [design/Design-Parity]).**
+Die Kategorien werden **dynamischer**: frei anlegbare Kategorien (Mockup zeigt u. a. „Technik & IT",
+„Fahrzeuge", „Ideen", „Beziehungen") **und Unterkategorien** in zwei Ebenen (Gesundheit → Sport/
+Schlaf/Ernährung/Arzttermine; Arbeit → Hauptjob/Minijob; Finanzen → Rechnungen/Sparen), inkl.
+**automatischer** Einsortierung auch auf Unterkategorie-Ebene. Damit sind eigene Kategorien/Subs der
+**Normalfall**, nicht die Ausnahme — die native Abdeckung darf dann nicht mehr nur an den Default-Seeds
+hängen.
+
+**Was zu bauen ist (Skizze, noch nicht entschieden):**
+1. **Native Prototypen für eigene/umbenannte Kategorien.** Beim Anlegen/Umbenennen einen Prototyp in
+   der App-Sprache (bzw. lazy in der jeweiligen Aufnahme-Sprache) erzeugen — Optionen: (a) LLM
+   generiert einige Ich-Form-Beispielsätze aus Name + Unterkategorien (wie die handgetunten
+   Default-`description`s), pro Sprache gecacht; (b) die Nutzer-Beschreibung pro Sprache übersetzen.
+   Speicher: pro Kategorie ein Prototyp-Text je Sprache (neues Feld/Tabelle, sync-fähig). Fällt bis
+   dahin auf den heutigen cross-lingualen Pfad zurück (schwächer, aber funktioniert).
+2. **Auto-Unterkategorie-Klassifikation** (2. Classifier-Ebene über `Category.subcategories`) — heute
+   `TODO(phase2)` in [pipeline.dart](../../lib/pipeline/pipeline.dart) (nur die per „auf Unterkategorie
+   beschränken" erzwungene Zuweisung existiert). Braucht dieselben nativen Sub-Prototypen pro Sprache.
+3. **Feinkalibrierung je Sprache** (int8-Drift, volles Gold-Set) bleibt der offene `TODO(phase3)`.
+
+**Anker im Code:** [embedding_classifier.dart](../../lib/data/classifier/embedding_classifier.dart)
+`prototypeTextForLanguage` (Fallback-Zweig, dort `TODO(phase3)`), [pipeline.dart](../../lib/pipeline/pipeline.dart)
+(Sub-Auto-Zuordnung), [category.dart](../../lib/domain/models/category.dart) (Datenmodell für
+Prototyp-je-Sprache).
+
 ## Geräte-Befund 2026-07-11 (Build `.36`, de-geseedeter Bestand)
 
 Aufnahmen in **EN/ES/FR/IT** (vorgelesene Märchen) am Gerät durchgezogen; Logs ausgewertet.

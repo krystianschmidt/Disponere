@@ -224,6 +224,7 @@ class InMemoryJournalRepository implements JournalRepository {
       _tasks[t.id] = Task(
         id: t.id, userId: t.userId, text: t.text, done: t.done,
         recordingId: t.recordingId, categoryId: null, subcategory: null,
+        sourceText: t.sourceText,
         createdAt: t.createdAt, updatedAt: DateTime.now(),
       );
     }
@@ -257,7 +258,7 @@ class InMemoryJournalRepository implements JournalRepository {
         id: t.id, userId: to, text: t.text, done: t.done,
         createdAt: t.createdAt, updatedAt: t.updatedAt,
         recordingId: t.recordingId, categoryId: t.categoryId,
-        subcategory: t.subcategory,
+        subcategory: t.subcategory, sourceText: t.sourceText,
       );
     }
     _changes.add(null);

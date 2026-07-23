@@ -13,12 +13,18 @@ class _EntryTitle extends StatefulWidget {
     required this.confirmed,
     required this.hint,
     required this.onCommit,
+    this.onEditingChanged,
     this.trailing,
   });
   final String title;
   final bool confirmed;
   final String hint;
   final ValueChanged<String> onCommit;
+
+  /// Meldet dem Screen, ob das Inline-Titelfeld gerade offen ist — der Screen
+  /// darf das obere Chrome dann nicht einklappen (sonst würde das Textfeld beim
+  /// Öffnen der Tastatur entfernt und der Fokus ginge sofort verloren).
+  final ValueChanged<bool>? onEditingChanged;
   final Widget? trailing;
 
   @override
@@ -39,6 +45,7 @@ class _EntryTitleState extends State<_EntryTitle> {
   void _commit() {
     if (!_editing) return;
     setState(() => _editing = false);
+    widget.onEditingChanged?.call(false);
     widget.onCommit(_controller.text.trim());
   }
 
@@ -84,6 +91,7 @@ class _EntryTitleState extends State<_EntryTitle> {
         onTap: () {
           _controller.text = widget.title;
           setState(() => _editing = true);
+          widget.onEditingChanged?.call(true);
         },
         child: widget.title.isEmpty
             // Nur im Bearbeiten-Modus sichtbar (Anzeige blendet leere Titel aus).
@@ -142,6 +150,7 @@ class _CleanTab extends StatefulWidget {
   const _CleanTab({
     required this.text,
     required this.statements,
+    required this.tasks,
     required this.catFor,
     required this.highlightCatId,
     required this.pulse,
@@ -150,6 +159,7 @@ class _CleanTab extends StatefulWidget {
   });
   final String text;
   final List<Statement> statements;
+  final List<Task> tasks;
   final Category? Function(String?) catFor;
   final String? highlightCatId;
   final Animation<double> pulse;
@@ -189,6 +199,7 @@ class _CleanTabState extends State<_CleanTab> {
           _HighlightableText(
             text: widget.text,
             statements: widget.statements,
+            tasks: widget.tasks,
             catFor: widget.catFor,
             highlightCatId: widget.highlightCatId,
             pulse: widget.pulse,
@@ -447,16 +458,39 @@ class _MarkdownRendered extends StatelessWidget {
 /// lässt seine Stellen pulsierend aufleuchten (CustomPainter hinter dem Text,
 /// weil `TextStyle.backgroundColor` keine runden Ecken kann). Das Bearbeiten
 /// läuft separat über [_EditCleanArea] (Wort-Markierung nach Mockup).
+/// Farbige Char-Bereiche der Aufgaben-Unterstreichung: [taskAnchorRanges]
+/// (reine Logik) + Kategoriefarbe je Aufgabe. Ohne Kategorie → [fallback].
+List<({int start, int end, Color color})> taskRangesIn(
+  String text,
+  List<Task> tasks,
+  Category? Function(String?) catFor, {
+  required Color fallback,
+}) {
+  final out = <({int start, int end, Color color})>[];
+  final anchors = [for (final t in tasks) t.sourceText ?? t.text];
+  for (final r in taskAnchorRanges(text, anchors)) {
+    final cat = catFor(tasks[r.index].categoryId);
+    out.add((
+      start: r.start,
+      end: r.end,
+      color: cat != null ? Color(cat.colorValue) : fallback,
+    ));
+  }
+  return out;
+}
+
 class _HighlightableText extends StatefulWidget {
   const _HighlightableText({
     required this.text,
     required this.statements,
+    required this.tasks,
     required this.catFor,
     required this.highlightCatId,
     required this.pulse,
   });
   final String text;
   final List<Statement> statements;
+  final List<Task> tasks;
   final Category? Function(String?) catFor;
   final String? highlightCatId;
   final Animation<double> pulse;
@@ -469,42 +503,65 @@ class _HighlightableTextState extends State<_HighlightableText> {
   @override
   Widget build(BuildContext context) {
     final text = widget.text;
-    // Cursor-Matching (matchPhrasesInOrder): doppelt vorkommende Segmente
-    // treffen ihr JEWEILIGES Vorkommen statt beide das erste.
-    final marks = <({int start, int end, Color color, bool highlight})>[];
+    final n = text.length;
+
+    // Zeichenweise: Statement-Farbe + Aufgaben-Farbe (Unterstreichung) getrennt
+    // erfassen und danach überlappungssicher zu Spans verschmelzen (eine Aufgabe
+    // kann eine schon farbige Kategorie-Phrase zusätzlich unterstreichen).
+    final stmtColor = List<Color?>.filled(n, null);
+    final ranges = <({int start, int end, Color color})>[]; // Pulse-Highlight
+    // Cursor-Matching: doppelt vorkommende Segmente treffen ihr JEWEILIGES
+    // Vorkommen statt beide das erste.
     for (final r in matchPhrasesInOrder(
         text, [for (final s in widget.statements) s.text])) {
       final s = widget.statements[r.phraseIndex];
       final cat = widget.catFor(s.categoryId);
       final color = cat != null ? Color(cat.colorValue) : context.colors.textFaint;
-      marks.add((
-        start: r.start,
-        end: r.end,
-        color: color,
-        highlight: s.categoryId == widget.highlightCatId,
-      ));
+      for (var i = r.start; i < r.end && i < n; i++) {
+        stmtColor[i] = color;
+      }
+      if (s.categoryId == widget.highlightCatId) {
+        ranges.add((start: r.start, end: r.end, color: color));
+      }
     }
-    marks.sort((a, b) => a.start.compareTo(b.start));
+
+    final taskColor = List<Color?>.filled(n, null);
+    for (final r in taskRangesIn(text, widget.tasks, widget.catFor,
+        fallback: context.colors.textDim)) {
+      for (var i = r.start; i < r.end && i < n; i++) {
+        taskColor[i] = r.color;
+      }
+    }
 
     // Basisstil aus dem effektiven DefaultTextStyle ableiten, damit Painter und
     // RichText mit identischer Schrift/Metrik layouten (gleiche Zeilenumbrüche).
     final base = DefaultTextStyle.of(context).style.merge(
         TextStyle(fontSize: 17, height: 1.72, color: context.colors.textSoft));
 
+    // Gleiche (Farbe, Unterstreichung) zu Läufen zusammenfassen.
     final spans = <TextSpan>[];
-    final ranges = <({int start, int end, Color color})>[];
-    var pos = 0;
-    for (final m in marks) {
-      if (m.start < pos) continue;
-      if (m.start > pos) spans.add(TextSpan(text: text.substring(pos, m.start)));
+    var i = 0;
+    while (i < n) {
+      final sc = stmtColor[i];
+      final tc = taskColor[i];
+      var j = i + 1;
+      while (j < n && stmtColor[j] == sc && taskColor[j] == tc) {
+        j++;
+      }
+      final color = sc ?? tc; // Statement-Farbe hat Vorrang, sonst Aufgaben-Farbe
       spans.add(TextSpan(
-        text: text.substring(m.start, m.end),
-        style: TextStyle(color: m.color, fontWeight: FontWeight.w600),
+        text: text.substring(i, j),
+        style: TextStyle(
+          color: color,
+          fontWeight: color != null ? FontWeight.w600 : null,
+          // Aufgabe = dezente, moderne Unterstreichung in der Kategoriefarbe.
+          decoration: tc != null ? TextDecoration.underline : null,
+          decorationColor: tc?.withValues(alpha: 0.85),
+          decorationThickness: tc != null ? 2.0 : null,
+        ),
       ));
-      if (m.highlight) ranges.add((start: m.start, end: m.end, color: m.color));
-      pos = m.end;
+      i = j;
     }
-    if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
 
     final root = TextSpan(style: base, children: spans);
     final scaler = MediaQuery.textScalerOf(context);

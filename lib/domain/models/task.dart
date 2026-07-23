@@ -13,6 +13,7 @@ class Task {
     this.recordingId,
     this.categoryId,
     this.subcategory,
+    this.sourceText,
   });
 
   final String id;
@@ -32,12 +33,21 @@ class Task {
   /// Optionale Unterkategorie (Name, gehört zur [categoryId]).
   final String? subcategory;
 
+  /// Der wörtliche Notiz-Abschnitt, den diese Aufgabe im bereinigten Text
+  /// **unterstreicht** (der Anker im Fließtext). Bewusst getrennt von [text]:
+  /// [text] ist das (frei editierbare) Aufgaben-Label, [sourceText] bleibt die
+  /// Stelle in der Notiz, damit ein geändertes Label die Unterstreichung nicht
+  /// verschiebt. null = kein Anker (dann fällt die Anzeige auf [text] zurück —
+  /// so unterstreichen ältere/automatische Aufgaben weiterhin über ihren Text).
+  final String? sourceText;
+
   Task copyWith({
     String? text,
     bool? done,
     DateTime? updatedAt,
     String? categoryId,
     String? subcategory,
+    String? sourceText,
   }) =>
       Task(
         id: id,
@@ -49,5 +59,6 @@ class Task {
         recordingId: recordingId,
         categoryId: categoryId ?? this.categoryId,
         subcategory: subcategory ?? this.subcategory,
+        sourceText: sourceText ?? this.sourceText,
       );
 }
