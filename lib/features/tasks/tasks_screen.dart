@@ -16,8 +16,9 @@ import '../journal/detail_screen.dart';
 // Aufgaben-Tab (Phase 2) — nach Kategorie gruppiert (wie im Design-Mockup):
 // ÜBERSICHT (eine Liste je Kategorie) → DETAIL (Offen/Erledigt einer Kategorie)
 // → EDIT-Sheet (Text + Kategorie + optionale Unterkategorie). Aufgaben entstehen
-// manuell ODER automatisch aus Einträgen (task_extraction; die Aufgabe erbt dann
-// Kategorie/Unterkategorie ihres Quell-Segments; Herkunft in task.recordingId).
+// manuell ODER automatisch aus Einträgen (Hybrid-LLM-Task-Schritt extractTasks;
+// die Aufgabe erbt Kategorie/Unterkategorie ihres Quell-Segments; Herkunft in
+// task.recordingId).
 
 const _uuid = Uuid();
 

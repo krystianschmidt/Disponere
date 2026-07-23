@@ -39,6 +39,20 @@ abstract interface class JournalRepository {
   /// verliert nur Farbe/Tag.
   Future<Result<void>> deleteStatement(String id);
 
+  /// Wendet die Änderungen aus dem Bearbeiten-Modus ATOMAR an (eine Transaktion):
+  /// ersetzt ALLE Statements der Aufnahme [recordingId] durch [statements],
+  /// aktualisiert optional das [recording] (Text/Titel/Zusammenfassung) und
+  /// legt [newTasks] an bzw. löscht [removedTaskIds]. So bleibt bei einem Fehler
+  /// mittendrin kein halber Zustand zurück (früher: Schleife aus Einzel-Writes,
+  /// bei der ein Abbruch nach dem Löschen die Textstellen verlieren konnte).
+  Future<Result<void>> applyEntryEdit({
+    required String recordingId,
+    required List<Statement> statements,
+    Recording? recording,
+    List<Task> newTasks,
+    List<String> removedTaskIds,
+  });
+
   // Delete
   Future<Result<void>> deleteRecording(String id);
 

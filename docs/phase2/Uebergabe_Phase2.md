@@ -179,8 +179,6 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
   3. **Geschwindigkeit.** Lange Einträge 3–4,5 min; größter Hebel ist das **Bereinigen** (nicht STT,
      Geräte-Logs). Nutzer-Idee „Roh-STT via Live-Transkript überspringen" real (~40 %), aber
      Architektur-Umbau + Qualitätsrisiko (Live committet an 8-s-Kappung → Bruchstellen). Eigener Plan + A/B.
-  4. **de-Regex endgültig entfernen** (`task_extraction.dart` + `autoTasks` + Tests), sobald der
-     Hybrid am Gerät breit bestätigt ist. Aktuell `autoTasks` überall `false` → Regex unerreichbar.
 - **Transkription in ein Isolate** — Whisper-Decoding blockiert aktuell den Main-Isolate (UI-Ruckler).
 
 ---
@@ -198,9 +196,9 @@ kippt Grenzfälle mit hauchdünnen Margen (0,003–0,02). Konsequenzen:
 
 **SYNC-Paare — beide Seiten ändern, sonst driftet die Wahrheit:**
 - `lib/domain/models/category.dart` ↔ `scratchpad/e5_classifier.py` (Prototypen + Margen)
-- `lib/core/text/task_extraction.dart` ↔ `scratchpad/quality_suite.py` (Task-Marker/Ausschlüsse) —
-  **VESTIGIAL:** Regex nur noch Rollback; aktive Aufgaben = Hybrid in `gemma_cleanup_service.dart`
-  (`taskMarkers`/`taskBinaryPrompt` je `LanguageConfig`), Proxy `scratchpad/task_hybrid.py`.
+- Aufgaben (Hybrid) = `gemma_cleanup_service.dart` + `taskMarkers`/`taskExcludeMarkers` je
+  `LanguageConfig` ↔ `scratchpad/task_hybrid.py`. (Die alte de-Regex `task_extraction.dart` wurde
+  `.78` entfernt — Historie im git.)
 - Cleanup-/Summary-Prompts ↔ `scratchpad/cleanup_probe.py`
 
 **Weitere Fallen:**

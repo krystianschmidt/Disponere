@@ -290,7 +290,8 @@ Nach dem Geräte-Befund umgesetzt (Plan „Pipeline mehrsprachig stabil & univer
 - **Auto-Aufgaben universell (HYBRID, `.41`)** via bestehendem Qwen (WP-2). `CleanupService.extractTasks`:
   deterministischer Intent-Marker-Vorfilter je Sprache (`taskMarkers` minus `taskExcludeMarkers`) + LLM-
   ja/nein je Kandidat (Ausgabe 1/0). Aufgabentext bleibt wörtlich das Segment; ALLE Sprachen (auch de);
-  die alte de-Regex ist vestigial (Rollback). Toggle `DISPONERE_AUTO_TASKS`.
+  die alte de-Regex (`task_extraction.dart` + `autoTasks`) wurde `.78` entfernt (Historie im git).
+  Toggle `DISPONERE_AUTO_TASKS`.
 - **Optionale Per-Sprache-Marge** (`LanguageConfig.neutralMargin`, Default null → global 0.004) für
   spätere Feinabstimmung ohne Code-Änderung.
 

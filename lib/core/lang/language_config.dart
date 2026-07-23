@@ -35,7 +35,6 @@ class LanguageConfig {
     required this.clauseSplitPattern,
     required this.runOnBoundaryPattern,
     required this.neutralExamples,
-    required this.autoTasks,
     this.neutralMargin,
   });
 
@@ -104,13 +103,6 @@ class LanguageConfig {
 
   /// Floskel-/Meta-Sätze als Neutral-Referenz des e5-Classifiers (Centroid).
   final String neutralExamples;
-
-  /// **Vestigial (2026-07-12):** war das Gate „Regex (de) vs. LLM (non-de)". Seit
-  /// alle Sprachen den Hybrid-LLM-Schritt (`extractTasks`) nutzen, ist dies bei
-  /// ALLEN Sprachen `false` und der Regex-Zweig unerreichbar — bleibt nur als
-  /// Rollback-Schalter. TODO(phase3): entfernen (mit task_extraction.dart), sobald
-  /// der Hybrid am Gerät breit bestätigt ist.
-  final bool autoTasks;
 
   /// Optionaler Sprach-Override der Neutral-Marge des Classifiers (Default: die
   /// globale `kNeutralMargin`). Nur setzen, wenn ein Gold-Set der Sprache zeigt,
@@ -263,10 +255,6 @@ Satz: "{{SATZ}}"
         'Ich halte kurz fest, wie mein Tag heute so war. Ich fange mal ganz vorne an zu erzählen. '
         'Wie gesagt, ich erzähle jetzt einfach ein bisschen von meinem Tag. '
         'Das kann ich auf jeden Fall so sagen.',
-    // Deutsch nutzt jetzt EBENFALLS den LLM-Task-Schritt (Entscheidung 2026-07-12:
-    // die Regex fand am Gerät nur 1 von 4 To-dos, der LLM 3). Regex-Code bleibt für
-    // Rollback, bis der LLM am Gerät ≥ Regex bestätigt ist. Dann task_extraction.dart löschen.
-    autoTasks: false,
   ),
 
   // ───────────────────────────── ENGLISCH ─────────────────────────────
@@ -360,7 +348,6 @@ Sentence: "{{SATZ}}"
         "I'm just noting down how my day went. Let me start at the very beginning. "
         "Like I said, I'm just going to talk a bit about my day. "
         'I can definitely say that much.',
-    autoTasks: false,
   ),
 
   // ───────────────────────────── SPANISCH ─────────────────────────────
@@ -457,7 +444,6 @@ Frase: "{{SATZ}}"
         'Solo anoto brevemente cómo fue mi día. Voy a empezar desde el principio. '
         'Como dije, simplemente voy a contar un poco de mi día. '
         'Eso sí lo puedo decir con seguridad.',
-    autoTasks: false,
   ),
 
   // ───────────────────────────── FRANZÖSISCH ─────────────────────────────
@@ -554,7 +540,6 @@ Phrase : "{{SATZ}}"
         "Je note rapidement comment s'est passée ma journée. Je vais commencer par le tout début. "
         'Comme je disais, je vais juste raconter un peu ma journée. '
         'Ça, je peux le dire avec certitude.',
-    autoTasks: false,
   ),
 
   // ───────────────────────────── ITALIENISCH ─────────────────────────────
@@ -653,7 +638,6 @@ Frase: "{{SATZ}}"
         'Annoto brevemente come è andata la mia giornata. Comincio proprio dall’inizio. '
         'Come dicevo, racconto semplicemente un po’ della mia giornata. '
         'Questo lo posso dire con certezza.',
-    autoTasks: false,
   ),
 
   // ───────────────────────────── PORTUGIESISCH ─────────────────────────────
@@ -752,6 +736,5 @@ Frase: "{{SATZ}}"
         'Anoto rapidamente como foi o meu dia. Vou começar mesmo do início. '
         'Como disse, vou simplesmente contar um pouco do meu dia. '
         'Isso posso dizer com certeza.',
-    autoTasks: false,
   ),
 };

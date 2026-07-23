@@ -262,6 +262,35 @@ void main() {
       expect((await repo.getCategories(userId: 'local')).value, hasLength(7));
     });
   });
+
+  test('applyEntryEdit ersetzt Statements DIESER Aufnahme + wendet Tasks atomar '
+      'an; fremde Aufnahmen bleiben unberührt', () async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    final now = DateTime(2026, 7, 23, 9);
+    await repo.saveRecording(_rec('r1', at: now));
+    await repo.saveStatement(_stmt('old0', 'r1', 'c'));
+    await repo.saveStatement(_stmt('old1', 'r1', 'c'));
+    await repo.saveStatement(_stmt('other', 'r2', 'c')); // andere Aufnahme
+    await repo.saveTask(_task('keep', 'bleibt', now));
+    await repo.saveTask(_task('gone', 'weg', now));
+
+    final res = await repo.applyEntryEdit(
+      recordingId: 'r1',
+      statements: [_stmt('neu', 'r1', 'c')],
+      recording: _rec('r1', at: now).copyWith(cleanedText: 'NEU'),
+      newTasks: [_task('add', 'neue Aufgabe', now)],
+      removedTaskIds: ['gone'],
+    );
+    expect(res.isOk, isTrue);
+    // Statements von r1 komplett ersetzt; r2 unberührt.
+    expect(repo.statementsFor('r1').map((s) => s.id), ['neu']);
+    expect(repo.statementsFor('r2').map((s) => s.id), ['other']);
+    // Recording aktualisiert.
+    expect((await repo.getRecording('r1')).value.cleanedText, 'NEU');
+    // Aufgaben: 'gone' gelöscht, 'keep' + 'add' da.
+    expect(repo.tasks.map((t) => t.id).toSet(), {'keep', 'add'});
+  });
 }
 
 Task _task(String id, String text, DateTime now) => Task(

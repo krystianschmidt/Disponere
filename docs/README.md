@@ -27,6 +27,7 @@ das interaktive Design-Mockup in [`../Stimme.dc.html`](../Stimme.dc.html).
   - [Implementierung_Phase2_MultiDevice-E2EE.md](phase2/Implementierung_Phase2_MultiDevice-E2EE.md) — Bauplan: Sync, E2EE, Recovery, QR, voller Edit-Modus (AP-0…AP-8)
   - [AP3-Backend-Plan.md](phase2/AP3-Backend-Plan.md) — AP-3-Bauplan: voll self-hosted Backend (Docker: Postgres+GoTrue+PostgREST+PowerSync, EU), Magic-Link, DDL/Sync-Rules/Runbook (Bundle: [`../self-host/`](../self-host/README.md))
   - [Mehrsprachigkeit_Plan.md](phase2/Mehrsprachigkeit_Plan.md) — Umbauplan andere Sprachen (`language`-Achse + Settings-Sprachauswahl; kein Modell-Retraining)
+  - [Verlauf_Phase2.md](phase2/Verlauf_Phase2.md) — **vollständiges Arbeitsprotokoll Phase 2** (Builds `.35`–`.78`, AP-0…AP-2, Feature-Details, Geräte-Befunde; ausgelagert aus STATUS.md)
 
 - **design/** — Design & UI
   - [Design-Parity.md](design/Design-Parity.md) — Screen-für-Screen Mockup ([Stimme.dc.html](../Stimme.dc.html)) vs. App

@@ -158,16 +158,18 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
     final seen = await OnboardingStore().seen();
     if (!mounted) return;
     if (seen) {
-      nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => const ShellScreen()));
+      unawaited(nav.pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => const ShellScreen())));
       return;
     }
     // Erststart → Einführung, danach Shell (+ „gesehen" merken).
-    nav.pushReplacement(MaterialPageRoute<void>(
+    unawaited(nav.pushReplacement(MaterialPageRoute<void>(
       builder: (_) => OnboardingScreen(onDone: () async {
         await OnboardingStore().markSeen();
-        nav.pushReplacement(MaterialPageRoute<void>(builder: (_) => const ShellScreen()));
+        unawaited(nav.pushReplacement(
+            MaterialPageRoute<void>(builder: (_) => const ShellScreen())));
       }),
-    ));
+    )));
   }
 
   @override

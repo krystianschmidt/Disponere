@@ -1,9 +1,7 @@
 import 'dart:io';
 
 import 'package:disponere/core/diagnostics.dart';
-import 'package:disponere/core/lang/language_config.dart';
 import 'package:disponere/core/result.dart';
-import 'package:disponere/core/text/task_extraction.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/processing_status.dart';
@@ -502,24 +500,18 @@ class JournalPipeline {
     // (Aufgabe überlebt bewusst, wenn der Eintrag gelöscht wird).
     // Herkunfts-Kategorie je Segmenttext (Aufgabe erbt Kategorie/Unterkategorie
     // ihres Quell-Segments — der Aufgaben-Tab ist nach Kategorie gruppiert). Der
-    // Kandidat ist WÖRTLICH ein Segment (task_extraction), daher Text-Match.
-    // Auto-Aufgaben: ALLE Sprachen nutzen den Hybrid-LLM-Task-Schritt (extractTasks
-    // liefert Indizes -> Aufgabentext bleibt woertlich das Segment). Die deutsche
-    // Regex ist deaktiviert (autoTasks ueberall false, VESTIGIAL — nur Rollback;
-    // TODO(phase3): Regex-Zweig + task_extraction.dart entfernen, sobald der Hybrid
-    // am Geraet breit bestaetigt ist). Gate DISPONERE_AUTO_TASKS. Manuelle Aufgaben gehen in jeder
-    // Sprache; ein Fehler hier gefaehrdet den fertigen Eintrag nicht (fail-soft).
+    // Kandidat ist WÖRTLICH ein Segment (extractTasks liefert Indizes → der
+    // Aufgabentext bleibt das Segment), daher Text-Match. Auto-Aufgaben: ALLE
+    // Sprachen nutzen den Hybrid-LLM-Task-Schritt. Gate DISPONERE_AUTO_TASKS.
+    // Manuelle Aufgaben gehen in jeder Sprache; ein Fehler hier gefährdet den
+    // fertigen Eintrag nicht (fail-soft).
     List<String> taskCandidates = const [];
     if (kAutoTasks) {
-      if (languageConfigFor(language).autoTasks) {
-        taskCandidates = extractTaskCandidates(segments);
+      final taskRes = await cleanup.extractTasks(segments, language: language);
+      if (taskRes.isOk) {
+        taskCandidates = taskRes.value;
       } else {
-        final taskRes = await cleanup.extractTasks(segments, language: language);
-        if (taskRes.isOk) {
-          taskCandidates = taskRes.value;
-        } else {
-          vlog('[Pipeline] Aufgaben-Extraktion fehlgeschlagen: ${taskRes.error}');
-        }
+        vlog('[Pipeline] Aufgaben-Extraktion fehlgeschlagen: ${taskRes.error}');
       }
     }
     final stmtByText = <String, Statement>{};

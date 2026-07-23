@@ -140,6 +140,23 @@ class EncryptedJournalRepository implements JournalRepository {
   @override
   Future<Result<void>> deleteStatement(String id) => _inner.deleteStatement(id);
 
+  @override
+  Future<Result<void>> applyEntryEdit({
+    required String recordingId,
+    required List<Statement> statements,
+    Recording? recording,
+    List<Task> newTasks = const [],
+    List<String> removedTaskIds = const [],
+  }) =>
+      // Inhalt (Statements/Recording/Tasks) verschlüsseln, dann atomar durchreichen.
+      _inner.applyEntryEdit(
+        recordingId: recordingId,
+        statements: statements.map(_encStmt).toList(),
+        recording: recording == null ? null : _encRec(recording),
+        newTasks: newTasks.map(_encTask).toList(),
+        removedTaskIds: removedTaskIds,
+      );
+
   // ── Delete / Migration (Metadaten, durchreichen) ─────────────────────────
   @override
   Future<Result<void>> deleteRecording(String id) => _inner.deleteRecording(id);

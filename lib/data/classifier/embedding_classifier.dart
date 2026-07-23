@@ -370,7 +370,7 @@ class EmbeddingClassifier implements Classifier {
     final runOpts = OrtRunOptions();
     final outputs = _session!.run(runOpts, inputs);
     try {
-      final seq = (outputs[0]!.value as List)[0] as List; // [len, dim]
+      final seq = (outputs[0]!.value! as List)[0] as List; // [len, dim]
       final dim = (seq[0] as List).length;
       final pooled = List<double>.filled(dim, 0.0);
       var count = 0;

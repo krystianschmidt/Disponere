@@ -136,6 +136,32 @@ class InMemoryJournalRepository implements JournalRepository {
   }
 
   @override
+  Future<Result<void>> applyEntryEdit({
+    required String recordingId,
+    required List<Statement> statements,
+    Recording? recording,
+    List<Task> newTasks = const [],
+    List<String> removedTaskIds = const [],
+  }) async {
+    if (failMethods.contains('applyEntryEdit')) return _fail('applyEntryEdit');
+    // Atomar (in-memory synchron): alle Statements der Aufnahme ersetzen,
+    // optional Recording aktualisieren, Aufgaben löschen/anlegen.
+    _statements.removeWhere((_, s) => s.recordingId == recordingId);
+    for (final s in statements) {
+      _statements[s.id] = s;
+    }
+    if (recording != null) _recordings[recording.id] = recording;
+    for (final id in removedTaskIds) {
+      _tasks.remove(id);
+    }
+    for (final t in newTasks) {
+      _tasks[t.id] = t;
+    }
+    _changes.add(null);
+    return const Ok(null);
+  }
+
+  @override
   Stream<List<Statement>> watchStatements({String? categoryId, String? userId}) async* {
     List<Statement> snap() => _statements.values
         .where((s) => categoryId == null || s.categoryId == categoryId)
