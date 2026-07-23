@@ -536,6 +536,10 @@ class JournalPipeline {
         recordingId: recordingId,
         categoryId: src?.categoryId,
         subcategory: src?.subcategory,
+        // Anker für die Unterstreichung im Fließtext = der wörtliche Kandidat
+        // (== Segmenttext). Bleibt stabil, auch wenn der Nutzer den Aufgaben-
+        // text später umbenennt.
+        sourceText: candidate,
         createdAt: now,
         updatedAt: now,
       ));

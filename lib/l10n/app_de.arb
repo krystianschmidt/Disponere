@@ -32,6 +32,30 @@
   "@recordingLangScopeNote": {
     "description": "Kopfzeile des Sprach-Popovers im Tippen-Header: die gewählte Sprache gilt nur für diese eine getippte Notiz"
   },
+  "taskNoteDeleted": "Notiz gelöscht",
+  "@taskNoteDeleted": {
+    "description": "Dezenter Hinweis im Aufgaben-Bearbeiten-Sheet, wenn die Ursprungsnotiz der Aufgabe gelöscht wurde (steht dort, wo sonst der „Zur Notiz\"-Link ist)"
+  },
+  "taskChipLabel": "Aufgabe",
+  "@taskChipLabel": {
+    "description": "„+ Aufgabe\"-Chip im Bearbeiten-Modus (neben „+ Kategorie\") — öffnet den Aufgaben-Markier-Modus"
+  },
+  "taskBrushHintPrefix": "Text markieren für Aufgabe in",
+  "@taskBrushHintPrefix": {
+    "description": "Hinweiszeile im Aufgaben-Modus vor dem Kategorie-Chip"
+  },
+  "addTaskCatTitle": "Aufgabe – Kategorie",
+  "@addTaskCatTitle": {
+    "description": "Titel des kurzen Kategorie-Menüs beim Anlegen einer Aufgabe im Bearbeiten-Modus"
+  },
+  "addTaskCatSubtitle": "Kategorie wählen, dann Text markieren.",
+  "@addTaskCatSubtitle": {
+    "description": "Untertitel des Kategorie-Menüs beim Anlegen einer Aufgabe"
+  },
+  "removeTaskAction": "Aufgabe entfernen",
+  "@removeTaskAction": {
+    "description": "Aktion in der Sprechblase über einer angetippten Aufgabe im Bearbeiten-Modus"
+  },
   "switchLanguageTitle": "Sprache wechseln?",
   "@switchLanguageTitle": {
     "description": "Titel der Rückfrage, wenn die Aufnahmesprache mit bereits aufgenommenem Audio gewechselt wird"

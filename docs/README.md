@@ -6,6 +6,7 @@ das interaktive Design-Mockup in [`../Stimme.dc.html`](../Stimme.dc.html).
 ## Struktur
 
 - **[STATUS.md](STATUS.md)** — lebender Arbeitsstand (aktueller Fokus, was zuletzt lief, nächster Schritt). Zuerst lesen.
+- **[App-Durchlaeufe.md](App-Durchlaeufe.md)** — Kurzüberblick: **was in der App passiert und wann was gespeichert wird** (Aufnahme→Notiz, Bearbeiten, Aufgaben, Löschen/Kaskaden, Absturz/Recovery). Der schnelle Verhaltens-Überblick.
 - **[Test-Suite.md](Test-Suite.md)** — Übersicht: Host-Tests vs. PC-Real-Suite (echtes e5 + Ollama), was getestet wird, was auf dem PC installiert ist. Details: [`../test/README.md`](../test/README.md).
 - **[Tooling-Setup.md](Tooling-Setup.md)** — PC-seitige Android-Build-Toolchain (Flutter SDK, Android SDK/NDK, CMake, JDK, Gradle, Ollama): was wofür gebraucht wird, wo es liegt, was Cache ist und gefahrlos gelöscht werden kann.
 

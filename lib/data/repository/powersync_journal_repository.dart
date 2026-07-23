@@ -330,11 +330,11 @@ class PowerSyncJournalRepository implements JournalRepository {
     try {
       await _db.execute(
         'INSERT OR REPLACE INTO tasks '
-        '(id, user_id, text, done, recording_id, category_id, subcategory, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        '(id, user_id, text, done, recording_id, category_id, subcategory, source_text, created_at, updated_at) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           t.id, t.userId, t.text, t.done ? 1 : 0, t.recordingId,
-          t.categoryId, t.subcategory,
+          t.categoryId, t.subcategory, t.sourceText,
           t.createdAt.toIso8601String(), t.updatedAt.toIso8601String(),
         ],
       );
@@ -381,6 +381,7 @@ class PowerSyncJournalRepository implements JournalRepository {
         recordingId: row['recording_id'] as String?,
         categoryId: row['category_id'] as String?,
         subcategory: row['subcategory'] as String?,
+        sourceText: row['source_text'] as String?,
         createdAt: DateTime.parse(row['created_at'] as String),
         updatedAt: DateTime.parse(row['updated_at'] as String),
       );

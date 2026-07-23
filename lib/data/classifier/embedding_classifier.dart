@@ -109,6 +109,15 @@ String prototypeTextFor(Category c) {
 /// Umbenannte/eigene Kategorien fallen auf den bisherigen (cross-lingualen)
 /// Prototyp zurück. Für [language] == Seed-Sprache ist das Ergebnis IDENTISCH zu
 /// [prototypeTextFor] → Deutsch (de-Seed, de-Aufnahme) bleibt byte-identisch.
+///
+/// TODO(phase3): Der Fallback ist die bekannte Lücke — für EIGENE/umbenannte
+/// Kategorien (und deren Unterkategorien) bleibt der Prototyp in der App-Sprache,
+/// während Query+Neutral in der Aufnahme-Sprache liegen → dieselbe
+/// Same-Language-Asymmetrie wie im Geräte-Befund 2026-07-11 (Über-Ablehnung/
+/// Fehltreffer). Sobald Kategorien dynamisch/frei anlegbar sind (Mockup „Themen"),
+/// brauchen auch sie NATIVE Prototypen pro Sprache (LLM-generierte Beispielsätze
+/// oder übersetzte Beschreibung, pro Sprache gecacht). Plan + Skizze:
+/// docs/phase2/Mehrsprachigkeit_Plan.md § „Backlog (Phase 3) — dynamische Kategorien".
 String prototypeTextForLanguage(Category c, String language) =>
     nativeDefaultDescription(c.description, language) ?? prototypeTextFor(c);
 

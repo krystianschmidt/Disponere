@@ -55,6 +55,9 @@ const kSchema = Schema([
     Column.text('recording_id'),
     Column.text('category_id'),
     Column.text('subcategory'),
+    // Anker im bereinigten Text, den die Aufgabe unterstreicht — getrennt vom
+    // (editierbaren) text. NULL bei Alt-/Auto-Aufgaben (Anzeige fällt auf text).
+    Column.text('source_text'),
     Column.text('created_at'),
     Column.text('updated_at'),
   ]),
