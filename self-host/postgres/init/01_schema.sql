@@ -1,7 +1,14 @@
 -- Disponere — Schema (spiegelt lib/core/db/schema.dart 1:1).
 -- Inhalt-Spalten tragen CHIFFRAT (Präfix enc:v1:, aus dem AP-2-Decorator);
--- Metadaten sind Klartext (Sync-Rules/RLS brauchen sie). audio_path wird NICHT
--- gesynct (lokal). Kategorien bleiben Klartext (bewusste AP-2-Grenze).
+-- Metadaten sind Klartext (Sync-Rules/RLS brauchen sie). Kategorien bleiben
+-- Klartext (bewusste AP-2-Grenze).
+--
+-- WICHTIG (audio_path): Der PowerSync-Client führt audio_path in seinem Schema,
+-- also erscheint die Spalte in den CRUD-Uploads → sie MUSS hier existieren, sonst
+-- scheitert der PostgREST-Upsert an einer unbekannten Spalte. Die Audio-DATEI wird
+-- NICHT gesynct; audio_path ist ein lokaler Pfad (nach der Transkription meist
+-- NULL, weil die WAV gelöscht wird) und trägt nie Audio-Inhalt. TODO(ap4): alternativ
+-- im Connector-uploadData strippen, falls der Pfad gar nicht am Server liegen soll.
 
 create table if not exists categories (
   id            text primary key,
@@ -19,11 +26,14 @@ create table if not exists recordings (
   user_id        text not null,
   created_at     text,
   updated_at     text,
+  audio_path     text,           -- lokaler Pfad (meist NULL), s. Kopf-Kommentar
   raw_transcript text,           -- CHIFFRAT
   cleaned_text   text,           -- CHIFFRAT
   summary        text,           -- CHIFFRAT (JSON der Stichpunkte)
   status         text,
-  language       text
+  language       text,
+  title          text,            -- CHIFFRAT (Auto-Kurztitel, LLM)
+  title_confirmed integer         -- Metadatum (0/1, Titel vom Nutzer bestätigt)
 );
 
 create table if not exists statements (
@@ -48,6 +58,7 @@ create table if not exists tasks (
   recording_id text,
   category_id  text,
   subcategory  text,
+  source_text  text,             -- CHIFFRAT (Anker im bereinigten Text)
   created_at   text,
   updated_at   text
 );

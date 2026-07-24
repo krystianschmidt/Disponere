@@ -25,10 +25,10 @@ den Inhalt nicht lesen — der DEK erreicht den Server nie (E2EE aus AP-1/AP-2).
 
 **Was der Server sieht:**
 - **Klartext-Metadaten:** `id`, `user_id`, `created_at`, `updated_at`, `status`,
-  `language`, `category_id`, `subcategory`, `confidence`, `order_index`, `done`,
-  `color_value`, `sort_order` — die Sync-Rules/RLS brauchen sie.
-- **Chiffrat:** `recordings.raw_transcript/cleaned_text/summary`, `statements.text`,
-  `tasks.text` (aus dem AP-2-Decorator, Präfix `enc:v1:`).
+  `language`, `title_confirmed`, `category_id`, `subcategory`, `confidence`,
+  `order_index`, `done`, `color_value`, `sort_order` — die Sync-Rules/RLS brauchen sie.
+- **Chiffrat:** `recordings.raw_transcript/cleaned_text/title/summary`,
+  `statements.text`, `tasks.text/source_text` (aus dem AP-2-Decorator, Präfix `enc:v1:`).
 - **Kategorien Klartext** (Name/Beschreibung/Unterkategorien) — bewusste AP-2-Grenze
   (kollidiert sonst mit `seedDefaultCategories`-SQL). **Exposure:** auf dem eigenen
   Server liegen Kategorie-Namen im Klartext. Akzeptiert für Phase 2; Verschlüsseln
@@ -112,8 +112,10 @@ create table categories (
 create table recordings (
   id text primary key, user_id text not null,
   created_at text, updated_at text,
+  audio_path text,                                        -- lokaler Pfad (Datei nicht gesynct; Spalte nötig für Upsert)
   raw_transcript text, cleaned_text text, summary text,   -- CHIFFRAT
-  status text, language text                              -- audio_path wird NICHT gesynct
+  title text, title_confirmed int,                        -- title=CHIFFRAT, title_confirmed=Metadatum
+  status text, language text
 );
 create table statements (
   id text primary key, recording_id text, user_id text not null,
@@ -123,7 +125,7 @@ create table statements (
 );
 create table tasks (
   id text primary key, user_id text not null,
-  text text,                                              -- CHIFFRAT
+  text text, source_text text,                            -- CHIFFRAT (beide)
   done int, recording_id text, category_id text, subcategory text,
   created_at text, updated_at text
 );

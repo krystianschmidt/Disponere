@@ -55,7 +55,8 @@ services:
     environment:
       GOTRUE_API_HOST: 0.0.0.0
       GOTRUE_API_PORT: 9999
-      API_EXTERNAL_URL: ${PUBLIC_AUTH_URL:?}          # z.B. https://sync.example.eu/auth
+      # MUSS auf /auth/v1 enden (Supabase-Pfadkonvention, s. caddy/Caddyfile).
+      API_EXTERNAL_URL: ${PUBLIC_AUTH_URL:?}          # z.B. https://sync.example.eu/auth/v1
       GOTRUE_DB_DRIVER: postgres
       GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-disponere}
       GOTRUE_SITE_URL: ${APP_DEEP_LINK:-disponere://auth-callback}
