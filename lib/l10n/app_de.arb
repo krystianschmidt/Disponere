@@ -40,10 +40,6 @@
   "@taskChipLabel": {
     "description": "„+ Aufgabe\"-Chip im Bearbeiten-Modus (neben „+ Kategorie\") — öffnet den Aufgaben-Markier-Modus"
   },
-  "taskBrushHintPrefix": "Text markieren für Aufgabe in",
-  "@taskBrushHintPrefix": {
-    "description": "Hinweiszeile im Aufgaben-Modus vor dem Kategorie-Chip"
-  },
   "addTaskCatTitle": "Aufgabe – Kategorie",
   "@addTaskCatTitle": {
     "description": "Titel des kurzen Kategorie-Menüs beim Anlegen einer Aufgabe im Bearbeiten-Modus"
@@ -51,6 +47,22 @@
   "addTaskCatSubtitle": "Kategorie wählen, dann Text markieren.",
   "@addTaskCatSubtitle": {
     "description": "Untertitel des Kategorie-Menüs beim Anlegen einer Aufgabe"
+  },
+  "taskLockedHint": "Diese Stelle gehört zu einer Aufgabe – erst die Aufgabe entfernen.",
+  "@taskLockedHint": {
+    "description": "Hinweis, wenn der Kategorie-Pinsel eine Aufgaben-Stelle berührt (gesperrt)"
+  },
+  "tagLockedByTaskHint": "Diese Kategorie hat eine Aufgabe im Text – erst die Aufgabe entfernen.",
+  "@tagLockedByTaskHint": {
+    "description": "Hinweis, wenn ein Kategorie-Tag (×) wegen einer daran hängenden Aufgabe nicht entfernt werden kann"
+  },
+  "taskSelectHint": "Text markieren, um daraus eine Aufgabe zu machen",
+  "@taskSelectHint": {
+    "description": "Hinweiszeile über dem Text im Aufgaben-Auswahl-Modus"
+  },
+  "taskDeleteHint": "Aufgabe antippen, um sie zu entfernen",
+  "@taskDeleteHint": {
+    "description": "Hinweiszeile im Aufgaben-Lösch-Modus"
   },
   "removeTaskAction": "Aufgabe entfernen",
   "@removeTaskAction": {

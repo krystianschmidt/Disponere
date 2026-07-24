@@ -3,12 +3,14 @@ import 'package:disponere/core/theme/app_palette.dart';
 
 import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/text/rich_marks.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/core/widgets/pressable_scale.dart';
 import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
+import 'package:disponere/domain/models/task.dart';
 import 'package:disponere/features/journal/detail_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -162,6 +164,14 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                         cleanedText: widget.recording.cleanedText ??
                             widget.recording.rawTranscript,
                         statements: widget.statements,
+                        // Auto-Aufgaben dieser Notiz unterstreichen — wie in der
+                        // Detail-Ansicht (fehlte hier; Geräte-Feedback 2026-07-24).
+                        tasks: [
+                          for (final t
+                              in ref.watch(tasksProvider).valueOrNull ??
+                                  const <Task>[])
+                            if (t.recordingId == widget.recording.id) t
+                        ],
                         catFor: _catFor),
                     _Tab.raw =>
                       _RawContent(rawTranscript: widget.recording.rawTranscript),
@@ -485,9 +495,13 @@ class _CleanContent extends StatelessWidget {
   const _CleanContent(
       {required this.cleanedText,
       required this.statements,
+      required this.tasks,
       required this.catFor});
   final String cleanedText;
   final List<Statement> statements;
+
+  /// Aufgaben dieser Notiz — ihre Quellstelle wird unterstrichen (wie im Detail).
+  final List<Task> tasks;
   final Category? Function(String?) catFor;
 
   @override
@@ -497,44 +511,24 @@ class _CleanContent extends StatelessWidget {
           style: TextStyle(fontSize: 16, height: 1.72, color: context.colors.textDim));
     }
 
-    final marks = <({String phrase, Color color})>[];
-    for (final s in statements) {
-      final cat = catFor(s.categoryId);
-      if (cat != null) marks.add((phrase: s.text, color: Color(cat.colorValue)));
+    // Kategorie-Farben (Cursor-Matching: doppelt vorkommende Segmente treffen
+    // ihr jeweiliges Vorkommen) + Aufgaben-Unterstreichung, verschmolzen in
+    // [TextMarks] — dieselbe Mechanik wie die Detail-Ansicht.
+    final marks = TextMarks(cleanedText);
+    for (final r in matchPhrasesInOrder(
+        cleanedText, [for (final s in statements) s.text])) {
+      final cat = catFor(statements[r.phraseIndex].categoryId);
+      if (cat != null) marks.setColor(r.start, r.end, Color(cat.colorValue));
+    }
+    for (final r in taskRangesIn(cleanedText, tasks, catFor,
+        fallback: context.colors.textDim)) {
+      marks.setUnderline(r.start, r.end, r.color);
     }
 
     return Text.rich(
-      TextSpan(children: _segmentize(cleanedText, marks)),
+      marks.build(),
       style: TextStyle(fontSize: 17, height: 1.72, color: context.colors.textSoft),
     );
-  }
-
-  /// Färbt die zugeordneten Phrasen inline ein (Teilstring-Match wie im Design).
-  /// Case-insensitiv; Cursor-Matching (matchPhrasesInOrder), damit doppelt
-  /// vorkommende Segmente ihr jeweiliges Vorkommen treffen (nicht beide das erste).
-  static List<TextSpan> _segmentize(
-      String text, List<({String phrase, Color color})> marks) {
-    if (marks.isEmpty) return [TextSpan(text: text)];
-    final found = <({int start, int end, Color color})>[];
-    for (final r in matchPhrasesInOrder(
-        text, [for (final m in marks) m.phrase])) {
-      found.add((start: r.start, end: r.end, color: marks[r.phraseIndex].color));
-    }
-    found.sort((a, b) => a.start.compareTo(b.start));
-
-    final spans = <TextSpan>[];
-    var pos = 0;
-    for (final f in found) {
-      if (f.start < pos) continue; // Überlappung überspringen
-      if (f.start > pos) spans.add(TextSpan(text: text.substring(pos, f.start)));
-      spans.add(TextSpan(
-        text: text.substring(f.start, f.end),
-        style: TextStyle(color: f.color, fontWeight: FontWeight.w600),
-      ));
-      pos = f.end;
-    }
-    if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
-    return spans;
   }
 }
 

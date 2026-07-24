@@ -82,6 +82,22 @@ void main() {
     expect(find.text('Bearbeiten'), findsOneWidget);
   });
 
+  testWidgets('Rausklicken (Tippen daneben) beendet den Pinsel', (tester) async {
+    await _setup(tester);
+    await tester.tap(find.text('Bearbeiten'));
+    await tester.pump();
+    await tester.tap(find.text('Arbeit')); // Pinsel an
+    await tester.pump();
+    expect(find.textContaining('antippen oder wischen'), findsOneWidget);
+
+    // Daneben tippen (Datumszeile — kein eigener Tap-Handler) → Pinsel aus.
+    await tester.tap(find.textContaining('2026'));
+    await tester.pump();
+    expect(find.textContaining('antippen oder wischen'), findsNothing);
+    expect(find.textContaining('Tag antippen zum Markieren'), findsOneWidget);
+    expect(find.text('Fertig'), findsOneWidget, reason: 'bleibt im Edit-Modus');
+  });
+
   testWidgets(
       'REGRESSION: Zurück ohne „Fertig" verwirft die Änderungen (speichert NICHT)',
       (tester) async {

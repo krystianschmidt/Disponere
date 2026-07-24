@@ -1,11 +1,183 @@
-# Phase 2 — Arbeitsprotokoll (Snapshot bis 2026-07-23)
+# Phase 2 — Arbeitsprotokoll (Snapshot bis 2026-07-24)
 
 > Ausgelagert aus [../STATUS.md](../STATUS.md), damit der lebende Stand kurz bleibt
 > (STATUS-Regel: "≤ 1 Bildschirm"). Hier das **vollständige Änderungsprotokoll Phase 2**
-> (Builds `.35`–`.78`, AP-0…AP-2, Feature-Details, Geräte-Befunde). Analog
+> (Builds `.35`–`.80`, AP-0…AP-2, Feature-Details, Geräte-Befunde). Analog
 > [../phase1/Verlauf_Phase1.md](../phase1/Verlauf_Phase1.md) für Phase 0/1.
 
 ---
+
+**Aufräum-Runde `.88` (2026-07-24, nach acht Bugfix-Runden · 400 Tests grün):** Geplant als Audit
+(Leichen, Vereinfachung, Randfälle) — jeder Verdacht **zuerst als Test**, dann der Fix.
+**Drei echte Fehler:** (a) **Geister-Kategorie:** das Rückgängig-Gedächtnis des Pinsels
+(`_overwritten`) hängt an Wort-**Indizes**; nach einer Textänderung zeigen die auf andere Wörter, und
+ein späteres Abwählen setzte dort eine Kategorie, die nie gesetzt wurde → das Gedächtnis endet jetzt
+bei der Textänderung (ein Remap wäre Scheingenauigkeit). (b) **Lösch-Modus blieb an**, wenn man einen
+Kategorie-Tag oder „+ Kategorie" antippte — man pinselte in der Lösch-Ansicht. (c) Dasselbe beim
+**Tab-Wechsel**: man kehrte in einen Modus zurück, den man nicht mehr sah.
+**Aufgeräumt:** totes System-Kontextmenü „Aufgabe entfernen" (vom Lösch-Modus abgelöst) und die
+ungenutzte `changeTaskCat`-Methode entfernt; **vier Kopien** der Schleife „eine Farbe pro Wort" zu
+einer Stelle (`_assignWordCat`); alle Modus-Wechsel zu einer Stelle (`leaveTaskModes`); zwei
+Pointer→Wort-Zuordnungen zu einem getesteten Helfer (`wordIndexAt` in `word_marks.dart`);
+Aufgaben-Marken + Sperrwörter **einmal pro Build** statt pro Zeigerbewegung (das scannte beim Wischen
+je Bewegung den ganzen Text — vermutlich ein Teil des gemeldeten Stotterns).
+**Geprüft ohne Befund:** keine toten l10n-Schlüssel (277), keine verwaisten TODOs, Lösch-Kaskaden und
+Verwerfen-Pfade (neue Widget-Tests: „Aufgabe gelöscht + Zurück ⇒ bleibt", „Aufgabe gesetzt + Zurück ⇒
+nichts angelegt"). +13 Tests.
+
+**✕-Sprechblase schließt `.87` (2026-07-24 · 388 Tests grün):** Das Umschalten („dieselbe Aufgabe
+nochmal antippen schließt die Blase") stand seit `.83` im Code und konnte trotzdem **nie**
+funktionieren: `onPanDown` feuert schon beim Fingerauflegen — also **vor** `onTapUp` — und setzte
+`_removeKey` auf null; der anschließende Tap sah „keine Blase offen" und öffnete sie wieder. Deshalb
+blieb sie bei jedem Antippen stehen, in **beiden** Modi. Jetzt wird sie nur beim **Ziehen**
+(`onPanStart`) oder beim Antippen einer **anderen** Stelle geschlossen. +2 Regressionstests (je Modus).
+**Lehre:** eine wiederholte Meldung nicht mit „ist schon drin" beantworten — erst mit einem Test
+belegen; hier hätte er den Fehler sofort gezeigt.
+
+**Flattern + „eine Textstelle, eine Aufgabe" `.86` (2026-07-24 · 386 Tests grün):**
+**(1) Flattern beim Kategorie-Markieren:** `wordAt` liefert über einem Leerzeichen `null`, und der
+Fallback war das **Anker**-Wort — die Auswahl kollabierte für einen Frame auf ein Wort und wuchs beim
+nächsten Move wieder: sichtbares Zucken. Beim ZIEHEN gilt jetzt das zuletzt begonnene Wort
+(`wordNear`, gleiche Logik wie in der Aufgaben-Auswahl); das **Antippen** bleibt exakt (kein Wort
+unter dem Finger = keine Änderung). **(2) Bestehende Aufgabe wird beim Hinzufügen nicht mehr
+überschrieben:** die `.80`-Entscheidung „neue ersetzt die alte" ist zurückgenommen. `selectTaskRange`
+bekommt die gesperrten Wörter (`lockedTaskWords`) und **stoppt** davor bzw. startet nicht darauf,
+Rückgabe `false` → derselbe Hinweis wie beim Pinsel. Damit gilt für Pinsel UND Aufgaben-Auswahl eine
+einzige Regel, und `_dropOverlappingTasks` ist entfallen (Tests entsprechend ersetzt: Start auf einer
+Aufgabe → keine Auswahl; Ziehen über eine Aufgabe → stoppt davor; freie Nachbarstelle → wählbar).
+
+**Text springt nicht mehr `.85` (2026-07-24, gemessen statt geschätzt · 385 Tests grün):**
+Der `.81`-Rahmen um die Nur-Text-Ansichten war ein **nachgebauter** `Container` (Border 1 +
+Padding 14 = 15 px Einzug). Ein Widget-Test, der die Textfläche in allen drei Zuständen **misst**,
+zeigte: das `TextField` setzt seinen Text bei **18 px** — `InputDecorator` rückt den Inhalt bei
+Outline-Rahmen zusätzlich ein. Die 3 px Differenz ließen den Text beim Antippen einer Kategorie bzw.
+beim Wechsel in den Aufgaben-Modus **neu umbrechen**. Fix: alle drei Zustände nutzen jetzt denselben
+`InputDecorator` mit derselben `InputDecoration` (`_editFieldDecoration`) — gleiche Geometrie per
+Konstruktion; nur der Cursor-Platz (`editableCaretMargin`), den `EditableText` intern abzieht, wird
+weiter selbst kompensiert. Der Test bleibt als Regression (`detail_edit_layout_test.dart`) und misst
+zusätzlich den Übergang Ansicht → Bearbeiten: dort rückt der Text **bewusst** in den Feld-Rahmen
+(14 px runter, 18 px rein) — alles darüber (Titelzeile, Tags, Hinweiszeile) ist gleich hoch und
+ebenfalls festgenagelt. **Lehre:** bei Layout-Fragen zuerst messen (Widget-Test mit `getRect`), nicht
+aus der Widget-Doku schließen — die letzten drei Runden hätten das abgekürzt.
+
+**Aufgaben-Verwaltung + Layout-/Auswahl-Bugs `.84` (2026-07-24 · 383 Tests grün):**
+**(1) Titelzeile:** der ↻-Knopf (30 px) ist höher als der Titeltext und machte die Zeile im
+Bearbeiten-Modus größer → alles darunter sprang. Das Icon aus dem Layout zu nehmen (Overflow) ist
+KEIN gangbarer Weg: außerhalb der Elternfläche gezeichnete Kinder bekommen keine Pointer-Events mehr.
+Also feste Höhe `titleRowHeight = 30` in **beiden** Modi (die Ansicht bekommt etwas mehr Luft).
+**(2) Text sprang beim Antippen einer Kategorie:** `TextField` → Pinsel-Ansicht wechselt von
+`EditableText` auf `RichText`, und `RenderEditable` layoutet den Text um `editableCaretMargin`
+schmaler → andere Zeilenumbrüche. `_EditTextBox` zieht rechts jetzt denselben Betrag ab; damit ist die
+Textbreite in allen drei Zuständen identisch. **(3) Textauswahl-Bug:** ging die Tastatur erst **durch**
+das Markieren auf, klappte das obere Chrome ein, der Text rutschte hoch und die Auswahl landete eine
+Zeile tiefer. `_EditCleanArea` meldet jetzt eine aktive (nicht kollabierte) Auswahl; solange klappt
+nichts ein. **(4) Aufgaben-Chip → Verwalten-Chip** (Listen-Icon): das Sheet bietet jetzt **beides** —
+Kategorie wählen (Hinzufügen wie bisher) oder rechts oben **„Aufgabe entfernen"** → **Lösch-Modus**:
+alle bestehenden Aufgaben pulsieren, Antippen zeigt die ✕-Blase, nach dem Löschen **bleibt** man im
+Modus (mehrere hintereinander), raus per Danebentippen oder erneutem Chip-Tap. Der Chip pulsiert im
+Lösch-Modus warnfarben. Das Löschen während des Hinzufügens bleibt erhalten; die ✕-Blase schließt
+sich beim erneuten Antippen derselben Aufgabe. +1 Widget-Test (Sheet → Lösch-Modus → ✕ → „Fertig").
+
+**Feinschliff Bearbeiten-Modus `.83` (2026-07-24, Geräte-Feedback · 382 Tests grün):**
+**(1)** Der Pinsel merkt sich pro Wort die **übermalte** Kategorie (`_overwritten`) und gibt sie beim
+**Abwählen** desselben Wortes zurück — vorher war die Stelle danach farblos (dasselbe Prinzip wie bei
+der Aufgaben-Auswahl in `.82`). **(2) Markierung:** `getBoxesForSelection` liefert **je Stil-Wechsel**
+einen Kasten; jeder wurde einzeln gepolstert → an den Wortnähten überlappten die halbtransparenten
+Rechtecke und wurden dunkler. Kästen derselben Zeile werden jetzt **vor** dem Polstern verschmolzen;
+vertikal ist die Polsterung negativ (schlanker). **(3) Aufgaben-Auswahl:** dasselbe (letzte) Wort
+nochmal antippen hebt die Auswahl auf (vorher blieb immer ein Wort hängen); die ✕-Blase schließt sich
+per erneutem Antippen; **Danebentippen verwirft nur die Auswahl** und lässt den Aufgaben-Modus an.
+**(4)** Der „+ Aufgabe"-Chip **pulsiert** in der Farbe der gewählten Kategorie — die Zeile „Text
+markieren für Aufgabe in …" (`_TaskEditHint`, `taskBrushHintPrefix`) ist ersatzlos entfernt; Kategorie
+wechseln = Chip aus/an. **(5) Layout-Sprünge:** Tag-Höhe in Ansicht und Bearbeiten identisch
+(`_tagHeight`) und beim Auswählen **konstant** — die Auswahl verdickte den Rand von 1 auf 1.5 px, was
+die Pill vergrößerte und alles darunter verschob; die Hinweiszeile sitzt jetzt an der Stelle, an der
+die Ansicht ihre „Fließtext / Markdown"-Zeile hat, und ist **gleich aufgebaut** (14px-Zeile + 5px
+statt fester Pixelhöhe — eine feste Höhe lief in anderen Schriften über). **Bewusst offen:** die
+Titelzeile ist im Bearbeiten-Modus immer sichtbar (Ansicht nur mit Titel) → bei Notizen **ohne** Titel
+bleibt dort ein Rest-Sprung; alles andere aufzugeben (Titel setzen zu können) wäre der teurere Preis.
+
+**Korrektur-Runde `.82` (2026-07-24, drei `.81`-Regressionen zurückgenommen · 380 Tests grün):**
+`.81` hat an zwei Stellen das Falsche gefixt — hier die belegten Ursachen.
+**(1) Queue-Reihenfolge:** nicht die Karten-Sortierung war verdreht, sondern die
+**Verarbeitungs-Reihenfolge**. `RecoveryService` reihte in DB-Reihenfolge (`created_at DESC`) ein, und
+`_startNextIfIdle` nimmt den **ersten** wartenden Job → nach dem Neustart lief die **neueste** Notiz
+statt der ältesten, und die lud dann sichtbar oben. Fix: Recovery reiht **älteste zuerst** ein
+(+Regressionstest). Die `.81`-Ergänzung (`runCreatedAt` für wiederhergestellte „fertig zur Ansicht"-
+Karten) bleibt richtig, war aber nicht die Ursache.
+**(2) Markierung im Span war ein Rückschritt:** runde Ecken weg **und** ruckelig, weil pro
+Animationsbild der ganze Span-Baum neu gebaut wurde (mitten in der Wisch-Geste = Layout je Frame).
+Der `_HighlightPainter` ist zurück (Text als gecachtes `child`, runde Ecken). Die eigentliche Ursache
+der **verschobenen** Markierung ist jetzt belegt: `RenderEditable` layoutet den Text um
+`_kCaretGap (1.0) + cursorWidth (2.0)` **schmaler** als das Widget
+(`rendering/editable.dart`, `availableMaxWidth`) — der Painter hinter einem `SelectableText`/
+`TextField` nimmt denselben Abzug (`editableCaretMargin`). Hinter einem `RichText` (Bearbeiten-Modus)
+entfällt er. `TextMarks` bleibt für Farbe/Unterstreichung (durchgehend inkl. Leerzeichen).
+**(3) Aufgaben-Auswahl vernichtete Kategorie-Stellen:** wer beim Ziehen über eine kategorisierte
+Stelle verrutschte, verlor sie endgültig — `selectTaskRange` übermalte fremde Kategorien ohne
+Gedächtnis, und Zurückziehen entfernte nur die Aufgaben-Farbe. Jetzt merkt der Draft pro Wort die
+**Ursprungs-Kategorie** (`_taskOverwritten`) und stellt sie beim Zurückziehen **und** beim Abbrechen
+wieder her (ersetzt die alte `_activePreMarks`-Heuristik).
+**(4) Bestätigen-Blase nicht mittig:** `getBoxesForSelection` liefert **je Stil-Wechsel** einen Kasten
+(seit `TextMarks` feiner geteilt) — `boxes.first` war nur der erste Schnipsel. Jetzt über die erste
+**Zeile** vereinigt.
+**(5) Tag-`×`:** die Sperre galt nur für **gespeicherte** Aufgaben; eine im selben Draft gesetzte wurde
+still mitgelöscht (so in `.80` entschieden, am Gerät überraschend). Jetzt **eine** Regel: hängt
+irgendeine Aufgabe an der Kategorie, ist das × gesperrt und erklärt sich. Die beiden Sperren sind
+zusätzlich als Widget-Tests abgesichert (Pinsel-Sperre + Tag-Sperre zeigen ihren Hinweis).
+
+**Bugfix-Runde Markierungen/Reihenfolge `.81` (2026-07-24, Geräte-Feedback zu `.80` · 375 Tests grün):**
+**(1) Karten-Reihenfolge über den App-Neustart:** `enqueueReadyForReview` legte den Job **ohne**
+Aufnahmezeit an (`startedAt == null`) → `jobsNewestFirst` sortierte ihn ans Ende; eine noch ladende
+Notiz stand danach oben, obwohl sie vor dem Schließen unten war. Jetzt bekommt die Karte
+`runCreatedAt = recording.createdAt` — die Reihenfolge ist über Neustarts stabil. +1 Regressionstest.
+**(2) Ergebnis-Schirm** (Speichern/Verwerfen) zeigt jetzt ebenfalls die Aufgaben-Unterstreichung
+(`_CleanContent` bekommt die Aufgaben der Notiz). **(3)** Aufgaben bleiben **beim Pinseln**
+unterstrichen (vorher verschwanden sie, sobald eine Kategorie aktiv war — dabei zeigt genau diese
+Unterstreichung, welche Stellen gesperrt sind). **(4) Kein Springen mehr** beim Umschalten
+Textfeld ↔ Pinsel ↔ Aufgaben-Auswahl: alle drei nutzen `_editTextStyle` (17/1.72), denselben Strut
+wie das `TextField` (`StrutStyle.fromTextStyle(style, forceStrutHeight: true)` — genau das, was
+`EditableText` intern verwendet) und denselben Rahmen/Polster (`_EditTextBox`). Der Ansichts-Modus
+bleibt unverändert. **(5)** Ein **einzelnes Wort antippen** brach das Markieren ab: der Pinsel-Bereich
+hatte nur Pan-Callbacks, also gewann der äußere „Rausklicken"-Tap die Gesten-Arena. Jetzt fängt der
+Bereich den Tap selbst (`onTapUp`), Ziehen läuft weiter über Pan. **(6)** Kategorie-Markierung läuft
+**durch** (inkl. Leerzeichen) wie die Aufgaben-Auswahl — die Pro-Wort-Pillen von `.7x` sind damit
+bewusst zurückgenommen; Aufgaben-Unterstreichung ebenfalls durchgehend statt wortweise zerhackt.
+**(7) Verschobene Hervorhebung** (Tag antippen im Ansichts-Modus: Markierung endete vor dem Satz oder
+begann davor): die Pulse-Markierung lag als `CustomPaint` mit **eigenem** `TextPainter` hinter dem
+Text — ein zweites Layout, das anders umbrechen kann als das rendernde Widget (anderer Strut/
+Umgebungsstil). Jetzt steckt sie **im Span** (`TextStyle.background`) über den neuen gemeinsamen
+Baustein [core/text/rich_marks.dart](../../lib/core/text/rich_marks.dart) (`TextMarks`: zeichenweise
+Farbe/Unterstreichung/Hintergrund → verschmolzene Spans), den **alle vier** Textflächen nutzen
+(Anzeige, Ergebnis, Pinsel, Aufgaben-Auswahl, Editierfeld). Verschieben ist damit strukturell
+ausgeschlossen; Preis sind eckige statt runder Ecken (bewusst entschieden). `_HighlightPainter`
+entfernt. +8 Tests (`rich_marks_test`, Reihenfolge-Regression).
+
+**Bugfix-Runde Aufgaben/Bearbeiten-Modus `.80` (2026-07-24, Geräte-Feedback zum `.77`-Feature · 367 Tests grün):**
+Acht gemeldete Punkte, davon 7 Fehler + 1 Fehlannahme. **(1) Doppelte Aufgaben:** markierte man
+ein paar Wörter einer schon bestehenden Aufgabe, entstanden zwei — jetzt gilt **eine Aufgabe je
+Textstelle**: beim ✓ **ersetzt** die neue Auswahl jede überschnittene Aufgabe
+(`EditDraft._dropOverlappingTasks`; bestehende → `removedTaskIds`, pendente sofort weg).
+**(2) Löschen war unerreichbar** — der Langdruck im Textfeld markiert Text, das System-Auswahlmenü
+ging praktisch nie auf. Neuer Weg: im **Aufgaben-Modus** die unterstrichene Aufgabe **antippen** →
+**✕-Sprechblase** (Gegenstück zur ✓-Blase, gepulst hervorgehoben); das Kontextmenü bleibt als
+Fallback. **(3)+(4) Widerspruch „Aufgabe ohne ihren Tag"** (Textfarbe der überschreibenden
+Kategorie + Unterstreichung in der alten): gemeinsame Wurzel — gespeicherte Aufgaben wurden im
+Bearbeiten-Modus nie aktualisiert (nur anlegen/löschen). **Entscheidung (Nutzer): sperren statt
+mitziehen** — Wörter einer Aufgabe sind für den Kategorie-Pinsel gesperrt (`taskLockedWords`, kurzer
+Hinweis), und das Tag-`×` ist gesperrt, solange eine **gespeicherte** Aufgabe an der Kategorie hängt
+(pendente Draft-Aufgaben gehen wie bisher mit ihrem Tag mit — kein Dead-End). **(5)** Eine komplett
+übermalte Kategorie verliert ihren Tag **sofort** im Bearbeiten-Modus (`pruneEmptyTags`, am
+Strich-Ende — nicht pro Wort, sonst verschwände ein Tag mitten im Zurückziehen). **(6)** Der
+Kategorie-Pinsel markiert jetzt **zusammenhängend** wie die Aufgaben-Auswahl (Anker…aktuelles Wort;
+Zurückziehen stellt über `restoreWordCat` die **ursprüngliche** Kategorie wieder her statt nur zu
+entmarkieren). **(7) Raustippen** (äußerer Tap, gewinnt die Gesten-Arena nur „daneben"): beendet
+Pinsel/Aufgaben-Auswahl, löscht die Kategorie-Hervorhebung im Anzeige-Modus und hebt die
+Text-/Tastatur-Auswahl auf (Fokus weg + Selektion kollabiert). **(8) Kein Bug:** die Pipeline
+speichert Aufgaben **auch ohne Kategorie** (`categoryId: src?.categoryId`) — sie landen im
+Aufgaben-Tab unter „Ohne Kategorie" und sind grau unterstrichen; nur **manuell** bleibt eine
+Kategorie Pflicht (so entschieden). +10 Tests (Überlappung, Tag-Sperre, Prune, Restore,
+`taskLockedWords`, Widget-Test „antippen → ✕ → Fertig löscht").
 
 **Best-Practice-Härtung `.78` (2026-07-23, kein Nutzer-Verhaltenswechsel · 383 Tests grün):** Nach der Code-Bewertung die 5 Punkte abgearbeitet: **(1)** Bearbeiten-Draft-Logik aus dem 1200-Zeilen-`detail_screen`-State in eine **reine, host-getestete [EditDraft](../../lib/features/journal/edit_draft.dart)-Klasse** extrahiert (Widget delegiert nur noch; Wort-Marks, Aufgaben-Auswahl, Commit-Datenbau) + **11 Unit-Tests**; Widget-Tests unverändert grün. **(2)** Edit-Commit **atomar**: neue Repo-Methode `applyEntryEdit` (Statements ersetzen + Recording + Aufgaben in **einer** Transaktion) über alle 3 Impls, geteilte Row-Writer (kein SQL-Duplikat) + Tests. **(3)** **Lints verschärft** (`unawaited_futures`, `prefer_final_locals`, `avoid_dynamic_calls` u.a.), 9 Stellen gefixt. **(4)** **CI** (`.github/workflows/ci.yml`: analyze + test bei Push/PR). **(5)** Verbose-Logging bleibt opt-in (dart-define, Release aus). Analyze sauber.
 

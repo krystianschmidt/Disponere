@@ -129,6 +129,43 @@ void main() {
     expect(jobsNewestFirst([older, newer]).map((j) => j.id), ['neu', 'alt']);
   });
 
+  test(
+      'REGRESSION Reihenfolge über den App-Neustart: eine wiederhergestellte '
+      '„fertig zur Ansicht"-Karte behält ihre Aufnahmezeit (vorher hatte sie '
+      'gar keine und rutschte ans Ende — die Karten standen danach anders als '
+      'vor dem Schließen)', () async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    final container = ProviderContainer(overrides: [
+      repositoryProvider.overrideWithValue(repo),
+    ]);
+    addTearDown(container.dispose);
+    final jobs = container.read(activeJobProvider.notifier);
+
+    final alt = DateTime(2026, 7, 24, 9);
+    final neu = DateTime(2026, 7, 24, 11);
+    // Die ältere Notiz ist fertig zur Ansicht, die neuere wird noch verarbeitet.
+    final readyId = jobs.enqueueReadyForReview(Recording(
+      id: 'fertig', userId: 'u', createdAt: alt, updatedAt: alt,
+      rawTranscript: 'roh', cleanedText: 'fertig',
+      status: ProcessingStatus.ready,
+    ));
+    final laufend = ActiveJob(
+      id: 'laufend',
+      status: JobStatus.running,
+      isText: true,
+      step: 1,
+      statements: const [],
+      categories: const [],
+      runCreatedAt: neu,
+    );
+
+    final ready = container.read(activeJobProvider).single;
+    expect(ready.startedAt, alt, reason: 'Aufnahmezeit übernommen');
+    expect(jobsNewestFirst([ready, laufend]).map((j) => j.id),
+        ['laufend', readyId], reason: 'ältere „fertig"-Karte bleibt unten');
+  });
+
   test('journalEntriesProvider blendet noch nicht fertige Aufnahmen aus', () async {
     final repo = InMemoryJournalRepository();
     addTearDown(repo.dispose);

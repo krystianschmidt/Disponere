@@ -54,8 +54,16 @@ class RecoveryService {
       return const {};
     }
 
+    // ÄLTESTE ZUERST wieder einreihen: die Queue arbeitet FIFO ab (der erste
+    // wartende Job startet). `watchRecordings` liefert `created_at DESC` — ohne
+    // dieses Umdrehen liefe nach einem Neustart die NEUESTE Notiz zuerst, obwohl
+    // vorher die älteste in Arbeit war. Genau das ließ die gerade ladende Karte
+    // nach oben springen (Geräte-Befund 2026-07-24): nicht die Sortierung der
+    // Karten war verdreht, sondern die Verarbeitungs-Reihenfolge.
+    final pending = [...recs]..sort((a, b) => a.createdAt.compareTo(b.createdAt));
+
     final keepAudio = <String>{};
-    for (final r in recs) {
+    for (final r in pending) {
       // Bereits bestätigt → normaler Timeline-Eintrag, nichts zu tun.
       if (r.status == ProcessingStatus.done) continue;
 

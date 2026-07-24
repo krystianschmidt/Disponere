@@ -102,16 +102,28 @@ class _EntryTitleState extends State<_EntryTitle> {
       );
     }
     final trailing = widget.trailing;
-    if (trailing == null) {
-      return Semantics(label: widget.hint, child: body);
-    }
-    return Row(children: [
-      Expanded(child: Semantics(label: widget.hint, child: body)),
-      const SizedBox(width: 8),
-      trailing,
-    ]);
+    // FESTE Zeilenhöhe in BEIDEN Modi: das ↻-Icon daneben ist höher als der
+    // Text und machte die Zeile im Bearbeiten-Modus größer — alles darunter
+    // sprang beim Umschalten (Geräte-Feedback 2026-07-24). Ein Verstecken des
+    // Icons aus dem Layout scheidet aus: außerhalb der Elternfläche gezeichnete
+    // Kinder bekommen keine Tap-Events mehr. Also bekommt die Ansicht dieselbe
+    // Höhe (etwas mehr Luft) statt der Bearbeiten-Modus weniger.
+    return SizedBox(
+      height: titleRowHeight,
+      child: Row(children: [
+        Expanded(
+            child: Align(
+                alignment: Alignment.centerLeft,
+                child: Semantics(label: widget.hint, child: body))),
+        if (trailing != null) ...[const SizedBox(width: 8), trailing],
+      ]),
+    );
   }
 }
+
+/// Höhe der Titel-Zeile — bestimmt vom ↻-Knopf im Bearbeiten-Modus (30) und
+/// deshalb in der Ansicht genauso hoch.
+const double titleRowHeight = 30;
 
 /// Kompakte Icon-Variante der Regenerieren-Aktion (↻) neben der Titel-Zeile im
 /// Bearbeiten-Modus — gleiche Optik-Familie wie [_RegenAction], nur ohne Label.
@@ -182,7 +194,10 @@ class _CleanTabState extends State<_CleanTab> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Fließtext / Markdown — rechtsbündig wie im Design-Mockup.
+        // Fließtext / Markdown — rechtsbündig wie im Design-Mockup. Im
+        // Bearbeiten-Modus steht an genau dieser Stelle die Hinweiszeile
+        // ([_EditHint]); beide sind gleich aufgebaut (14px-Zeile + 5px), damit
+        // der Text darunter beim Umschalten nicht springt.
         Row(
           mainAxisAlignment: MainAxisAlignment.end,
           children: [
@@ -455,9 +470,8 @@ class _MarkdownRendered extends StatelessWidget {
 }
 
 /// Fließtext mit farbigen Kategorie-Phrasen (reine Anzeige): ein gewählter Tag
-/// lässt seine Stellen pulsierend aufleuchten (CustomPainter hinter dem Text,
-/// weil `TextStyle.backgroundColor` keine runden Ecken kann). Das Bearbeiten
-/// läuft separat über [_EditCleanArea] (Wort-Markierung nach Mockup).
+/// lässt seine Stellen pulsierend aufleuchten (Hintergrund IM Span, s.
+/// [TextMarks]). Das Bearbeiten läuft separat über [_EditCleanArea].
 /// Farbige Char-Bereiche der Aufgaben-Unterstreichung: [taskAnchorRanges]
 /// (reine Logik) + Kategoriefarbe je Aufgabe. Ohne Kategorie → [fallback].
 List<({int start, int end, Color color})> taskRangesIn(
@@ -503,12 +517,10 @@ class _HighlightableTextState extends State<_HighlightableText> {
   @override
   Widget build(BuildContext context) {
     final text = widget.text;
-    final n = text.length;
 
-    // Zeichenweise: Statement-Farbe + Aufgaben-Farbe (Unterstreichung) getrennt
-    // erfassen und danach überlappungssicher zu Spans verschmelzen (eine Aufgabe
-    // kann eine schon farbige Kategorie-Phrase zusätzlich unterstreichen).
-    final stmtColor = List<Color?>.filled(n, null);
+    // Zeichenweise sammeln (Kategorie-Farbe + Aufgaben-Unterstreichung können
+    // sich überlappen), dann als Spans verschmelzen — s. [TextMarks].
+    final marks = TextMarks(text);
     final ranges = <({int start, int end, Color color})>[]; // Pulse-Highlight
     // Cursor-Matching: doppelt vorkommende Segmente treffen ihr JEWEILIGES
     // Vorkommen statt beide das erste.
@@ -517,63 +529,33 @@ class _HighlightableTextState extends State<_HighlightableText> {
       final s = widget.statements[r.phraseIndex];
       final cat = widget.catFor(s.categoryId);
       final color = cat != null ? Color(cat.colorValue) : context.colors.textFaint;
-      for (var i = r.start; i < r.end && i < n; i++) {
-        stmtColor[i] = color;
-      }
+      marks.setColor(r.start, r.end, color);
       if (s.categoryId == widget.highlightCatId) {
         ranges.add((start: r.start, end: r.end, color: color));
       }
     }
-
-    final taskColor = List<Color?>.filled(n, null);
     for (final r in taskRangesIn(text, widget.tasks, widget.catFor,
         fallback: context.colors.textDim)) {
-      for (var i = r.start; i < r.end && i < n; i++) {
-        taskColor[i] = r.color;
-      }
+      marks.setUnderline(r.start, r.end, r.color);
     }
 
-    // Basisstil aus dem effektiven DefaultTextStyle ableiten, damit Painter und
-    // RichText mit identischer Schrift/Metrik layouten (gleiche Zeilenumbrüche).
     final base = DefaultTextStyle.of(context).style.merge(
         TextStyle(fontSize: 17, height: 1.72, color: context.colors.textSoft));
-
-    // Gleiche (Farbe, Unterstreichung) zu Läufen zusammenfassen.
-    final spans = <TextSpan>[];
-    var i = 0;
-    while (i < n) {
-      final sc = stmtColor[i];
-      final tc = taskColor[i];
-      var j = i + 1;
-      while (j < n && stmtColor[j] == sc && taskColor[j] == tc) {
-        j++;
-      }
-      final color = sc ?? tc; // Statement-Farbe hat Vorrang, sonst Aufgaben-Farbe
-      spans.add(TextSpan(
-        text: text.substring(i, j),
-        style: TextStyle(
-          color: color,
-          fontWeight: color != null ? FontWeight.w600 : null,
-          // Aufgabe = dezente, moderne Unterstreichung in der Kategoriefarbe.
-          decoration: tc != null ? TextDecoration.underline : null,
-          decorationColor: tc?.withValues(alpha: 0.85),
-          decorationThickness: tc != null ? 2.0 : null,
-        ),
-      ));
-      i = j;
-    }
-
-    final root = TextSpan(style: base, children: spans);
     final scaler = MediaQuery.textScalerOf(context);
-    final dir = Directionality.of(context);
-    // Ansichtsmodus: der Fließtext ist auswählbar/kopierbar (langes Drücken →
-    // Auswahl + Kopieren). Die farbigen Kategorie-Spans bleiben erhalten; die
-    // Pinsel-Markierung (pulsierender Glow) liegt weiterhin als CustomPaint
-    // dahinter. Bearbeitet wird separat über [_EditCleanArea].
-    final richText = SelectableText.rich(root, textScaler: scaler);
+    final root = marks.build(style: base);
 
+    // Ansichtsmodus: der Fließtext ist auswählbar/kopierbar (langes Drücken →
+    // Auswahl + Kopieren). Bearbeitet wird separat über [_EditCleanArea].
+    // `style` explizit mitgeben, damit der Painter denselben Stil layoutet.
+    final richText =
+        SelectableText.rich(root, style: base, textScaler: scaler);
     if (ranges.isEmpty) return richText;
 
+    // Angetippter Tag: seine Stellen pulsieren (runde Marke hinter dem Text).
+    // Der Painter bekommt denselben Span, denselben Scaler UND dieselbe
+    // Umbruchbreite wie das SelectableText — inkl. des Cursor-Abzugs, den
+    // RenderEditable intern nimmt ([editableCaretMargin]); ohne den brach er
+    // anders um und die Marke saß auf manchen Zeilen verschoben.
     return AnimatedBuilder(
       animation: widget.pulse,
       builder: (context, child) {
@@ -584,7 +566,8 @@ class _HighlightableTextState extends State<_HighlightableText> {
             ranges: ranges,
             opacity: 0.14 + 0.22 * t,
             scaler: scaler,
-            textDirection: dir,
+            textDirection: Directionality.of(context),
+            widthInset: editableCaretMargin,
           ),
           child: child,
         );
@@ -594,6 +577,15 @@ class _HighlightableTextState extends State<_HighlightableText> {
   }
 }
 
+/// Runde, pulsierende Markierung HINTER dem Text. Bewusst ein Painter (kein
+/// `TextStyle.background`): nur so gibt es runde Ecken, und die Animation
+/// zeichnet pro Bild nur neu, statt den Span-Baum neu zu bauen — sonst ruckelt
+/// das Wischen (Geräte-Befund 2026-07-24).
+///
+/// BEDINGUNG für exakten Sitz: [span], [scaler] und die Layout-Breite müssen
+/// denen des rendernden Widgets entsprechen. Hinter einem `EditableText`
+/// (`TextField`/`SelectableText`) ist die Textbreite um [widthInset] kleiner als
+/// das Widget ([editableCaretMargin]); hinter einem `RichText` ist sie gleich.
 class _HighlightPainter extends CustomPainter {
   _HighlightPainter({
     required this.span,
@@ -601,39 +593,62 @@ class _HighlightPainter extends CustomPainter {
     required this.opacity,
     required this.scaler,
     required this.textDirection,
-    this.padX = 1.5,
-    this.padY = 1.5,
     this.radius = 4,
+    this.widthInset = 0,
   });
   final TextSpan span;
   final List<({int start, int end, Color color})> ranges;
   final double opacity;
   final TextScaler scaler;
   final TextDirection textDirection;
-  // Horizontale/vertikale Aufweitung der Markierung. Negativ = enger als der
-  // Text-Kasten (Pinsel-Marken: leicht gekürzt + vertikal geschrumpft, damit
-  // benachbarte Wörter und Zeilen sich nicht berühren).
-  final double padX;
-  final double padY;
   final double radius;
+  final double widthInset;
+
+  /// Seitlicher Überstand; vertikal bewusst NEGATIV — die Marke soll schlank am
+  /// Text liegen und benachbarte Zeilen nicht berühren (Geräte-Feedback).
+  static const _padX = 1.5;
+  static const _padY = -1.5;
 
   @override
   void paint(Canvas canvas, Size size) {
     final tp = TextPainter(text: span, textDirection: textDirection, textScaler: scaler)
-      ..layout(maxWidth: size.width);
+      ..layout(maxWidth: (size.width - widthInset).clamp(0.0, double.infinity));
     for (final r in ranges) {
       final boxes = tp.getBoxesForSelection(
         TextSelection(baseOffset: r.start, extentOffset: r.end),
         boxHeightStyle: ui.BoxHeightStyle.tight,
       );
       final paint = Paint()..color = r.color.withValues(alpha: opacity);
-      for (final b in boxes) {
-        final raw = b.toRect();
-        final rect = Rect.fromLTRB(
-            raw.left - padX, raw.top - padY, raw.right + padX, raw.bottom + padY);
-        canvas.drawRRect(RRect.fromRectAndRadius(rect, Radius.circular(radius)), paint);
+      // Ein Bereich zerfällt in EINEN Kasten je Stil-Wechsel (Farbe/Unter-
+      // streichung). Zusammenhängende Kästen derselben Zeile ZUERST vereinen —
+      // sonst überlappen sich ihre gepolsterten Ränder und die Naht zwischen
+      // zwei Wörtern wird dunkler (Geräte-Feedback 2026-07-24).
+      for (final rect in _mergeRuns(boxes)) {
+        final padded = Rect.fromLTRB(rect.left - _padX, rect.top - _padY,
+            rect.right + _padX, rect.bottom + _padY);
+        canvas.drawRRect(
+            RRect.fromRectAndRadius(padded, Radius.circular(radius)), paint);
       }
     }
+  }
+
+  /// Kästen derselben Zeile, die sich berühren, zu einem Rechteck verschmelzen.
+  static List<Rect> _mergeRuns(List<ui.TextBox> boxes) {
+    final out = <Rect>[];
+    for (final b in boxes) {
+      final r = b.toRect();
+      if (out.isNotEmpty) {
+        final last = out.last;
+        final sameLine = (r.top - last.top).abs() < last.height / 2;
+        // 1 px Toleranz: aneinandergrenzende Kästen sind selten exakt bündig.
+        if (sameLine && r.left <= last.right + 1) {
+          out[out.length - 1] = last.expandToInclude(r);
+          continue;
+        }
+      }
+      out.add(r);
+    }
+    return out;
   }
 
   @override
@@ -727,11 +742,15 @@ class _Tag extends StatelessWidget {
             final borderA = selected ? 0.5 + 0.45 * t : 0.35;
             final fillA = selected ? 0.14 + 0.12 * t : 0.12;
             return Container(
-              padding: const EdgeInsets.fromLTRB(11, 6, 12, 6),
+              // Feste Höhe + KONSTANTE Randbreite: eine dickere Auswahl-Linie
+              // (vorher 1.5 statt 1) vergrößert die Pill und schiebt alles
+              // darunter — die Auswahl zeigt sich nur über Farbe/Glow
+              // (Geräte-Feedback 2026-07-24).
+              height: _tagHeight,
+              padding: const EdgeInsets.symmetric(horizontal: 11),
               decoration: BoxDecoration(
                 color: color.withValues(alpha: fillA),
-                border: Border.all(
-                    color: color.withValues(alpha: borderA), width: selected ? 1.5 : 1),
+                border: Border.all(color: color.withValues(alpha: borderA)),
                 borderRadius: BorderRadius.circular(999),
                 boxShadow: selected
                     ? [

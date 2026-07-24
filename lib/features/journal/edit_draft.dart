@@ -46,19 +46,26 @@ class EditDraft {
   String? title; // null = unverändert
   bool? titleConfirmed; // null = unverändert
   bool dirty = false;
+  // Wort → Kategorie, die der Pinsel dort ÜBERMALT hat. Wird das Wort wieder
+  // abgewählt, kommt sie zurück (s. [setWordMark]).
+  final Map<int, String?> _overwritten = {};
 
   // ── Aufgaben ───────────────────────────────────────────────────────────────
   bool taskMode = false; // Auswahl-Modus für EINE neue Aufgabe
+  /// Lösch-Modus: bestehende Aufgaben pulsieren, Antippen bietet ✕ an. Bleibt
+  /// nach dem Löschen an (man will oft mehrere entfernen).
+  bool taskDeleteMode = false;
   String? taskDraftCat; // Kategorie der neuen Aufgabe
   final Map<String, Set<int>> newTaskMarks = {}; // Draft-ID → (zusammenhängende) Wörter
   final Map<String, String> newTaskCat = {}; // Draft-ID → Kategorie
   String? activeTaskId; // gerade ausgewählte, noch nicht mit ✓ gesetzte Aufgabe
   final Set<String> removedTaskIds = {}; // bestehende Aufgaben → beim Commit löschen
-  // Vorbestand (Marks/Tag) VOR der aktiven Auswahl — damit ein Abbruch nur das
-  // entfernt, was die Auswahl selbst hinzugefügt hat (eine schon kategorisierte
-  // Stelle darf durch Abbrechen nicht entkategorisiert werden).
-  Set<int> _activePreMarks = {};
-  bool _activePreTag = false;
+  // URSPRUNGS-Kategorie jedes Wortes, das die AKTIVE Auswahl übermalt hat
+  // (null = war frei). Damit bekommt ein Wort seine alte Kategorie zurück, wenn
+  // die Auswahl es wieder verlässt oder abgebrochen wird — vorher war eine
+  // versehentlich überstrichene Kategorie-Stelle unwiederbringlich weg
+  // (Geräte-Befund 2026-07-24).
+  final Map<int, String?> _taskOverwritten = {};
 
   /// Aus den vorhandenen Statements den Draft aufbauen (Text + Wort-Marks +
   /// Tag-Reihenfolge + Unterkategorien).
@@ -89,42 +96,98 @@ class EditDraft {
 
   void _resetTaskState() {
     taskMode = false;
+    taskDeleteMode = false;
     taskDraftCat = null;
     newTaskMarks.clear();
     newTaskCat.clear();
     activeTaskId = null;
     removedTaskIds.clear();
-    _activePreMarks = {};
-    _activePreTag = false;
+    _taskOverwritten.clear();
   }
 
   // ── Kategorie-Pinsel ────────────────────────────────────────────────────────
 
-  /// Pinsel wählen/abwählen (schließt den Aufgaben-Modus aus). Rückgabe: ob jetzt
+  /// Pinsel wählen/abwählen (verlässt jeden Aufgaben-Modus). Rückgabe: ob jetzt
   /// ein Pinsel aktiv ist (der Screen springt dann in den Bereinigt-Tab).
   bool toggleBrush(String catId) {
-    if (taskMode) {
-      discardActiveTask();
-      taskMode = false;
-    }
+    leaveTaskModes();
     brushCatId = brushCatId == catId ? null : catId;
     return brushCatId != null;
   }
 
-  /// Ein Wort für die Pinsel-Kategorie setzen/entfernen. INVARIANTE „eine Farbe
-  /// pro Wort": Beim Setzen wird das Wort aus ALLEN anderen Kategorien entfernt.
+  /// Aus JEDEM Aufgaben-Modus aussteigen (Hinzufügen wie Löschen), inkl. einer
+  /// laufenden Auswahl. Eine Stelle dafür, damit Pinsel/„+ Kategorie"/Tab-Wechsel
+  /// nicht je eigene Teilmengen zurücksetzen (Audit 2026-07-24: der Lösch-Modus
+  /// blieb beim Pinselwechsel an — man pinselte in der Lösch-Ansicht).
+  void leaveTaskModes() {
+    discardActiveTask();
+    taskMode = false;
+    taskDeleteMode = false;
+    taskDraftCat = null;
+  }
+
+  /// Setzt ein Wort auf GENAU EINE Kategorie (null = frei). Die einzige Stelle,
+  /// an der die Invariante „eine Farbe pro Wort" durchgesetzt wird — Pinsel,
+  /// Zurückziehen, Aufgaben-Auswahl und das Rückgängig-Gedächtnis laufen alle
+  /// hierüber (vorher vier Kopien derselben Schleife).
+  void _assignWordCat(int wordIndex, String? catId) {
+    for (final e in marks.entries) {
+      if (e.key != catId) e.value.remove(wordIndex);
+    }
+    if (catId == null) return;
+    marks.putIfAbsent(catId, () => <int>{}).add(wordIndex);
+    // Der Tag kann zwischenzeitlich leer geworden sein (aufgeräumt wird erst am
+    // Strich-Ende, s. [pruneEmptyTags]) — hier zur Sicherheit nachziehen.
+    if (!tags.contains(catId)) tags.add(catId);
+  }
+
+  /// Ein Wort für die Pinsel-Kategorie setzen/entfernen. Die übermalte Kategorie
+  /// wird GEMERKT ([_overwritten]) und kommt beim Abwählen desselben Wortes
+  /// zurück — sonst wäre die alte Zuordnung nach „übermalen + wieder abwählen"
+  /// endgültig weg (Geräte-Befund 2026-07-24).
   void setWordMark(int wordIndex, {required bool add}) {
     final brush = brushCatId;
     if (brush == null) return;
     if (add) {
-      for (final e in marks.entries) {
-        if (e.key != brush) e.value.remove(wordIndex);
+      final before = wordCatId(wordIndex);
+      if (before != null && before != brush) {
+        _overwritten.putIfAbsent(wordIndex, () => before);
       }
-      marks.putIfAbsent(brush, () => <int>{}).add(wordIndex);
+      _assignWordCat(wordIndex, brush);
     } else {
       marks[brush]?.remove(wordIndex);
+      // Abgewählt → die zuvor übermalte Kategorie zurückholen.
+      _assignWordCat(wordIndex, _overwritten.remove(wordIndex));
     }
     dirty = true;
+  }
+
+  /// Ein Wort auf eine BESTIMMTE Kategorie zurücksetzen (null = keine) — für das
+  /// Zurückziehen beim Wisch-Bereich: ein überstrichenes und wieder verlassenes
+  /// Wort bekommt seine ursprüngliche Kategorie zurück (nicht bloß „unmarkiert").
+  void restoreWordCat(int wordIndex, String? catId) {
+    _overwritten.remove(wordIndex); // explizit zurückgesetzt → Merker hinfällig
+    _assignWordCat(wordIndex, catId);
+  }
+
+  /// Tags ohne markierte Wörter fallen weg — SCHON im Bearbeiten-Modus, nicht
+  /// erst beim Speichern (eine komplett übermalte Kategorie ist weg, also darf
+  /// ihr Tag nicht stehen bleiben). Ausgenommen: der aktive Pinsel bzw. die
+  /// Aufgaben-Kategorie (frisch per „+ Kategorie" aufgenommen, noch ungemalt)
+  /// und Kategorien pendenter Aufgaben. Läuft am Strich-Ende, nicht pro Wort —
+  /// sonst verschwände ein Tag mitten im Zurückziehen einer Wisch-Auswahl.
+  void pruneEmptyTags() {
+    final keep = {
+      ?brushCatId,
+      if (taskDraftCat != null && taskMode) taskDraftCat!,
+      ...newTaskCat.values,
+    };
+    tags = [
+      for (final c in tags)
+        if (keep.contains(c) || (marks[c]?.isNotEmpty ?? false)) c,
+    ];
+    marks.removeWhere((c, w) => w.isEmpty && !keep.contains(c));
+    subcats.removeWhere((c, _) => !tags.contains(c));
   }
 
   bool isWordMarked(int wordIndex) =>
@@ -148,26 +211,37 @@ class EditDraft {
       ..clear()
       ..addAll(remappedTasks);
     newTaskCat.removeWhere((id, _) => !newTaskMarks.containsKey(id));
+    // Das Rückgängig-Gedächtnis des Pinsels hängt an WORT-INDIZES — die
+    // verschieben sich beim Tippen. Ein remap wäre Scheingenauigkeit (die
+    // gemerkte Kategorie kann selbst weggetippt worden sein), also endet es
+    // hier: sonst holt ein späteres Abwählen eine Kategorie auf ein fremdes
+    // Wort zurück (Audit-Befund 2026-07-24).
+    _overwritten.clear();
     text = v;
+    // Wurde die letzte Stelle einer Kategorie weggetippt, ist ihr Tag hinfällig.
+    pruneEmptyTags();
     dirty = true;
   }
 
-  /// „+ Kategorie": neue (Pinsel-)Kategorie aufnehmen — verlässt den Aufgaben-Modus.
+  /// „+ Kategorie": neue (Pinsel-)Kategorie aufnehmen — verlässt jeden Aufgaben-Modus.
   void addTag(String catId, String? subcategory) {
-    if (taskMode) {
-      discardActiveTask();
-      taskMode = false;
-    }
+    leaveTaskModes();
     tags = [...tags, catId];
     subcats[catId] = subcategory;
     brushCatId = catId; // sofort Pinsel
     dirty = true;
   }
 
-  /// Tag entfernen (×): Kategorie + Marks + Unterkategorie aus dem Draft nehmen,
-  /// UND pendente neue Aufgaben dieser Kategorie mit-entfernen (sie entstanden
-  /// zusammen mit dem Tag). Bestehende Aufgaben sind davon unberührt.
-  void removeDraftTag(String catId) {
+  /// Tag entfernen (×): Kategorie + Marks + Unterkategorie aus dem Draft nehmen.
+  ///
+  /// GESPERRT (Rückgabe false), solange ÜBERHAUPT eine Aufgabe dieser Kategorie
+  /// im Text hängt — gespeichert wie gerade gesetzt. Sonst bliebe sie in der
+  /// Kategoriefarbe unterstrichen stehen, obwohl ihr Tag weg ist. Eine Regel für
+  /// beide Fälle: erst die Aufgabe entfernen (Aufgaben-Modus → antippen → ✕),
+  /// dann den Tag — und der Nutzer bekommt in JEDEM Fall die Erklärung dazu
+  /// (Geräte-Feedback 2026-07-24: das stille Mit-Entfernen war überraschend).
+  bool removeDraftTag(String catId, {List<Task> existing = const []}) {
+    if (taskSpans(existing).any((s) => s.categoryId == catId)) return false;
     tags = [for (final c in tags) if (c != catId) c];
     marks.remove(catId);
     subcats.remove(catId);
@@ -181,6 +255,7 @@ class EditDraft {
       activeTaskId = null;
     }
     dirty = true;
+    return true;
   }
 
   // ── Titel / Zusammenfassung ─────────────────────────────────────────────────
@@ -207,104 +282,126 @@ class EditDraft {
 
   /// „+ Aufgabe": Aufgaben-Modus betreten (Pinsel aus), Kategorie setzen.
   void enterTaskMode(String catId) {
-    taskMode = true;
+    leaveTaskModes();
     brushCatId = null;
+    taskMode = true;
     taskDraftCat = catId;
   }
 
-  /// Aufgaben-Modus verlassen (aktive Auswahl verwerfen).
+  /// Lösch-Modus betreten: nur bestehende Aufgaben antippen/entfernen.
+  void enterTaskDeleteMode() {
+    leaveTaskModes();
+    brushCatId = null;
+    taskDeleteMode = true;
+    pruneEmptyTags();
+  }
+
+  /// Aufgaben-Modus verlassen (aktive Auswahl verwerfen) — beide Varianten.
   void exitTaskMode() {
-    discardActiveTask();
-    taskMode = false;
+    leaveTaskModes();
+    pruneEmptyTags();
   }
 
-  /// Kategorie der neuen Aufgabe wechseln — recolort eine laufende Auswahl.
-  void changeTaskCat(String catId) {
-    final old = taskDraftCat;
-    taskDraftCat = catId;
-    final id = activeTaskId;
-    if (id != null && old != null && old != catId) {
-      _activePreMarks = {...?marks[catId]};
-      _activePreTag = tags.contains(catId);
-      newTaskCat[id] = catId;
-      for (final w in newTaskMarks[id] ?? const <int>{}) {
-        marks[old]?.remove(w);
-        marks.putIfAbsent(catId, () => <int>{}).add(w);
-      }
-      if (!tags.contains(catId)) tags.add(catId);
-      subcats.putIfAbsent(catId, () => null);
-    }
-  }
+  /// Wort-Indizes, die schon zu einer ANDEREN Aufgabe gehören — dort darf keine
+  /// neue Aufgabe hin (eine Textstelle, eine Aufgabe).
+  Set<int> lockedTaskWords(List<Task> existing) => taskLockedWords(text, [
+        for (final s in taskSpans(existing))
+          if (s.key != activeTaskId) (start: s.start, end: s.end),
+      ]);
 
   /// Zusammenhängenden Auswahl-Bereich [von..bis] der neuen Aufgabe setzen.
   /// Eine Aufgabe ist IMMER zusammenhängend → der ganze Bereich wird gefüllt.
   /// Die Marks sind zugleich Kategorie-Marks (Q1; eine Farbe pro Wort).
-  void selectTaskRange(int fromWord, int toWord) {
+  ///
+  /// [locked] = Wörter bestehender Aufgaben: die Auswahl STOPPT davor, statt sie
+  /// zu überschreiben (Rückgabe false → der Aufrufer erklärt es kurz). Eine
+  /// Textstelle trägt genau eine Aufgabe; wer sie ersetzen will, entfernt erst
+  /// die alte (Geräte-Feedback 2026-07-24 — vorher ersetzte die neue still).
+  bool selectTaskRange(int fromWord, int toWord,
+      {Set<int> locked = const {}}) {
     final cat = taskDraftCat;
-    if (cat == null) return;
-    final lo = fromWord < toWord ? fromWord : toWord;
-    final hi = fromWord < toWord ? toWord : fromWord;
+    if (cat == null) return true;
+    if (locked.contains(fromWord)) return false; // Start liegt auf einer Aufgabe
+    // Vom Anker in Richtung Ziel laufen und vor der ersten gesperrten Stelle
+    // stoppen — die Auswahl bleibt dadurch zusammenhängend.
+    final step = toWord >= fromWord ? 1 : -1;
+    var end = fromWord;
+    var blocked = false;
+    for (var i = fromWord; i != toWord + step; i += step) {
+      if (locked.contains(i)) {
+        blocked = true;
+        break;
+      }
+      end = i;
+    }
+    final lo = fromWord < end ? fromWord : end;
+    final hi = fromWord < end ? end : fromWord;
+
     var id = activeTaskId;
     if (id == null) {
       id = _uuid.v4();
       activeTaskId = id;
       newTaskCat[id] = cat;
-      _activePreMarks = {...?marks[cat]};
-      _activePreTag = tags.contains(cat);
     }
     final prev = newTaskMarks[id] ?? const <int>{};
-    for (final w in prev) {
-      marks[newTaskCat[id]]?.remove(w);
-    }
     final range = {for (var i = lo; i <= hi; i++) i};
+    // Zurückgezogene Wörter: ursprüngliche Kategorie zurück (nicht einfach
+    // entfärben — sonst verliert ein versehentlich überstrichener Satz seine
+    // Kategorie endgültig).
+    _restoreOverwritten(prev.difference(range));
+    // Neu erfasste Wörter: Ursprung merken, BEVOR übermalt wird.
+    for (final w in range.difference(prev)) {
+      _taskOverwritten.putIfAbsent(w, () => wordCatId(w));
+    }
     newTaskMarks[id] = range;
     for (final w in range) {
-      for (final e in marks.entries) {
-        if (e.key != cat) e.value.remove(w);
-      }
-      marks.putIfAbsent(cat, () => <int>{}).add(w);
+      _assignWordCat(w, cat);
     }
-    if (!tags.contains(cat)) tags.add(cat);
     subcats.putIfAbsent(cat, () => null);
     dirty = true;
+    return !blocked;
   }
 
-  /// Aktive Auswahl verwerfen (Abbruch) — auch die mit-gesetzten Kategorie-Marks
-  /// dieser Auswahl wieder lösen, ABER nur die von dieser Auswahl neu
-  /// hinzugefügten (Vorbestand bleibt).
+  /// Gibt den gemerkten Wörtern ihre ursprüngliche Kategorie zurück (bzw. löst
+  /// sie ganz, wenn sie vorher frei waren) und vergisst den Merker.
+  void _restoreOverwritten(Iterable<int> words) {
+    for (final w in words.toList()) {
+      if (!_taskOverwritten.containsKey(w)) continue;
+      _assignWordCat(w, _taskOverwritten.remove(w));
+    }
+  }
+
+  /// Aktive Auswahl verwerfen (Abbruch): der Zustand VOR der Auswahl kommt
+  /// zurück — jedes übermalte Wort bekommt seine ursprüngliche Kategorie wieder,
+  /// vorher freie Wörter bleiben frei.
   void discardActiveTask() {
     final id = activeTaskId;
     if (id == null) return;
-    final cat = newTaskCat[id];
-    final range = newTaskMarks[id] ?? const <int>{};
-    if (cat != null) {
-      marks[cat]?.removeAll(range.difference(_activePreMarks));
-      if (marks[cat]?.isEmpty ?? false) marks.remove(cat);
-      if (!_activePreTag && (marks[cat]?.isEmpty ?? true)) {
-        tags.remove(cat);
-        subcats.remove(cat);
-      }
-    }
+    _restoreOverwritten(newTaskMarks[id] ?? const <int>{});
+    _taskOverwritten.clear();
     newTaskMarks.remove(id);
     newTaskCat.remove(id);
     activeTaskId = null;
-    _activePreMarks = {};
-    _activePreTag = false;
   }
 
   /// ✓ : aktive Auswahl als gesetzte Draft-Aufgabe übernehmen, Modus verlassen.
+  /// Überschneidungen kann es hier nicht mehr geben — die Auswahl stoppt schon
+  /// vor einer bestehenden Aufgabe ([selectTaskRange] mit `locked`).
   void confirmActiveTask() {
     final id = activeTaskId;
     if (id != null && (newTaskMarks[id]?.isEmpty ?? true)) {
       newTaskMarks.remove(id);
       newTaskCat.remove(id);
     }
+    // Gesetzt = die Übermalung bleibt (nichts mehr zurückzunehmen).
+    _taskOverwritten.clear();
     activeTaskId = null;
     taskMode = false;
+    taskDraftCat = null;
   }
 
-  /// Aufgabe entfernen (System-Auswahlmenü). Schlüssel = bestehende `id` ODER
-  /// Draft-`id`. Kategorie-Textstelle bleibt bewusst stehen.
+  /// Aufgabe entfernen (✕-Sprechblase im Aufgaben-Modus). Schlüssel = bestehende
+  /// `id` ODER Draft-`id`. Die Kategorie-Textstelle bleibt bewusst stehen.
   void removeTaskByKey(String key) {
     if (newTaskMarks.containsKey(key)) {
       newTaskCat.remove(key);

@@ -54,15 +54,46 @@ lebt alles nur im Draft (Speicher). App-Kill mittendrin = Notiz bleibt unveränd
 Vier Werkzeuge, alle im **Draft**, Commit erst mit „Fertig":
 
 - **Titel** — antippen, tippen; oder „↻" neu generieren (LLM).
-- **Kategorien (Pinsel)** — Tag antippen = Pinsel, über Wörter wischen markiert
-  sie. **Eine Farbe pro Wort:** Übermalen **überschreibt** die alte Kategorie.
+- **Kategorien (Pinsel)** — Tag antippen = Pinsel, über den Text ziehen markiert
+  den **zusammenhängenden** Bereich Startwort…aktuelles Wort. **Eine Farbe pro
+  Wort:** Übermalen **überschreibt** die alte Kategorie — nimmt man die
+  Markierung wieder weg (zurückziehen oder Wort abwählen), **kommt die alte
+  Kategorie zurück**. Eine Kategorie **ohne markierte
+  Wörter verliert ihren Tag sofort** (nicht erst beim Speichern).
   Tag-`×` entfernt die Kategorie (+ ihre Markierungen) aus dem Draft.
-- **Aufgaben** — „+ Aufgabe" → Kategorie wählen → **zusammenhängenden** Bereich
-  über den Text ziehen → **✓** in der Sprechblase setzt die Aufgabe (Text =
-  markierter Bereich). Eine Aufgabe erzeugt **zugleich** eine Kategorie-Stelle
+- **Aufgaben** — der Aufgaben-Chip öffnet ein Sheet mit zwei Wegen:
+  - **Kategorie wählen** → Hinzufügen-Modus (Chip **pulsiert** in ihrer Farbe) →
+    **zusammenhängenden** Bereich über den Text ziehen → **✓** setzt die Aufgabe
+    (Text = markierter Bereich). Das zuletzt gewählte Wort nochmal antippen hebt
+    die Auswahl auf; Danebentippen verwirft nur die Auswahl, der Modus bleibt an.
+    Eine bestehende Aufgabe antippen zeigt hier ebenfalls die ✕-Blase.
+  - **„Aufgabe entfernen"** (rechts oben) → **Lösch-Modus** (Chip pulsiert
+    warnfarben): alle bestehenden Aufgaben pulsieren, Antippen zeigt die
+    ✕-Blase, nach dem Löschen **bleibt** man im Modus (mehrere hintereinander).
+    Raus per Danebentippen oder erneutem Chip-Tap.
+  - Die ✕-Blase schließt sich, wenn man dieselbe Aufgabe nochmal antippt. Eine Aufgabe erzeugt **zugleich** eine Kategorie-Stelle
   (dieselbe Überschreib-Regel wie der Pinsel). Bestehende Aufgaben sind
-  unterstrichen; **langes Drücken** → System-Menü „Aufgabe entfernen" (kurz =
-  Text bearbeiten).
+  unterstrichen; im Aufgaben-Modus **antippen** → **✕**-Sprechblase entfernt sie
+  Im normalen Textfeld dient langes Drücken wieder nur der Textauswahl
+  (Kopieren/Ausschneiden) — Aufgaben werden ausschließlich im Aufgaben-Modus
+  entfernt.
+- **Aufgabe und Kategorie hängen zusammen** (Regeln, die Widersprüche verhindern):
+  - **Eine Aufgabe je Textstelle** — eine bestehende Aufgabe lässt sich **nicht
+    überschreiben**: die neue Auswahl stoppt davor (bzw. startet nicht darauf)
+    und erklärt sich. Wer die Stelle neu belegen will, entfernt erst die alte.
+  - Wörter, die zu einer Aufgabe gehören, sind für den **Pinsel gesperrt** — eine
+    Aufgabe behält die Kategorie ihres Textes (sonst stünde die Unterstreichung
+    in der alten Farbe über Text in einer neuen Kategorie).
+  - Das **Tag-`×` ist gesperrt**, solange **irgendeine** Aufgabe an der Kategorie
+    hängt — gespeichert wie gerade gesetzt → erst die Aufgabe entfernen. Es
+    kommt immer ein Hinweis; nichts wird still mit-gelöscht.
+  - Verrutscht die Aufgaben-Markierung über eine kategorisierte Stelle, bekommt
+    diese beim **Zurückziehen oder Abbrechen ihre Kategorie zurück**.
+- **Rausklicken** — Tippen **neben** den Inhalt beendet Pinsel/Aufgaben-Auswahl und
+  hebt Kategorie-Hervorhebung bzw. Text-/Tastatur-Auswahl auf. Ein Tipp **auf** den
+  Text markiert weiterhin (bricht nichts ab).
+- **Kein Springen** — Textfeld, Pinsel-Ansicht und Aufgaben-Auswahl haben dieselbe
+  Schrift, Zeilenhöhe und denselben Rahmen; der Text bleibt beim Umschalten stehen.
 - **Zusammenfassung** — „↻" verdichtet den aktuellen Draft neu.
 
 Beim Commit werden **alle Statements aus den Markierungen neu gebaut** (alte weg,
@@ -76,7 +107,12 @@ neue rein) → nie überlappende/verwaiste Statements.
 - **Anker:** `sourceText` = die wörtliche Stelle in der Notiz (getrennt vom
   umbenennbaren Aufgaben-Text) → hält die **Unterstreichung** im Fließtext.
 - **Erledigen** (Aufgaben-Tab): Unterstreichung **bleibt**.
-- **Löschen** (Aufgaben-Tab **oder** Langdruck in der Notiz): Unterstreichung **weg**.
+- **Löschen** (Aufgaben-Tab **oder** in der Notiz: Aufgaben-Modus → antippen →
+  ✕): Unterstreichung **weg**; die Kategorie-Stelle bleibt.
+- **Kategorie ohne Aufgabe geht, Aufgabe ohne Kategorie-Tag nicht:** eine
+  automatisch erkannte Aufgabe kann **ohne** Kategorie entstehen (Segment wurde
+  nicht eingeordnet) — sie liegt dann unter „Ohne Kategorie" und ist grau
+  unterstrichen. Manuell angelegte Aufgaben brauchen eine Kategorie.
 - **Notiz-Bezug:** „Zur Notiz" springt zum Eintrag. Wird die **Notiz gelöscht**,
   **bleibt die Aufgabe** — statt des Links steht dann „Notiz gelöscht".
 - **Kategorie:** die Aufgabe liegt im Aufgaben-Tab unter ihrer Kategorie; wird

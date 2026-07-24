@@ -79,6 +79,39 @@ void main() {
   });
 
   test(
+      'REGRESSION Verarbeitungs-Reihenfolge: die Recovery reiht ÄLTESTE ZUERST '
+      'ein — sonst nimmt die FIFO-Queue nach dem Neustart die neueste Notiz '
+      'zuerst, und die gerade ladende Karte sprang nach oben', () async {
+    final repo = InMemoryJournalRepository();
+    addTearDown(repo.dispose);
+    Recording rec(String id, DateTime at) => Recording(
+          id: id, userId: 'local', createdAt: at, updatedAt: at,
+          rawTranscript: 'roh $id',
+          status: ProcessingStatus.cleaning, language: 'de',
+        );
+    // Reihenfolge des Speicherns bewusst durcheinander.
+    await repo.saveRecording(rec('mitte', DateTime(2026, 7, 24, 10)));
+    await repo.saveRecording(rec('alt', DateTime(2026, 7, 24, 9)));
+    await repo.saveRecording(rec('neu', DateTime(2026, 7, 24, 11)));
+
+    final container = ProviderContainer(overrides: [
+      repositoryProvider.overrideWithValue(repo),
+    ]);
+    addTearDown(container.dispose);
+
+    await RecoveryService(repo, container.read(activeJobProvider.notifier),
+            audioExists: (_) => false)
+        .resumeUnfinished(userId: 'local');
+
+    // Einreih-Reihenfolge = Aufnahmezeit aufsteigend → die älteste läuft zuerst
+    // (wie vor dem Schließen), die Karten stehen weiterhin neueste-zuerst.
+    final jobs = container.read(activeJobProvider);
+    expect([for (final j in jobs) j.savedRecordingId], ['alt', 'mitte', 'neu']);
+    expect([for (final j in jobsNewestFirst(jobs)) j.savedRecordingId],
+        ['neu', 'mitte', 'alt']);
+  });
+
+  test(
       'Recovery: transcribing OHNE Audio ist nicht wiederherstellbar → Zeile '
       'wird entfernt, kein Job', () async {
     final repo = InMemoryJournalRepository();

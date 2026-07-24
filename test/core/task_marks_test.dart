@@ -47,4 +47,24 @@ void main() {
     const text = 'Etwas Text.';
     expect(taskAnchorRanges(text, ['', '   ']), isEmpty);
   });
+
+  group('taskLockedWords (Pinsel-Sperre auf Aufgaben-Stellen)', () {
+    test('sperrt jedes vom Bereich berührte Wort', () {
+      const text = 'Heute Rechnung senden dann Feierabend';
+      // Bereich „Rechnung senden" = Wörter 1 und 2.
+      final locked = taskLockedWords(text, [(start: 6, end: 21)]);
+      expect(locked, {1, 2});
+    });
+
+    test('teilweise überdecktes Wort zählt als gesperrt (kein Halb-Übermalen)', () {
+      const text = 'Heute Rechnung senden';
+      // Bereich endet MITTEN in „Rechnung".
+      final locked = taskLockedWords(text, [(start: 6, end: 10)]);
+      expect(locked, {1});
+    });
+
+    test('ohne Aufgaben ist nichts gesperrt', () {
+      expect(taskLockedWords('a b c', const []), isEmpty);
+    });
+  });
 }

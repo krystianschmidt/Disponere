@@ -1,45 +1,68 @@
 part of 'detail_screen.dart';
 
+/// Hinweiszeile im Bearbeiten-Modus — sitzt an derselben Stelle wie die
+/// „Fließtext / Markdown"-Zeile der Ansicht und hat DIESELBE feste Höhe, damit
+/// der Text darunter beim Umschalten (Ansicht ↔ Bearbeiten, Pinsel an/aus,
+/// Aufgaben-Modus) nicht springt.
 class _EditHint extends StatelessWidget {
-  const _EditHint({required this.brushCat});
+  const _EditHint({
+    required this.brushCat,
+    this.taskMode = false,
+    this.taskDeleteMode = false,
+  });
   final Category? brushCat;
+  final bool taskMode;
+  final bool taskDeleteMode;
+
+  /// Gleicher Aufbau wie `_SubToggle` der Ansicht: eine 14px-Textzeile plus
+  /// [_gap] darunter (dort die Unterstreichung). Dadurch sind beide Zeilen in
+  /// JEDER Schrift exakt gleich hoch — keine feste Pixelhöhe, die bei anderen
+  /// Schriftgrößen überläuft.
+  static const _fontSize = 14.0;
+  static const _gap = 5.0;
 
   @override
   Widget build(BuildContext context) {
+    final l10n = AppLocalizations.of(context)!;
     final brush = brushCat;
-    final color = brush != null ? Color(brush.colorValue) : context.colors.textDim;
-    return Padding(
-      padding: const EdgeInsets.only(left: 2, top: 2),
-      child: Row(children: [
-        Container(
-            width: 6, height: 6,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 7),
-        Expanded(
-          child: brush != null
-              ? Text.rich(
-                  TextSpan(
-                    style: TextStyle(
-                        fontSize: 11.5, height: 1.3, color: context.colors.textMut),
-                    children: [
-                      TextSpan(
-                          text: AppLocalizations.of(context)!.brushHintPrefix),
-                      TextSpan(
-                          text: brush.name,
-                          style: TextStyle(
-                              color: color, fontWeight: FontWeight.w700)),
-                    ],
-                  ),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                )
-              : Text(
-                  AppLocalizations.of(context)!.editHint,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 11.5, color: context.colors.textMut)),
-        ),
-      ]),
+    final color = taskDeleteMode
+        ? AppColors.coral
+        : (brush != null ? Color(brush.colorValue) : context.colors.textDim);
+    final style = TextStyle(fontSize: _fontSize, color: context.colors.textMut);
+    final Widget label;
+    if (taskDeleteMode) {
+      label = Text(l10n.taskDeleteHint,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    } else if (taskMode) {
+      label = Text(l10n.taskSelectHint,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    } else if (brush != null) {
+      label = Text.rich(
+        TextSpan(style: style, children: [
+          TextSpan(text: l10n.brushHintPrefix),
+          TextSpan(
+              text: brush.name,
+              style: TextStyle(color: color, fontWeight: FontWeight.w700)),
+        ]),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      );
+    } else {
+      label = Text(l10n.editHint,
+          maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(children: [
+          Container(
+              width: 6, height: 6,
+              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+          const SizedBox(width: 7),
+          Expanded(child: label),
+        ]),
+        const SizedBox(height: _gap),
+      ],
     );
   }
 }
@@ -54,6 +77,8 @@ class _EditTagsRow extends StatelessWidget {
     required this.brushCatId,
     required this.pulse,
     required this.taskMode,
+    required this.taskDeleteMode,
+    required this.taskColor,
     required this.onTapTag,
     required this.onRemoveTag,
     required this.onAddTag,
@@ -64,8 +89,14 @@ class _EditTagsRow extends StatelessWidget {
   final String? brushCatId;
   final Animation<double> pulse;
 
-  /// Aufgaben-Modus aktiv → „+ Aufgabe"-Chip hervorgehoben.
+  /// Aufgaben-Modus aktiv → Chip pulsiert (wie ein aktiver Pinsel).
   final bool taskMode;
+
+  /// Lösch-Modus aktiv → Chip pulsiert warnfarben.
+  final bool taskDeleteMode;
+
+  /// Farbe der gewählten Aufgaben-Kategorie (nur im Aufgaben-Modus gesetzt).
+  final Color? taskColor;
   final ValueChanged<String> onTapTag;
   final ValueChanged<String> onRemoveTag;
   final VoidCallback onAddTag;
@@ -87,7 +118,11 @@ class _EditTagsRow extends StatelessWidget {
                 final marking = id == brushCatId;
                 final t = Curves.easeInOut.transform(pulse.value);
                 return Container(
-                  padding: const EdgeInsets.fromLTRB(11, 7, 9, 7),
+                  // Feste Höhe + gleiche Polsterung wie die Ansichts-Tags: die
+                  // Zeile darf beim Auswählen/Pulsieren NICHT wachsen, sonst
+                  // rutscht alles darunter (Geräte-Feedback 2026-07-24).
+                  height: _tagHeight,
+                  padding: const EdgeInsets.fromLTRB(11, 0, 9, 0),
                   decoration: BoxDecoration(
                     color: color.withValues(alpha: 0.12),
                     border: Border.all(
@@ -128,7 +163,8 @@ class _EditTagsRow extends StatelessWidget {
         GestureDetector(
           onTap: onAddTag,
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+            height: _tagHeight,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
             decoration: BoxDecoration(
               border: Border.all(color: context.colors.border3),
               borderRadius: BorderRadius.circular(999),
@@ -142,33 +178,58 @@ class _EditTagsRow extends StatelessWidget {
             ]),
           ),
         ),
-        // „+ Aufgabe": öffnet den Aufgaben-Modus (Kategorie-Menü). Aktiv
-        // hervorgehoben, damit klar ist, dass man gerade Aufgaben markiert.
+        // „+ Aufgabe": öffnet den Aufgaben-Modus (Kategorie-Menü). Im
+        // Aufgaben-Modus PULSIERT der Chip in der Farbe der gewählten Kategorie
+        // — das ersetzt die frühere Hinweiszeile darunter.
         GestureDetector(
           onTap: onAddTask,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            decoration: BoxDecoration(
-              color: taskMode
-                  ? context.colors.accent.withValues(alpha: 0.14)
-                  : null,
-              border: Border.all(
-                  color: taskMode
-                      ? context.colors.accent.withValues(alpha: 0.55)
-                      : context.colors.border3),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Icon(taskMode ? Icons.check_circle_outline_rounded : Icons.add_rounded,
-                  size: 14,
-                  color: taskMode ? context.colors.accent : context.colors.textMut),
-              const SizedBox(width: 5),
-              Text(AppLocalizations.of(context)!.taskChipLabel,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w500,
-                      color: taskMode ? context.colors.accent : context.colors.textMut)),
-            ]),
+          child: AnimatedBuilder(
+            animation: pulse,
+            builder: (context, _) {
+              final t = Curves.easeInOut.transform(pulse.value);
+              final active = taskMode || taskDeleteMode;
+              // Lösch-Modus pulsiert warnfarben, Hinzufügen in der Kategoriefarbe.
+              final color = taskDeleteMode
+                  ? AppColors.coral
+                  : (taskColor ?? context.colors.accent);
+              return Container(
+                height: _tagHeight,
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                decoration: BoxDecoration(
+                  color: active ? color.withValues(alpha: 0.12) : null,
+                  border: Border.all(
+                      color: active
+                          ? color.withValues(alpha: 0.5 + 0.5 * t)
+                          : context.colors.border3),
+                  borderRadius: BorderRadius.circular(999),
+                  boxShadow: active
+                      ? [
+                          BoxShadow(
+                              color: color.withValues(alpha: 0.25 * t),
+                              blurRadius: 9)
+                        ]
+                      : null,
+                ),
+                child: Row(mainAxisSize: MainAxisSize.min, children: [
+                  // „Aufgaben verwalten" (hinzufügen ODER entfernen) — deshalb
+                  // eine Aufgaben-Liste statt eines reinen „+".
+                  Icon(
+                      taskDeleteMode
+                          ? Icons.playlist_remove_rounded
+                          : taskMode
+                              ? Icons.playlist_add_check_rounded
+                              : Icons.checklist_rounded,
+                      size: 15,
+                      color: active ? color : context.colors.textMut),
+                  const SizedBox(width: 5),
+                  Text(AppLocalizations.of(context)!.taskChipLabel,
+                      style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: active ? color : context.colors.textMut)),
+                ]),
+              );
+            },
           ),
         ),
       ],
@@ -176,66 +237,23 @@ class _EditTagsRow extends StatelessWidget {
   }
 }
 
-/// Hinweiszeile im Aufgaben-Auswahl-Modus: „Text markieren für Aufgabe in
-/// [Kategorie]" mit antippbarer Kategorie (wechselt die Kategorie der nächsten
-/// Aufgabe). Entfernt wird eine Aufgabe nicht hier, sondern im normalen Textfeld
-/// per Langdruck (System-Auswahlmenü „Aufgabe entfernen").
-class _TaskEditHint extends StatelessWidget {
-  const _TaskEditHint({required this.cat, required this.onChangeCat});
-  final Category? cat;
-  final VoidCallback onChangeCat;
+/// Rückgabewert des Aufgaben-Sheets, wenn statt einer Kategorie „bestehende
+/// Aufgabe entfernen" gewählt wurde.
+const String kDeleteTasks = 'delete-tasks';
 
-  @override
-  Widget build(BuildContext context) {
-    final c = context.colors;
-    final color = cat != null ? Color(cat!.colorValue) : c.textMut;
-    final l10n = AppLocalizations.of(context)!;
-    return Padding(
-      padding: const EdgeInsets.only(left: 2, top: 2),
-      child: Row(children: [
-        Flexible(
-          child: Text.rich(
-            TextSpan(
-              style: TextStyle(fontSize: 11.5, height: 1.3, color: c.textMut),
-              children: [TextSpan(text: l10n.taskBrushHintPrefix)],
-            ),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        const SizedBox(width: 6),
-        // Kategorie der neuen Aufgabe (antippbar zum Wechseln).
-        GestureDetector(
-          onTap: onChangeCat,
-          behavior: HitTestBehavior.opaque,
-          child: Container(
-            padding: const EdgeInsets.fromLTRB(8, 3, 7, 3),
-            decoration: BoxDecoration(
-              color: color.withValues(alpha: 0.12),
-              border: Border.all(color: color.withValues(alpha: 0.35)),
-              borderRadius: BorderRadius.circular(999),
-            ),
-            child: Row(mainAxisSize: MainAxisSize.min, children: [
-              Container(width: 6, height: 6,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-              const SizedBox(width: 5),
-              Text(cat?.name ?? l10n.withoutCategory,
-                  style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: color)),
-              const SizedBox(width: 3),
-              Icon(Icons.expand_more_rounded, size: 13, color: color),
-            ]),
-          ),
-        ),
-      ]),
-    );
-  }
-}
+/// Einheitliche Tag-/Chip-Höhe in BEIDEN Modi (Ansicht + Bearbeiten) — damit der
+/// Wechsel und das Auswählen die Zeile nicht wachsen lassen. Die Breite darf
+/// beliebig sein; laufen die Tags um, ist das so gewollt.
+const double _tagHeight = 32;
 
 /// Bereinigt-Bereich im BEARBEITEN-Modus (Mockup):
-///   Pinsel aktiv → Wort-Markierung: jedes Wort antippbar, Wischen malt/löscht
-///     zusammenhängend (Stroke). Pinsel-Wörter farbig+fett mit rund gepulstem
+///   Pinsel aktiv → Wort-Markierung: jedes Wort antippbar, Ziehen markiert den
+///     ZUSAMMENHÄNGENDEN Bereich vom Startwort bis zum aktuellen Wort (wie die
+///     Aufgaben-Auswahl; Zurückziehen gibt verlassenen Wörtern ihre alte
+///     Kategorie zurück). Pinsel-Wörter farbig+fett mit rund gepulstem
 ///     Hintergrund (Mockup: scMarkPulse, borderRadius 5px), andere Kategorien
-///     in ihrer Farbe, freie Wörter dezent unterstrichen.
+///     in ihrer Farbe, freie Wörter dezent unterstrichen. Wörter, die zu einer
+///     Aufgabe gehören, sind GESPERRT (die Aufgabe behält ihre Kategorie).
 ///   Kein Pinsel → Fließtext direkt editierbar; die Kategorie-Farben UND die
 ///     Aufgaben-Unterstreichungen bleiben dabei SICHTBAR ([_MarkedTextController]
 ///     färbt markierte Wörter + unterstreicht Aufgaben-Bereiche im TextField).
@@ -248,25 +266,47 @@ class _EditCleanArea extends StatefulWidget {
     required this.catFor,
     required this.isMarked,
     required this.wordColorOf,
+    required this.wordCatIdOf,
     required this.onSetWord,
+    required this.onRestoreWord,
+    required this.onStrokeEnd,
+    required this.onBlockedByTask,
+    required this.onSelectionActive,
     required this.onTextChanged,
     required this.pulse,
     this.taskSpans = const [],
-    required this.onRemoveTask,
+    this.lockedWords = const {},
   });
   final String draftText;
   final String? brushCatId;
   final Category? Function(String?) catFor;
   final bool Function(int wordIndex) isMarked;
   final Color? Function(int wordIndex) wordColorOf;
+
+  /// Kategorie eines Wortes VOR dem Strich — um sie beim Zurückziehen der
+  /// Wisch-Auswahl wiederherzustellen.
+  final String? Function(int wordIndex) wordCatIdOf;
   final void Function(int wordIndex, {required bool add}) onSetWord;
+  final void Function(int wordIndex, String? catId) onRestoreWord;
+
+  /// Strich zu Ende → der Screen räumt leer gewordene Tags auf.
+  final VoidCallback onStrokeEnd;
+
+  /// Der Strich hat eine Aufgaben-Stelle berührt (gesperrt) → kurzer Hinweis.
+  final VoidCallback onBlockedByTask;
+
+  /// Meldet, ob gerade Text ausgewählt ist (Kopieren/Ausschneiden) — solange
+  /// darf das obere Chrome nicht einklappen, sonst verrutscht die Auswahl.
+  final ValueChanged<bool> onSelectionActive;
   final ValueChanged<String> onTextChanged;
   final Animation<double> pulse;
 
-  /// Aufgaben-Marker im Text (Unterstreichung + „Aufgabe entfernen" im
-  /// System-Auswahlmenü). Nur im normalen Textfeld (ohne Pinsel) relevant.
+  /// Aufgaben-Marker im Text: Unterstreichung (Textfeld wie Pinsel-Ansicht).
+  /// Entfernt werden Aufgaben im Aufgaben-Modus.
   final List<_EditTaskSpan> taskSpans;
-  final ValueChanged<String> onRemoveTask;
+
+  /// Wort-Indizes, die zu einer Aufgabe gehören → für den Pinsel gesperrt.
+  final Set<int> lockedWords;
 
   @override
   State<_EditCleanArea> createState() => _EditCleanAreaState();
@@ -277,11 +317,45 @@ class _EditCleanAreaState extends State<_EditCleanArea> {
     text: widget.draftText,
     wordColorOf: (i) => widget.wordColorOf(i),
   );
+  // Beim Rausklicken (Fokus weg) die Textauswahl aufheben — sonst bliebe die
+  // blaue Markierung stehen, obwohl die Tastatur/das Menü weg ist.
+  late final FocusNode _focus = FocusNode()
+    ..addListener(() {
+      if (_focus.hasFocus) return;
+      final at = _controller.selection.extentOffset;
+      if (at < 0) return;
+      _controller.selection = TextSelection.collapsed(
+          offset: at.clamp(0, _controller.text.length));
+    });
 
-  // Wisch-Stroke: beim Runterdrücken entscheidet das erste Wort, ob der Strich
-  // hinzufügt oder entfernt; jedes überstrichene Wort wird genau einmal gesetzt.
+  // Ist gerade Text ausgewählt (Kopieren/Ausschneiden-Griffe)? Der Screen darf
+  // das obere Chrome dann NICHT einklappen: der Text rutschte sonst mitten in
+  // der Auswahl-Geste nach oben und man markierte plötzlich eine andere Zeile
+  // (Geräte-Befund 2026-07-24 — passiert genau dann, wenn die Tastatur erst
+  // durch das Markieren aufgeht).
+  bool _selectionActive = false;
+  void _onSelectionChanged() {
+    final active = !_controller.selection.isCollapsed;
+    if (active == _selectionActive) return;
+    _selectionActive = active;
+    widget.onSelectionActive(active);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onSelectionChanged);
+  }
+
+  // Wisch-Auswahl (zusammenhängend, wie bei den Aufgaben): das Startwort ist der
+  // Anker, der Bereich Anker..aktuelles Wort ist markiert. Das erste (nicht
+  // gesperrte) Wort entscheidet, ob der Strich hinzufügt oder entfernt.
+  // [_strokeOrig] merkt die Kategorie jedes berührten Wortes, damit ein wieder
+  // verlassenes Wort seine alte Kategorie zurückbekommt (statt „unmarkiert").
+  int? _anchorWord;
   bool? _strokeAdd;
-  final Set<int> _strokeDone = {};
+  final Map<int, String?> _strokeOrig = {};
+  Set<int> _strokeApplied = {};
 
   @override
   void didUpdateWidget(covariant _EditCleanArea old) {
@@ -295,23 +369,10 @@ class _EditCleanAreaState extends State<_EditCleanArea> {
 
   @override
   void dispose() {
+    _controller.removeListener(_onSelectionChanged);
+    _focus.dispose();
     _controller.dispose();
     super.dispose();
-  }
-
-  // Aufgabe, deren Bereich die aktuelle Auswahl/Cursor berührt (fürs
-  // „Aufgabe entfernen" im System-Auswahlmenü) — Schlüssel oder null.
-  String? _taskKeyForSelection(TextSelection sel) {
-    if (!sel.isValid) return null;
-    final lo = sel.start, hi = sel.end;
-    for (final s in widget.taskSpans) {
-      if (lo == hi) {
-        if (s.start <= lo && lo < s.end) return s.key; // Cursor in der Spanne
-      } else if (s.start < hi && s.end > lo) {
-        return s.key; // Auswahl überlappt die Spanne
-      }
-    }
-    return null;
   }
 
   @override
@@ -322,50 +383,11 @@ class _EditCleanAreaState extends State<_EditCleanArea> {
       _controller.taskSpans = widget.taskSpans;
       return TextField(
         controller: _controller,
+        focusNode: _focus,
         maxLines: null,
         onChanged: widget.onTextChanged,
-        style: TextStyle(fontSize: 17, height: 1.72, color: context.colors.textSoft),
-        // System-Auswahlmenü (langes Drücken) + „Aufgabe entfernen", wenn die
-        // Auswahl eine unterstrichene Aufgabe berührt. Kurzes Tippen = Cursor
-        // setzen (Text bearbeiten) — unverändert.
-        contextMenuBuilder: (context, editableState) {
-          final items = [...editableState.contextMenuButtonItems];
-          final key =
-              _taskKeyForSelection(editableState.textEditingValue.selection);
-          if (key != null) {
-            items.insert(
-              0,
-              ContextMenuButtonItem(
-                onPressed: () {
-                  editableState.hideToolbar();
-                  widget.onRemoveTask(key);
-                },
-                label: AppLocalizations.of(context)!.removeTaskAction,
-              ),
-            );
-          }
-          return AdaptiveTextSelectionToolbar.buttonItems(
-            anchors: editableState.contextMenuAnchors,
-            buttonItems: items,
-          );
-        },
-        decoration: InputDecoration(
-          filled: true,
-          fillColor: context.colors.inset,
-          contentPadding: const EdgeInsets.all(14),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: context.colors.border3),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: context.colors.border3),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(14),
-            borderSide: BorderSide(color: context.colors.border2),
-          ),
-        ),
+        style: _editTextStyle(context),
+        decoration: _editFieldDecoration(context),
       );
     }
 
@@ -376,107 +398,165 @@ class _EditCleanAreaState extends State<_EditCleanArea> {
     final brushColor =
         brushCat != null ? Color(brushCat.colorValue) : context.colors.textDim;
 
-    final base = DefaultTextStyle.of(context).style.merge(
-        TextStyle(fontSize: 17, height: 1.85, color: context.colors.textSoft));
-    final spans = <TextSpan>[];
-    // Pinsel-Markierung: JEDES markierte Wort als eigener Zeichen-Bereich (nicht
-    // als zusammenhängender Lauf) — der Painter malt pro Wort ein rund gepulstes
-    // Rechteck hinter den Text. So bleiben die LEERZEICHEN zwischen markierten
-    // Wörtern uneingefärbt (Mockup: Markierung pro Wort-Span; Geräte-Befund
-    // 2026-07-07). TextStyle.backgroundColor scheidet aus (keine runden Ecken).
-    final brushRanges = <({int start, int end})>[];
-    var pos = 0;
+    // Identische Metrik wie das Textfeld (s. [_editTextStyle]) — sonst springt
+    // der Text beim Umschalten Textfeld ↔ Pinsel.
+    final base = _editTextStyle(context);
+    final marks = TextMarks(text);
+    // Markierte Wörter zu ZUSAMMENHÄNGENDEN Läufen verschmelzen: die Markierung
+    // läuft dann inkl. der Leerzeichen dazwischen durch (wie die Aufgaben-
+    // Auswahl; Geräte-Feedback 2026-07-24 — vorher pro Wort).
+    final brushRuns = <({int start, int end})>[];
+    int? runStart;
     for (var i = 0; i < words.length; i++) {
-      final w = words[i];
-      if (w.start > pos) spans.add(TextSpan(text: text.substring(pos, w.start)));
       final marked = widget.isMarked(i);
-      if (marked) brushRanges.add((start: w.start, end: w.end));
-      final other = marked ? null : widget.wordColorOf(i);
-      spans.add(TextSpan(
-        text: text.substring(w.start, w.end),
-        style: marked
-            ? TextStyle(color: brushColor, fontWeight: FontWeight.w600)
-            : other != null
-                ? TextStyle(color: other, fontWeight: FontWeight.w600)
-                : TextStyle(
-                    decoration: TextDecoration.underline,
-                    decorationStyle: TextDecorationStyle.dotted,
-                    decorationColor: context.colors.textDim.withValues(alpha: 0.5)),
-      ));
-      pos = w.end;
+      if (marked) {
+        runStart ??= words[i].start;
+        marks.setColor(words[i].start, words[i].end, brushColor);
+      } else {
+        if (runStart != null) {
+          brushRuns.add((start: runStart, end: words[i - 1].end));
+          runStart = null;
+        }
+        final other = widget.wordColorOf(i);
+        if (other != null) {
+          marks.setColor(words[i].start, words[i].end, other);
+        } else {
+          // Freies Wort: dezent gepunktet = „hier kann markiert werden".
+          marks.setHintUnderline(words[i].start, words[i].end,
+              context.colors.textDim.withValues(alpha: 0.5));
+        }
+      }
     }
-    if (pos < text.length) spans.add(TextSpan(text: text.substring(pos)));
-    final root = TextSpan(style: base, children: spans);
+    if (runStart != null) brushRuns.add((start: runStart, end: words.last.end));
+    // Aufgaben bleiben AUCH beim Pinseln unterstrichen (sonst sieht man nicht,
+    // welche Stellen gesperrt sind — Geräte-Feedback 2026-07-24).
+    for (final s in widget.taskSpans) {
+      marks.setUnderline(s.start, s.end, s.color);
+    }
 
     final scaler = MediaQuery.textScalerOf(context);
-    final dir = Directionality.of(context);
 
-    return LayoutBuilder(builder: (context, constraints) {
-      // Painter mit IDENTISCHEM Layout für die Pointer→Wort-Zuordnung.
-      final tp = TextPainter(text: root, textDirection: dir, textScaler: scaler)
+    // Wörter, die zu einer Aufgabe gehören: für den Pinsel gesperrt (sonst
+    // stünde die Aufgaben-Unterstreichung in der alten Farbe über Text in einer
+    // neuen Kategorie). Kommt fertig vom Screen — dieselbe Menge, die auch die
+    // Aufgaben-Auswahl sperrt (im Pinsel-Modus gibt es keine aktive Auswahl).
+    final locked = widget.lockedWords;
+
+    // EIN Span-Baum für Anzeige, Treffer-Erkennung und Marken-Painter — so
+    // können die drei nicht auseinanderlaufen.
+    final root = marks.build(style: base);
+
+    return _EditTextBox(
+      child: LayoutBuilder(builder: (context, constraints) {
+      // Layout für die Pointer→Wort-Zuordnung — identisch zum gerenderten Text
+      // (gleicher Span, gleiche Metrik/Strut, gleiche Breite).
+      final tp = TextPainter(
+          text: root,
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          strutStyle: _editStrut(base))
         ..layout(maxWidth: constraints.maxWidth);
 
-      int? wordAt(Offset local) {
-        final off = tp.getPositionForOffset(local).offset;
-        for (var i = 0; i < words.length; i++) {
-          if (off >= words[i].start && off < words[i].end) return i;
+      // Antippen exakt, Ziehen mit „nächstliegendem Wort" (s. [wordIndexAt]).
+      int? wordAt(Offset local) =>
+          wordIndexAt(words, tp.getPositionForOffset(local).offset);
+      int? wordNear(Offset local) => wordIndexAt(
+          words, tp.getPositionForOffset(local).offset,
+          nearest: true);
+
+      // Bereich Anker..aktuelles Wort setzen; verlassene Wörter zurückstellen.
+      void applyRange(int from, int to) {
+        final lo = from < to ? from : to;
+        final hi = from < to ? to : from;
+        var blocked = false;
+        final next = <int>{};
+        for (var i = lo; i <= hi; i++) {
+          if (locked.contains(i)) {
+            blocked = true;
+            continue;
+          }
+          next.add(i);
         }
-        return null;
+        for (final i in _strokeApplied.difference(next)) {
+          widget.onRestoreWord(i, _strokeOrig[i]);
+        }
+        for (final i in next.difference(_strokeApplied)) {
+          _strokeOrig[i] = widget.wordCatIdOf(i);
+          _strokeAdd ??= !widget.isMarked(i);
+          widget.onSetWord(i, add: _strokeAdd!);
+        }
+        _strokeApplied = next;
+        if (blocked) widget.onBlockedByTask();
       }
 
-      void applyStroke(Offset local) {
-        final i = wordAt(local);
-        if (i == null || _strokeDone.contains(i)) return;
-        _strokeAdd ??= !widget.isMarked(i);
-        _strokeDone.add(i);
-        widget.onSetWord(i, add: _strokeAdd!);
+      void endStroke() {
+        _anchorWord = null;
+        _strokeAdd = null;
+        _strokeOrig.clear();
+        _strokeApplied = {};
+        widget.onStrokeEnd();
       }
 
       final richText = RichText(
-          key: const ValueKey('word-mark-text'),
-          text: root,
-          textScaler: scaler,
-          textDirection: dir);
+        key: const ValueKey('word-mark-text'),
+        text: root,
+        textScaler: scaler,
+        strutStyle: _editStrut(base),
+        textDirection: Directionality.of(context),
+      );
 
       return GestureDetector(
         behavior: HitTestBehavior.opaque,
+        // Tap-Erkennung MUSS hier liegen: sonst gewinnt der äußere „Rausklicken"-
+        // Tap die Arena und ein einzelnes Wort anzutippen bräche das Markieren ab
+        // (Geräte-Feedback 2026-07-24). Der Pan-Zweig zieht Bereiche.
+        onTapUp: (d) {
+          final i = wordAt(d.localPosition);
+          if (i == null) return;
+          _strokeAdd = null;
+          _strokeOrig.clear();
+          _strokeApplied = {};
+          applyRange(i, i);
+          endStroke();
+        },
         onPanDown: (d) {
           _strokeAdd = null;
-          _strokeDone.clear();
-          applyStroke(d.localPosition);
+          _strokeOrig.clear();
+          _strokeApplied = {};
+          _anchorWord = wordAt(d.localPosition);
         },
-        onPanUpdate: (d) => applyStroke(d.localPosition),
-        onPanEnd: (_) {
-          _strokeAdd = null;
-          _strokeDone.clear();
+        onPanStart: (d) {
+          final a = _anchorWord;
+          if (a == null) return;
+          applyRange(a, wordNear(d.localPosition) ?? a);
         },
-        onPanCancel: () {
-          _strokeAdd = null;
-          _strokeDone.clear();
+        onPanUpdate: (d) {
+          final a = _anchorWord;
+          if (a == null) return;
+          applyRange(a, wordNear(d.localPosition) ?? a);
         },
-        child: brushRanges.isEmpty
+        onPanEnd: (_) => endStroke(),
+        onPanCancel: endStroke,
+        child: brushRuns.isEmpty
             ? richText
             : AnimatedBuilder(
                 animation: widget.pulse,
                 builder: (context, child) {
                   // Mockup scMarkPulse: Hintergrund pulsiert ~15 % ↔ 30 %.
+                  // Runde Marke hinter dem Text; der Text selbst wird NICHT neu
+                  // gebaut (`child`) — sonst ruckelt das Wischen.
                   final t = Curves.easeInOut.transform(widget.pulse.value);
                   return CustomPaint(
                     painter: _HighlightPainter(
                       span: root,
                       ranges: [
-                        for (final r in brushRanges)
+                        for (final r in brushRuns)
                           (start: r.start, end: r.end, color: brushColor),
                       ],
                       opacity: 0.15 + 0.15 * t,
                       scaler: scaler,
-                      textDirection: dir,
-                      // Pro-Wort-Pill: nur minimal über den Wort-Kasten hinaus
-                      // (padX klein), damit die Leerzeichen dazwischen frei
-                      // bleiben; padY leicht negativ gegen Zeilen-Berührung.
-                      padX: 1.0,
-                      padY: -1.0,
-                      radius: 3,
+                      textDirection: Directionality.of(context),
+                      radius: 4,
                     ),
                     child: child,
                   );
@@ -484,7 +564,60 @@ class _EditCleanAreaState extends State<_EditCleanArea> {
                 child: richText,
               ),
       );
-    });
+    }),
+    );
+  }
+}
+
+/// Basisstil des Fließtexts im BEARBEITEN-Modus — eine Quelle für Textfeld,
+/// Pinsel-Ansicht und Aufgaben-Auswahl, damit der Text beim Umschalten nicht
+/// springt (Geräte-Feedback 2026-07-24).
+TextStyle _editTextStyle(BuildContext context) => DefaultTextStyle.of(context)
+    .style
+    .merge(TextStyle(fontSize: 17, height: 1.72, color: context.colors.textSoft));
+
+/// Der Strut, den ein `TextField` intern verwendet — die Nur-Text-Ansichten
+/// nutzen ihn ebenfalls, sonst wären die Zeilenhöhen minimal anders.
+StrutStyle _editStrut(TextStyle base) =>
+    StrutStyle.fromTextStyle(base, forceStrutHeight: true);
+
+/// Rahmen/Polsterung des Bearbeiten-Textfelds — als [InputDecoration], damit
+/// Textfeld UND Nur-Text-Ansichten DIESELBE Dekoration benutzen.
+InputDecoration _editFieldDecoration(BuildContext context) {
+  OutlineInputBorder border(Color c) => OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: c),
+      );
+  return InputDecoration(
+    filled: true,
+    fillColor: context.colors.inset,
+    contentPadding: const EdgeInsets.all(14),
+    border: border(context.colors.border3),
+    enabledBorder: border(context.colors.border3),
+    focusedBorder: border(context.colors.border2),
+  );
+}
+
+/// Rahmen um die Nur-Text-Ansichten (Pinsel, Aufgaben-Auswahl). Bewusst ein
+/// echter [InputDecorator] mit derselben [InputDecoration] wie das Textfeld —
+/// eine nachgebaute Container-Polsterung saß 3 px daneben (gemessen: der
+/// Dekorator rückt den Inhalt bei Outline-Rahmen zusätzlich ein), und der Text
+/// sprang beim Umschalten. So ist die Geometrie per Konstruktion gleich; einzig
+/// den Cursor-Platz ([editableCaretMargin]), den `EditableText` INTERN von der
+/// Textbreite abzieht, müssen wir hier selbst abziehen.
+class _EditTextBox extends StatelessWidget {
+  const _EditTextBox({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return InputDecorator(
+      decoration: _editFieldDecoration(context),
+      child: Padding(
+        padding: const EdgeInsets.only(right: editableCaretMargin),
+        child: SizedBox(width: double.infinity, child: child),
+      ),
+    );
   }
 }
 
@@ -492,27 +625,43 @@ class _EditCleanAreaState extends State<_EditCleanArea> {
 /// bereinigte Text mit Kategorie-Farben + Aufgaben-Unterstreichungen. Über den
 /// Text ziehen wählt EINEN zusammenhängenden Bereich (unterstrichen +
 /// Kategoriefarbe + Puls); die Sprechblase darüber zeigt NUR ✓ (den Text sieht
-/// man ja markiert). ✓ setzt die Aufgabe. Bestehende Aufgaben werden nur
-/// angezeigt (Entfernen läuft im normalen Textfeld über das System-Auswahlmenü).
+/// man ja markiert). ✓ setzt die Aufgabe. Eine BESTEHENDE Aufgabe antippen zeigt
+/// stattdessen eine ✕-Sprechblase (entfernen); nochmal antippen schließt sie.
+/// Im [deleteMode] (Sheet → „Aufgabe entfernen") pulsieren ALLE bestehenden
+/// Aufgaben und es wird nichts Neues markiert.
 class _EditTaskArea extends StatefulWidget {
   const _EditTaskArea({
     required this.draftText,
     required this.taskSpans,
     required this.wordColorOf,
     required this.activeTaskId,
+    required this.deleteMode,
     required this.pulse,
     required this.onSelectRange,
+    required this.onClearSelection,
     required this.onConfirm,
+    required this.onRemoveTask,
   });
   final String draftText;
   final List<_EditTaskSpan> taskSpans;
   final Color? Function(int wordIndex) wordColorOf;
   final String? activeTaskId;
+
+  /// Lösch-Modus: ALLE bestehenden Aufgaben pulsieren, Antippen bietet ✕ an;
+  /// es wird nichts Neues markiert. Nach dem Löschen bleibt der Modus an.
+  final bool deleteMode;
   final Animation<double> pulse;
 
   /// Zusammenhängenden Wort-Bereich [von..bis] auswählen (Ziehen/Antippen).
   final void Function(int fromWord, int toWord) onSelectRange;
+
+  /// Auswahl ganz verwerfen (letztes gewähltes Wort nochmal antippen) — der
+  /// Aufgaben-Modus bleibt dabei an.
+  final VoidCallback onClearSelection;
   final VoidCallback onConfirm;
+
+  /// Bestehende/gesetzte Aufgabe entfernen (Schlüssel = Aufgaben- oder Draft-ID).
+  final ValueChanged<String> onRemoveTask;
 
   @override
   State<_EditTaskArea> createState() => _EditTaskAreaState();
@@ -520,100 +669,138 @@ class _EditTaskArea extends StatefulWidget {
 
 class _EditTaskAreaState extends State<_EditTaskArea> {
   int? _anchorWord; // Startwort des aktuellen Ziehens
+  String? _removeKey; // angetippte bestehende Aufgabe → ✕-Sprechblase
 
   @override
   Widget build(BuildContext context) {
     final text = widget.draftText;
-    final n = text.length;
     final words = wordSpans(text);
 
-    final catColor = List<Color?>.filled(n, null);
+    // Angetippte bestehende Aufgabe: ist sie (nach dem Entfernen) weg, fällt die
+    // ✕-Sprechblase mit weg.
+    final removeKey =
+        widget.taskSpans.any((s) => s.key == _removeKey) ? _removeKey : null;
+    final marks = TextMarks(text);
     for (var i = 0; i < words.length; i++) {
-      final col = widget.wordColorOf(i);
-      if (col == null) continue;
-      for (var c = words[i].start; c < words[i].end && c < n; c++) {
-        catColor[c] = col;
-      }
+      marks.setColor(words[i].start, words[i].end, widget.wordColorOf(i));
     }
-    final underColor = List<Color?>.filled(n, null);
     final activeRanges = <({int start, int end, Color color})>[];
+    // Wörter der laufenden Auswahl — fürs „dasselbe Wort nochmal antippen".
+    final activeWords = <int>{};
     for (final s in widget.taskSpans) {
-      for (var c = s.start; c < s.end && c < n; c++) {
-        underColor[c] = s.color;
+      marks.setUnderline(s.start, s.end, s.color);
+      // Gepulst hervorgehoben: die laufende Auswahl, die angetippte Aufgabe —
+      // im Lösch-Modus ALLE (damit man sieht, was man entfernen kann).
+      if (s.active || s.key == removeKey || widget.deleteMode) {
+        activeRanges.add((start: s.start, end: s.end, color: s.color));
       }
-      if (s.active) activeRanges.add((start: s.start, end: s.end, color: s.color));
+      if (s.active) {
+        for (var k = 0; k < words.length; k++) {
+          if (words[k].start < s.end && words[k].end > s.start) {
+            activeWords.add(k);
+          }
+        }
+      }
     }
 
-    final base = DefaultTextStyle.of(context).style.merge(
-        TextStyle(fontSize: 17, height: 1.85, color: context.colors.textSoft));
-    final spans = <TextSpan>[];
-    var i = 0;
-    while (i < n) {
-      final cc = catColor[i];
-      final uc = underColor[i];
-      var j = i + 1;
-      while (j < n && catColor[j] == cc && underColor[j] == uc) {
-        j++;
-      }
-      final color = cc ?? uc;
-      spans.add(TextSpan(
-        text: text.substring(i, j),
-        style: TextStyle(
-          color: color,
-          fontWeight: color != null ? FontWeight.w600 : null,
-          decoration: uc != null ? TextDecoration.underline : null,
-          decorationColor: uc?.withValues(alpha: 0.85),
-          decorationThickness: uc != null ? 2.0 : null,
-        ),
-      ));
-      i = j;
-    }
-    if (n == 0) spans.add(const TextSpan(text: ''));
-    final root = TextSpan(style: base, children: spans);
-
+    final base = _editTextStyle(context);
     final scaler = MediaQuery.textScalerOf(context);
-    final dir = Directionality.of(context);
+    final root = marks.build(style: base);
 
-    return LayoutBuilder(builder: (context, constraints) {
-      final tp = TextPainter(text: root, textDirection: dir, textScaler: scaler)
+    return _EditTextBox(
+      child: LayoutBuilder(builder: (context, constraints) {
+      final tp = TextPainter(
+          text: root,
+          textDirection: Directionality.of(context),
+          textScaler: scaler,
+          strutStyle: _editStrut(base))
         ..layout(maxWidth: constraints.maxWidth);
 
-      int? wordAt(Offset local) {
-        final off = tp.getPositionForOffset(local).offset;
-        for (var k = 0; k < words.length; k++) {
-          if (off >= words[k].start && off < words[k].end) return k;
-        }
-        // Nächstliegendes Wort, falls zwischen Wörtern/Zeilen getroffen.
-        for (var k = words.length - 1; k >= 0; k--) {
-          if (words[k].start <= off) return k;
-        }
-        return words.isEmpty ? null : 0;
-      }
+      // Immer das nächstliegende Wort: hier wird gezogen, nicht getippt.
+      int? wordAt(Offset local) => wordIndexAt(
+          words, tp.getPositionForOffset(local).offset,
+          nearest: true);
 
-      Rect? activeRect() {
+      // Rechteck der ERSTEN ZEILE eines Bereichs — die Sprechblase sitzt mittig
+      // darüber. Wichtig: über ALLE Kästen dieser Zeile vereinigen, nicht nur
+      // `boxes.first` — eine Auswahl zerfällt in mehrere Kästen (je Stil-Wechsel,
+      // z. B. wo eine andere Kategorie beginnt), sonst zentriert die Blase über
+      // dem ersten Schnipsel statt über dem Satz (Geräte-Befund 2026-07-24).
+      Rect? rectOf(bool Function(_EditTaskSpan) test) {
         for (final s in widget.taskSpans) {
-          if (!s.active) continue;
+          if (!test(s)) continue;
           final boxes = tp.getBoxesForSelection(
               TextSelection(baseOffset: s.start, extentOffset: s.end));
-          if (boxes.isNotEmpty) return boxes.first.toRect();
+          if (boxes.isEmpty) continue;
+          var rect = boxes.first.toRect();
+          for (final b in boxes.skip(1)) {
+            final r = b.toRect();
+            // Nur dieselbe (erste) Zeile — Zeilenwechsel erkennt man am Sprung
+            // der Oberkante um mehr als eine halbe Zeilenhöhe.
+            if ((r.top - rect.top).abs() > rect.height / 2) break;
+            rect = rect.expandToInclude(r);
+          }
+          return rect;
+        }
+        return null;
+      }
+
+      // Bestehende Aufgabe unter diesem Wort (nicht die laufende Auswahl).
+      String? existingTaskAt(int wordIndex) {
+        final w = words[wordIndex];
+        for (final s in widget.taskSpans) {
+          if (!widget.deleteMode &&
+              (s.active || s.key == widget.activeTaskId)) {
+            continue;
+          }
+          if (s.start < w.end && s.end > w.start) return s.key;
         }
         return null;
       }
 
       final richText = RichText(
-          key: const ValueKey('task-select-text'),
-          text: root,
-          textScaler: scaler,
-          textDirection: dir);
+        key: const ValueKey('task-select-text'),
+        text: root,
+        textScaler: scaler,
+        strutStyle: _editStrut(base),
+        textDirection: Directionality.of(context),
+      );
 
       final gesture = GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTapUp: (d) {
           final w = wordAt(d.localPosition);
-          if (w != null) widget.onSelectRange(w, w); // ein Wort auswählen
+          if (w == null) return;
+          // Auf eine bestehende Aufgabe getippt → ✕-Sprechblase (entfernen)
+          // statt eine neue Auswahl zu starten. Nochmal antippen schließt sie
+          // wieder (Toggle).
+          final hit = existingTaskAt(w);
+          if (hit != null) {
+            setState(() => _removeKey = _removeKey == hit ? null : hit);
+            return;
+          }
+          setState(() => _removeKey = null);
+          // Im Lösch-Modus wird NICHTS Neues markiert.
+          if (widget.deleteMode) return;
+          // Dasselbe (einzige) Wort nochmal antippen = Auswahl aufheben —
+          // sonst bliebe immer ein Wort übrig, das man nicht mehr loswird.
+          if (activeWords.length == 1 && activeWords.contains(w)) {
+            widget.onClearSelection();
+            return;
+          }
+          widget.onSelectRange(w, w); // ein Wort auswählen
         },
-        onPanDown: (d) => _anchorWord = wordAt(d.localPosition),
+        // HIER NICHT `_removeKey` löschen: onPanDown feuert schon beim
+        // Fingerauflegen — also VOR onTapUp. Das machte das Umschalten der
+        // ✕-Sprechblase unmöglich (Tap räumte sie erst weg und setzte sie
+        // sofort wieder). Weg ist sie beim Ziehen (onPanStart) oder beim
+        // Antippen einer anderen Stelle (onTapUp).
+        onPanDown: (d) {
+          _anchorWord = widget.deleteMode ? null : wordAt(d.localPosition);
+        },
         onPanStart: (d) {
+          if (widget.deleteMode) return;
+          if (_removeKey != null) setState(() => _removeKey = null);
           final w = wordAt(d.localPosition);
           _anchorWord ??= w;
           if (_anchorWord != null && w != null) {
@@ -621,6 +808,7 @@ class _EditTaskAreaState extends State<_EditTaskArea> {
           }
         },
         onPanUpdate: (d) {
+          if (widget.deleteMode) return;
           final w = wordAt(d.localPosition);
           if (_anchorWord != null && w != null) {
             widget.onSelectRange(_anchorWord!, w);
@@ -640,7 +828,7 @@ class _EditTaskAreaState extends State<_EditTaskArea> {
                       ranges: activeRanges,
                       opacity: 0.14 + 0.16 * t,
                       scaler: scaler,
-                      textDirection: dir,
+                      textDirection: Directionality.of(context),
                       radius: 4,
                     ),
                     child: child,
@@ -650,9 +838,11 @@ class _EditTaskAreaState extends State<_EditTaskArea> {
               ),
       );
 
-      // ✓-Sprechblase über der aktiven Auswahl (nur der Haken — den Text sieht
-      // man ja markiert).
-      final rect = widget.activeTaskId == null ? null : activeRect();
+      // Sprechblase: ✓ über der aktiven Auswahl (Aufgabe setzen) bzw. ✕ über
+      // einer angetippten bestehenden Aufgabe (entfernen). Nur eines von beiden.
+      final Rect? rect = removeKey != null
+          ? rectOf((s) => s.key == removeKey)
+          : (widget.activeTaskId == null ? null : rectOf((s) => s.active));
       return Stack(
         clipBehavior: Clip.none,
         children: [
@@ -660,20 +850,44 @@ class _EditTaskAreaState extends State<_EditTaskArea> {
           if (rect != null)
             Positioned(
               top: rect.top - 46 >= 0 ? rect.top - 46 : rect.bottom + 8,
-              left: (rect.center.dx - 22)
-                  .clamp(0.0, (constraints.maxWidth - 44).clamp(0.0, double.infinity)),
-              child: _TaskConfirmBubble(onConfirm: widget.onConfirm),
+              // Mittig über der Auswahl (Blase ist 46 breit: 34 + 2×5 Polster + Rand).
+              left: (rect.center.dx - 23)
+                  .clamp(0.0, (constraints.maxWidth - 46).clamp(0.0, double.infinity)),
+              child: removeKey != null
+                  ? _TaskBubble(
+                      key: const ValueKey('remove-task-bubble'),
+                      icon: Icons.delete_outline_rounded,
+                      color: AppColors.coral,
+                      onTap: () {
+                        setState(() => _removeKey = null);
+                        widget.onRemoveTask(removeKey);
+                      },
+                    )
+                  : _TaskBubble(
+                      icon: Icons.check_rounded,
+                      color: context.colors.accent,
+                      onTap: widget.onConfirm,
+                    ),
             ),
         ],
       );
-    });
+    }),
+    );
   }
 }
 
-/// Sprechblase über der aktiven Auswahl: nur ✓ (Aufgabe setzen).
-class _TaskConfirmBubble extends StatelessWidget {
-  const _TaskConfirmBubble({required this.onConfirm});
-  final VoidCallback onConfirm;
+/// Sprechblase über einer Aufgaben-Stelle: EINE runde Aktion — ✓ (Auswahl als
+/// Aufgabe setzen) bzw. 🗑 (bestehende Aufgabe entfernen).
+class _TaskBubble extends StatelessWidget {
+  const _TaskBubble({
+    super.key,
+    required this.icon,
+    required this.color,
+    required this.onTap,
+  });
+  final IconData icon;
+  final Color color;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -681,7 +895,7 @@ class _TaskConfirmBubble extends StatelessWidget {
     return Material(
       type: MaterialType.transparency,
       child: GestureDetector(
-        onTap: onConfirm,
+        onTap: onTap,
         behavior: HitTestBehavior.opaque,
         child: Container(
           padding: const EdgeInsets.all(5),
@@ -699,8 +913,8 @@ class _TaskConfirmBubble extends StatelessWidget {
           ),
           child: Container(
             width: 34, height: 34,
-            decoration: BoxDecoration(color: c.accent, shape: BoxShape.circle),
-            child: Icon(Icons.check_rounded, size: 20, color: c.onAccent),
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+            child: Icon(icon, size: 20, color: c.onAccent),
           ),
         ),
       ),
@@ -721,13 +935,6 @@ class _MarkedTextController extends TextEditingController {
   /// State vor jedem Bauen live gesetzt.
   List<_EditTaskSpan> taskSpans = const [];
 
-  Color? _taskColorAt(int start, int end) {
-    for (final s in taskSpans) {
-      if (s.start < end && s.end > start) return s.color;
-    }
-    return null;
-  }
-
   @override
   TextSpan buildTextSpan({
     required BuildContext context,
@@ -735,28 +942,17 @@ class _MarkedTextController extends TextEditingController {
     required bool withComposing,
   }) {
     final t = value.text;
+    final marks = TextMarks(t);
     final words = wordSpans(t);
-    final spans = <TextSpan>[];
-    var pos = 0;
     for (var i = 0; i < words.length; i++) {
-      final w = words[i];
-      if (w.start > pos) spans.add(TextSpan(text: t.substring(pos, w.start)));
-      final color = wordColorOf(i);
-      final under = _taskColorAt(w.start, w.end);
-      spans.add(TextSpan(
-        text: t.substring(w.start, w.end),
-        style: TextStyle(
-          color: color,
-          fontWeight: color != null ? FontWeight.w600 : null,
-          decoration: under != null ? TextDecoration.underline : null,
-          decorationColor: under?.withValues(alpha: 0.85),
-          decorationThickness: under != null ? 2.0 : null,
-        ),
-      ));
-      pos = w.end;
+      marks.setColor(words[i].start, words[i].end, wordColorOf(i));
     }
-    if (pos < t.length) spans.add(TextSpan(text: t.substring(pos)));
-    return TextSpan(style: style, children: spans);
+    // Aufgaben-Unterstreichung über den GANZEN Bereich (inkl. Leerzeichen) —
+    // sonst wirkt sie wortweise zerhackt (Geräte-Feedback 2026-07-24).
+    for (final s in taskSpans) {
+      marks.setUnderline(s.start, s.end, s.color);
+    }
+    return marks.build(style: style);
   }
 }
 
@@ -852,10 +1048,15 @@ class _CategoryPicker extends StatelessWidget {
     required this.title,
     required this.subtitle,
     required this.categories,
+    this.trailingAction,
   });
   final String title;
   final String subtitle;
   final List<Category> categories;
+
+  /// Optionale Aktion rechts oben (im Aufgaben-Sheet: „Aufgabe entfernen" →
+  /// Lösch-Modus). Poppt mit [kDeleteTasks].
+  final String? trailingAction;
 
   @override
   Widget build(BuildContext context) {
@@ -873,8 +1074,36 @@ class _CategoryPicker extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 16),
-            Text(title,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600, color: context.colors.text)),
+            Row(children: [
+              Expanded(
+                child: Text(title,
+                    style: TextStyle(
+                        fontSize: 18, fontWeight: FontWeight.w600, color: context.colors.text)),
+              ),
+              // Rechts oben: in den Lösch-Modus wechseln (bestehende Aufgaben).
+              if (trailingAction case final action?)
+                PressableScale(
+                  onTap: () => Navigator.of(context).pop(kDeleteTasks),
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    decoration: BoxDecoration(
+                      color: context.colors.coralSurf,
+                      border: Border.all(color: context.colors.coralBorder),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Row(mainAxisSize: MainAxisSize.min, children: [
+                      const Icon(Icons.delete_outline_rounded,
+                          size: 15, color: AppColors.coral),
+                      const SizedBox(width: 5),
+                      Text(action,
+                          style: const TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.coral)),
+                    ]),
+                  ),
+                ),
+            ]),
             const SizedBox(height: 3),
             Text(subtitle,
                 maxLines: 2, overflow: TextOverflow.ellipsis,
