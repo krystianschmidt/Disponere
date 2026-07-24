@@ -23,6 +23,25 @@ List<WordSpan> wordSpans(String text) {
   return out;
 }
 
+/// Wort-Index an einer Zeichen-Position — die Pointer→Wort-Zuordnung der
+/// Markier-Flächen (Pinsel wie Aufgaben-Auswahl).
+///
+/// [nearest] = für das ZIEHEN: liegt die Position auf einem Leerzeichen oder
+/// hinter dem Zeilenende, gilt das zuletzt begonnene Wort. Ohne das fiele die
+/// Auswahl beim Überstreichen einer Lücke kurz zurück und die Markierung
+/// flatterte (Geräte-Befund 2026-07-24). Beim ANTIPPEN bleibt es exakt
+/// (`nearest: false` → null, es passiert nichts).
+int? wordIndexAt(List<WordSpan> words, int charOffset, {bool nearest = false}) {
+  for (var i = 0; i < words.length; i++) {
+    if (charOffset >= words[i].start && charOffset < words[i].end) return i;
+  }
+  if (!nearest) return null;
+  for (var i = words.length - 1; i >= 0; i--) {
+    if (words[i].start <= charOffset) return i;
+  }
+  return words.isEmpty ? null : 0;
+}
+
 /// Statements → Wort-Marks: welche Wort-Indizes gehören zu welcher Kategorie.
 /// Nutzt dasselbe Cursor-Matching wie die Anzeige (Duplikate treffen ihr
 /// jeweiliges Vorkommen). Ein Wort zählt als markiert, wenn es sich mit dem

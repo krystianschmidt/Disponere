@@ -367,6 +367,11 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
         language: recording.language,
         recordingId: recording.id,
         savedRecordingId: recording.id,
+        // Aufnahmezeit MITGEBEN, sonst hat die Karte keine Zeit und rutscht
+        // beim App-Neustart ans Ende — die Reihenfolge der Karten änderte sich
+        // dadurch gegenüber vor dem Schließen (Geräte-Befund 2026-07-24).
+        runRecordingId: recording.id,
+        runCreatedAt: recording.createdAt,
       ),
     ]);
     unawaited(_hydrateReadyJob(id, recording.id));

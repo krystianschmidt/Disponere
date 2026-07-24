@@ -1,5 +1,7 @@
 import 'dart:ui' as ui;
+
 import 'package:disponere/core/theme/app_palette.dart';
+import 'package:disponere/core/text/rich_marks.dart';
 
 import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/identity/user_identity.dart';
@@ -99,6 +101,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   // Textfeld) beim Öffnen der Tastatur aus dem Baum entfernt und die Tastatur
   // schlösse sofort wieder (man könnte den Titel gar nicht editieren).
   bool _titleEditing = false;
+  // Im Fließtext ist gerade Text ausgewählt (Kopieren/Ausschneiden). Dann darf
+  // das Chrome NICHT einklappen — sonst rutscht der Text mitten in der Geste
+  // nach oben und man markiert eine andere Zeile.
+  bool _textSelectionActive = false;
   // Läuft gerade eine Generierung (Titel ODER Zusammenfassung)? Dann ist
   // „Fertig" gesperrt (committen darf erst nach Abschluss).
   bool get _generating => _regenBusy || _titleRegenBusy;
@@ -144,6 +150,14 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
 
   Category? _catFor(String? id) =>
       _categories.where((c) => c.id == id).firstOrNull;
+
+  /// Gespeicherte Aufgaben DIESER Notiz — der Draft braucht sie auch in
+  /// Callbacks (Überschneidungen, Tag-Sperre), wo kein `ref.watch` läuft; der
+  /// Build liest dieselbe Liste beobachtend.
+  List<Task> _tasksOfEntry() => [
+        for (final t in ref.read(tasksProvider).valueOrNull ?? const <Task>[])
+          if (t.recordingId == widget.recordingId) t
+      ];
 
   // Distinkte Kategorien des Eintrags (in Statement-Reihenfolge) — für Markdown.
   List<Category> _entryCategories() {
@@ -414,6 +428,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   void _toggleBrush(String catId) {
     setState(() {
       if (_draft.toggleBrush(catId)) _tab = _Tab.clean;
+      // Pinsel gewechselt/abgewählt → eine leer gewordene Kategorie (komplett
+      // übermalt) verliert jetzt ihren Tag.
+      _draft.pruneEmptyTags();
     });
   }
 
@@ -427,13 +444,44 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       if (t != _Tab.clean) {
         _highlightCatId = null;
         _draft.brushCatId = null;
-        if (_draft.taskMode) _draft.exitTaskMode();
+        // Beide Aufgaben-Modi (Hinzufügen UND Löschen) beenden — sonst käme man
+        // aus einem anderen Tab in einen Modus zurück, den man nicht mehr sieht.
+        _draft.exitTaskMode();
       }
     });
   }
 
   void _setWordMark(int wordIndex, {required bool add}) {
     setState(() => _draft.setWordMark(wordIndex, add: add));
+  }
+
+  // Wisch-Auswahl zurückgezogen: das verlassene Wort bekommt seine ursprüngliche
+  // Kategorie zurück (nicht bloß „unmarkiert" — sonst verlöre ein versehentlich
+  // überstrichenes Wort seine alte Farbe).
+  void _restoreWordCat(int wordIndex, String? catId) {
+    setState(() => _draft.restoreWordCat(wordIndex, catId));
+  }
+
+  // Strich zu Ende: jetzt (nicht pro Wort) leere Tags aufräumen.
+  void _onStrokeEnd() {
+    setState(() => _draft.pruneEmptyTags());
+  }
+
+  // Der Pinsel hat eine Aufgaben-Stelle berührt — die ist gesperrt (die Aufgabe
+  // behält die Kategorie ihres Textes). Einmal pro Strich erklären.
+  bool _lockHintActive = false;
+  void _showTaskLockedHint() {
+    if (_lockHintActive) return;
+    _lockHintActive = true;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(
+          content: Text(AppLocalizations.of(context)!.taskLockedHint),
+          duration: const Duration(seconds: 2),
+        ))
+        .closed
+        .then((_) {
+      if (mounted) _lockHintActive = false;
+    });
   }
 
   bool _isWordMarked(int wordIndex) => _draft.isWordMarked(wordIndex);
@@ -503,9 +551,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   }
 
   // Tag im Edit-Modus entfernen (×) — nimmt Kategorie + ihre Marks (+ pendente
-  // neue Aufgaben derselben Kategorie) aus dem Draft.
+  // neue Aufgaben derselben Kategorie) aus dem Draft. Hängt eine GESPEICHERTE
+  // Aufgabe an der Kategorie, ist das gesperrt (sonst bliebe sie ohne Tag
+  // unterstrichen zurück) — dann erst die Aufgabe entfernen.
   void _removeDraftTag(String catId) {
-    setState(() => _draft.removeDraftTag(catId));
+    if (!_draft.removeDraftTag(catId, existing: _tasksOfEntry())) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text(AppLocalizations.of(context)!.tagLockedByTaskHint),
+        duration: const Duration(seconds: 3),
+      ));
+      return;
+    }
+    setState(() {});
   }
 
   // „+ Kategorie": noch nicht verwendete Kategorie als Tag aufnehmen und direkt
@@ -558,27 +615,28 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   // „+ Aufgabe" (Toggle): an → kurzes Kategorie-Menü + Auswahl-Modus; aus →
   // abbrechen (aktive Auswahl verwerfen), zurück zum normalen Textfeld.
   Future<void> _onAddTaskChip() async {
-    if (_draft.taskMode) {
+    // Chip erneut antippen = raus (aus Hinzufügen ODER Löschen).
+    if (_draft.taskMode || _draft.taskDeleteMode) {
       setState(() => _draft.exitTaskMode());
       return;
     }
-    final cat = await _pickTaskCategory();
-    if (cat == null || !mounted) return;
+    final picked = await _pickTaskAction();
+    if (picked == null || !mounted) return;
     setState(() {
-      _draft.enterTaskMode(cat.id);
+      if (picked == kDeleteTasks) {
+        _draft.enterTaskDeleteMode();
+      } else if (picked is Category) {
+        _draft.enterTaskMode(picked.id);
+      }
       _highlightCatId = null;
       _tab = _Tab.clean;
     });
   }
 
-  // Kategorie der neuen Aufgabe wechseln (recolort eine laufende Auswahl).
-  Future<void> _changeTaskCat() async {
-    final cat = await _pickTaskCategory();
-    if (cat == null || !mounted) return;
-    setState(() => _draft.changeTaskCat(cat.id));
-  }
-
-  Future<Category?> _pickTaskCategory() => showModalBottomSheet<Category>(
+  /// Aufgaben-Sheet: Kategorie wählen (→ neue Aufgabe markieren) ODER rechts
+  /// oben „Aufgabe entfernen" (→ Lösch-Modus). Kategorie wechseln = Chip aus
+  /// und wieder an.
+  Future<Object?> _pickTaskAction() => showModalBottomSheet<Object>(
         context: context,
         backgroundColor: context.colors.inset,
         shape: const RoundedRectangleBorder(
@@ -588,21 +646,67 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
           title: AppLocalizations.of(context)!.addTaskCatTitle,
           subtitle: AppLocalizations.of(context)!.addTaskCatSubtitle,
           categories: _categories,
+          trailingAction: AppLocalizations.of(context)!.removeTaskAction,
         ),
       );
 
+  // Eine Textstelle trägt genau EINE Aufgabe: die Auswahl stoppt vor einer
+  // bestehenden, statt sie zu überschreiben — mit kurzer Erklärung. Die
+  // gesperrten Wörter kommen aus dem letzten Build (`_lockedTaskWords`) statt
+  // sie pro Zeigerbewegung neu über den ganzen Text zu suchen.
   void _selectTaskRange(int fromWord, int toWord) {
-    setState(() => _draft.selectTaskRange(fromWord, toWord));
+    late final bool ok;
+    setState(() {
+      ok = _draft.selectTaskRange(fromWord, toWord,
+          locked: _lockedTaskWords);
+    });
+    if (!ok) _showTaskLockedHint();
+  }
+
+  /// Aktive Auswahl komplett verwerfen — der Aufgaben-Modus BLEIBT an (man will
+  /// meist gleich neu markieren). Auslöser: das einzige gewählte Wort nochmal
+  /// antippen oder daneben tippen.
+  void _clearTaskSelection() {
+    if (_draft.activeTaskId == null) return;
+    setState(() => _draft.discardActiveTask());
   }
 
   // ✓ : aktive Auswahl als gesetzte Draft-Aufgabe übernehmen und Modus verlassen.
   void _confirmActiveTask() {
-    setState(() => _draft.confirmActiveTask());
+    setState(_draft.confirmActiveTask);
   }
 
-  // Aufgabe entfernen (System-Auswahlmenü im Textfeld). Kategorie-Textstelle bleibt.
+  // Aufgabe entfernen (Antippen im Aufgaben-Modus → ✕-Sprechblase).
+  // Die Kategorie-Textstelle bleibt bestehen.
   void _removeTaskByKey(String key) {
     setState(() => _draft.removeTaskByKey(key));
+  }
+
+  /// Tippen NEBEN den Inhalt (freie Fläche): hebt jede aktive Markierung auf —
+  /// Kategorie-Hervorhebung (Anzeige), Pinsel und laufende Aufgaben-Auswahl
+  /// (Bearbeiten) sowie die Text-/Tastatur-Auswahl. Läuft als äußerer Tap: die
+  /// inneren Gesten (Text, Tags, Buttons) gewinnen die Arena zuerst, hier landet
+  /// nur, was daneben getippt wurde.
+  void _onOutsideTap() {
+    final hadSelection = _highlightCatId != null ||
+        (_editMode &&
+            (_brushCatId != null ||
+                _draft.activeTaskId != null ||
+                _draft.taskDeleteMode));
+    FocusManager.instance.primaryFocus?.unfocus();
+    if (!hadSelection) return;
+    setState(() {
+      _highlightCatId = null;
+      if (_editMode) {
+        _draft.brushCatId = null;
+        // Im Hinzufügen-Modus nur die laufende AUSWAHL verwerfen — der Modus
+        // bleibt an (sonst fliegt man beim Danebentippen ganz heraus). Aus dem
+        // LÖSCH-Modus kommt man per Danebentippen dagegen heraus.
+        _draft.discardActiveTask();
+        if (_draft.taskDeleteMode) _draft.exitTaskMode();
+        _draft.pruneEmptyTags();
+      }
+    });
   }
 
   // Farbe eines Aufgaben-Markers (EditDraft liefert nur Kategorie-IDs auf).
@@ -612,6 +716,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   }
 
   // Aufgaben-Marken (Char-Bereiche) für Anzeige/Entfernen — Farben aufgelöst.
+  // Einmal pro Build (nicht je Teil-Widget), s. [_taskSpans].
   List<_EditTaskSpan> _editTaskSpans(List<Task> existing) => [
         for (final s in _draft.taskSpans(existing))
           _EditTaskSpan(
@@ -621,6 +726,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
               key: s.key,
               active: s.active),
       ];
+
+  // Ergebnis des letzten Builds: Aufgaben-Marken + die daraus gesperrten Wörter.
+  // Beides ist pro Build konstant; die Gesten-Callbacks (Wischen!) lesen es,
+  // statt es je Bewegung neu über den ganzen Text zu berechnen.
+  List<_EditTaskSpan> _taskSpans = const [];
+  Set<int> _lockedTaskWords = const {};
 
   Future<void> _confirmDelete() async {
     final ok = await showDialog<bool>(
@@ -674,18 +785,29 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       for (final t in ref.watch(tasksProvider).valueOrNull ?? const <Task>[])
         if (t.recordingId == rec.id) t
     ];
+    // Aufgaben-Marken + gesperrte Wörter EINMAL je Build (die Gesten-Callbacks
+    // lesen sie danach, statt sie je Bewegung neu zu berechnen).
+    _taskSpans = _editMode ? _editTaskSpans(recTasks) : const [];
+    _lockedTaskWords =
+        _editMode ? _draft.lockedTaskWords(recTasks) : const {};
     final locale = Localizations.localeOf(context).languageCode;
     final time = timeHm(rec.createdAt, locale);
     final date =
         '${rec.createdAt.day}. ${monthShort(rec.createdAt, locale)} ${rec.createdAt.year}';
     // Freies Text-Tippen = Edit-Modus ohne Pinsel; bei offener Tastatur klappt
     // das obere Chrome ein, damit das Textfeld die volle Höhe bekommt.
-    final typingText =
-        _editMode && _brushCatId == null && !_taskMode && _tab == _Tab.clean;
+    final typingText = _editMode &&
+        _brushCatId == null &&
+        !_taskMode &&
+        !_draft.taskDeleteMode &&
+        _tab == _Tab.clean;
     final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     // Beim Titel-Tippen NICHT einklappen (sonst verschwindet das Titel-Textfeld
     // beim Öffnen der Tastatur und der Fokus geht sofort verloren).
-    final collapseChrome = typingText && keyboardOpen && !_titleEditing;
+    final collapseChrome = typingText &&
+        keyboardOpen &&
+        !_titleEditing &&
+        !_textSelectionActive;
 
     return PopScope(
       // System-Back im Edit-Modus: Draft verwerfen (mit Rückfrage) statt
@@ -694,7 +816,11 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _leaveEditMode();
       },
-      child: Padding(
+      child: GestureDetector(
+        // „Rausklicken" hebt Markierungen auf (s. [_onOutsideTap]).
+        behavior: HitTestBehavior.opaque,
+        onTap: _onOutsideTap,
+        child: Padding(
       padding: const EdgeInsets.fromLTRB(22, 6, 22, 20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -820,6 +946,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                 brushCatId: _brushCatId,
                 pulse: _pulseCtrl,
                 taskMode: _taskMode,
+                taskDeleteMode: _draft.taskDeleteMode,
+                // Aufgaben-Chip pulsiert in der Farbe der gewählten Kategorie
+                // (ersetzt die frühere Hinweiszeile darunter).
+                taskColor: _taskMode ? _taskColor(_taskDraftCat) : null,
                 onTapTag: _toggleBrush,
                 onRemoveTag: _removeDraftTag,
                 onAddTag: _addDraftTag,
@@ -833,14 +963,6 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                 pulse: _pulseCtrl,
                 onTap: _toggleHighlight,
               ),
-            if (_editMode) ...[
-              const SizedBox(height: 8),
-              // Kompakter Hinweis direkt unter den Tags (früher großes Banner).
-              _taskMode
-                  ? _TaskEditHint(
-                      cat: _catFor(_taskDraftCat), onChangeCat: _changeTaskCat)
-                  : _EditHint(brushCat: _catFor(_brushCatId)),
-            ],
             const SizedBox(height: 20),
           ],
           _TabBar(selected: _tab, onTab: _onTab),
@@ -863,29 +985,55 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
                         onRegenerate: _regenerateSummary,
                       )
                     : _SummaryView(summary: rec.summary, catFor: _catFor),
+                // Bearbeiten: der Hinweis sitzt HIER — an derselben Stelle, an
+                // der die Ansicht ihre „Fließtext / Markdown"-Zeile hat. So ist
+                // der Block über den Tabs in beiden Modi gleich hoch und der
+                // Text springt beim Umschalten nicht (Geräte-Feedback).
                 _Tab.clean => _editMode
-                    ? (_taskMode
-                        ? _EditTaskArea(
-                            draftText: _draftText,
-                            taskSpans: _editTaskSpans(recTasks),
-                            wordColorOf: _draftWordColor,
-                            activeTaskId: _activeTaskId,
-                            pulse: _pulseCtrl,
-                            onSelectRange: _selectTaskRange,
-                            onConfirm: _confirmActiveTask,
-                          )
-                        : _EditCleanArea(
-                            draftText: _draftText,
-                            brushCatId: _brushCatId,
-                            catFor: _catFor,
-                            isMarked: _isWordMarked,
-                            wordColorOf: _draftWordColor,
-                            onSetWord: _setWordMark,
-                            onTextChanged: _onDraftTextChanged,
-                            pulse: _pulseCtrl,
-                            taskSpans: _editTaskSpans(recTasks),
-                            onRemoveTask: _removeTaskByKey,
-                          ))
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          _EditHint(
+                              brushCat: _catFor(_brushCatId),
+                              taskMode: _taskMode,
+                              taskDeleteMode: _draft.taskDeleteMode),
+                          const SizedBox(height: 13),
+                          if (_taskMode || _draft.taskDeleteMode)
+                            _EditTaskArea(
+                              draftText: _draftText,
+                              taskSpans: _taskSpans,
+                              wordColorOf: _draftWordColor,
+                              activeTaskId: _activeTaskId,
+                              deleteMode: _draft.taskDeleteMode,
+                              pulse: _pulseCtrl,
+                              onSelectRange: _selectTaskRange,
+                              onClearSelection: _clearTaskSelection,
+                              onConfirm: _confirmActiveTask,
+                              onRemoveTask: _removeTaskByKey,
+                            )
+                          else
+                            _EditCleanArea(
+                              draftText: _draftText,
+                              brushCatId: _brushCatId,
+                              catFor: _catFor,
+                              isMarked: _isWordMarked,
+                              wordColorOf: _draftWordColor,
+                              wordCatIdOf: _draftWordCatId,
+                              onSetWord: _setWordMark,
+                              onRestoreWord: _restoreWordCat,
+                              onStrokeEnd: _onStrokeEnd,
+                              onBlockedByTask: _showTaskLockedHint,
+                              onSelectionActive: (active) {
+                                if (_textSelectionActive == active) return;
+                                setState(() => _textSelectionActive = active);
+                              },
+                              onTextChanged: _onDraftTextChanged,
+                              pulse: _pulseCtrl,
+                              taskSpans: _taskSpans,
+                              lockedWords: _lockedTaskWords,
+                            ),
+                        ],
+                      )
                     : _CleanTab(
                         text: rec.cleanedText ?? rec.rawTranscript,
                         statements: _statements,
@@ -910,6 +1058,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
             ),
           ),
         ],
+      ),
       ),
       ),
     );

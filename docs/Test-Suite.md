@@ -20,6 +20,19 @@ Einordnung **und** Halluzinationen — auf dem PC.
 - `test/classifier/…` — Gold-Set gegen den Keyword-Fake.
 - `test/cleanup/extract_tasks_test.dart` — Hybrid-Aufgaben-Erkennung: deterministischer Marker-Vorfilter (`taskCandidateIndices`) + binäre Modell-Antwort (`isTaskAnswer`, 1/0). (Die alte rein-deutsche Regex `task_extraction.dart` samt Test wurde `.78` entfernt.)
 - `test/cleanup/cleanup_text_test.dart` — Textnachbearbeitung: Anmerkungen/Zögerlaute (ähm/öhm/hm) raus, Mojibake-Reparatur, Deutsch-Guard.
+- **Bearbeiten-Modus & Aufgaben** (der Teil mit den meisten Randbedingungen):
+  - `test/features/edit_draft_test.dart` — die **reine** Draft-Logik ([EditDraft](../lib/features/journal/edit_draft.dart)):
+    Wort-Marks (eine Farbe pro Wort, Übermalen **und Zurückholen**), Aufgaben-Auswahl
+    (zusammenhängend, Sperre vor bestehenden Aufgaben, Abbrechen stellt den Vorzustand her),
+    Tag-Sperre, Text-Remap, Commit-Datenbau + **Randfälle** (Modus-Wechsel, leerer Text,
+    veraltete Wort-Indizes nach Textänderung).
+  - `test/features/detail_task_edit_test.dart` — Aufgaben am Widget: Hinzufügen (markieren → ✓),
+    ✕-Sprechblase (öffnen/schließen), **Lösch-Modus** (Sheet → antippen → ✕, Modus bleibt),
+    Sperren mit Hinweis, **Verwerfen darf nichts löschen/anlegen**.
+  - `test/features/detail_edit_layout_test.dart` — **misst** die Textfläche in Textfeld,
+    Pinsel-Ansicht und Aufgaben-Auswahl: identisch (sonst bricht der Text beim Umschalten neu um).
+  - `test/core/{word_marks,task_marks,rich_marks}_test.dart` — die puren Helfer darunter
+    (Wort-Zuordnung, Aufgaben-Anker/Sperrwörter, Span-Aufbau).
 
 **PC-Real (`python scratchpad/real_suite.py`):**
 - **Teil A** (`--gold`, nur e5, schnell): **65 gelabelte Sätze (inkl. schwerer Alltagsformulierungen + Sätze aus echten Geräte-Aufnahmen) + 29 Neutralfälle** (inkl. 4 Anker gegen Geräte-Finanzen-Drift) mit dem echten e5-Modell → Trefferquote + Neutral-Ablehnung. Stand: **63/65 (96,9 %) / 29/29 (100 %)** (Ziel 85 % / 100 %). Tuning: Prototypen bzw. Margen in `e5_classifier.py` (SYNC `category.dart`) → `--gold` neu. **Immer messen.** Sicherer Marge-Hebel = per-Kategorie (`kFinanzenNeutralMargin` 0,009); **Prototypen NICHT „boosten"** (globaler Attraktor → Geräte-Whack-a-mole).

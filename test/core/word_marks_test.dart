@@ -6,6 +6,27 @@ import 'package:disponere/core/text/word_marks.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  group('wordIndexAt (Pointer → Wort)', () {
+    final words = wordSpans('Heute war Büro');
+
+    test('exakter Treffer im Wort', () {
+      expect(wordIndexAt(words, 0), 0);
+      expect(wordIndexAt(words, 7), 1); // in „war"
+      expect(wordIndexAt(words, 12), 2);
+    });
+
+    test('Leerzeichen: exakt = kein Wort, nearest = das davor', () {
+      final gap = words[0].end; // Leerzeichen nach „Heute"
+      expect(wordIndexAt(words, gap), isNull);
+      expect(wordIndexAt(words, gap, nearest: true), 0);
+    });
+
+    test('vor dem ersten Wort / leerer Text', () {
+      expect(wordIndexAt(words, -1, nearest: true), 0);
+      expect(wordIndexAt(const [], 5, nearest: true), isNull);
+    });
+  });
+
   const text = 'Heute war ich im Büro. Danach war ich noch joggen.';
   // Wörter:      0     1   2   3  4     5      6   7   8    9
 
