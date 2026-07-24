@@ -1,23 +1,34 @@
 # TLS + Routing (optional). Caddy holt automatisch Let's-Encrypt-Zertifikate
-# für {$SYNC_DOMAIN}. Ein Host, drei Dienste per Subpfad:
-#   /auth/*      → GoTrue   (Magic-Link, JWT)
-#   /rest/*      → PostgREST (Upload/CRUD)
-#   /powersync/* → PowerSync (Download-Stream, WebSocket)
+# für {$SYNC_DOMAIN}.
+#
+# WICHTIG — die Pfade folgen der SUPABASE-KONVENTION, weil der Flutter-Client
+# (supabase_flutter) seine URLs selbst zusammenbaut:
+#   <SUPABASE_URL>/auth/v1/...  → GoTrue     (Magic-Link, Token)
+#   <SUPABASE_URL>/rest/v1/...  → PostgREST  (Upload/CRUD)
+# `handle_path` STRIPPT das jeweilige Präfix, sodass GoTrue `/magiclink` bzw.
+# `/token` und PostgREST `/recordings` sieht — genau wie hinter Supabases Kong.
+# (Ein Routing auf nur `/auth/*` wäre falsch: `/auth/v1/token` käme als
+# `/v1/token` an und liefe in einen 404.)
+#
+#   /powersync/*  → PowerSync-Service (Sync-Stream)
 #
 # Wer schon einen Reverse-Proxy betreibt (Traefik / Nginx Proxy Manager /
-# Cloudflare Tunnel), lässt den proxy-Service weg und routet dort auf die
-# Container-Ports auth:9999, rest:3000, powersync:8080.
+# Cloudflare Tunnel), lässt den proxy-Service weg und bildet DIESELBEN Pfade
+# dort auf auth:9999, rest:3000, powersync:8080 ab (inkl. Präfix-Strip).
 
 {$SYNC_DOMAIN} {
-	handle_path /auth/* {
+	handle_path /auth/v1/* {
 		reverse_proxy auth:9999
 	}
-	handle_path /rest/* {
+	handle_path /rest/v1/* {
 		reverse_proxy rest:3000
 	}
 	handle_path /powersync/* {
-		# PowerSync nutzt WebSockets — Caddy reverse_proxy leitet sie transparent.
-		reverse_proxy powersync:8080
+		# PowerSync nutzt langlebige Streams/WebSockets — Caddy leitet sie
+		# transparent; großzügige Timeouts, damit der Sync nicht abreißt.
+		reverse_proxy powersync:8080 {
+			flush_interval -1
+		}
 	}
 	handle {
 		respond "Disponere sync backend" 200
