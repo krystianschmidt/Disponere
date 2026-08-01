@@ -6,10 +6,13 @@ import 'package:disponere/core/di/providers.dart';
 import 'package:disponere/core/identity/user_identity.dart';
 import 'package:disponere/core/lang/language_controller.dart';
 import 'package:disponere/core/recovery/recovery_service.dart';
+import 'package:disponere/core/result.dart';
+import 'package:disponere/core/share/markdown_share.dart';
 import 'package:disponere/core/theme/app_colors.dart';
 import 'package:disponere/data/classifier/embedding_classifier.dart';
 import 'package:disponere/data/cleanup/gemma_cleanup_service.dart';
 import 'package:disponere/data/transcription/sherpa_transcription_service.dart';
+import 'package:disponere/domain/services/journal_repository.dart';
 import 'package:disponere/features/onboarding/onboarding_screen.dart';
 import 'package:disponere/features/onboarding/onboarding_store.dart';
 import 'package:disponere/features/shell/shell_screen.dart';
@@ -22,6 +25,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 // Durchlauf ohne Download-UI.
 
 enum _Ms { idle, downloading, done }
+
+/// Verpflichtende, idempotente Persistenzschritte vor jeder Modellprüfung und
+/// Navigation. `Err` wird bewusst in den einen Bootstrap-Fehlerkanal gehoben.
+Future<void> performRequiredBootstrapWrites({
+  required JournalRepository repository,
+  required String userId,
+  required String seedLanguage,
+}) async {
+  final migration = await repository.migrateLocalUserId(to: userId);
+  if (migration.isErr) throw migration.error;
+  final seed = await repository.seedDefaultCategories(
+    userId,
+    language: seedLanguage,
+  );
+  if (seed.isErr) throw seed.error;
+}
 
 class BootstrapScreen extends ConsumerStatefulWidget {
   const BootstrapScreen({super.key});
@@ -46,6 +65,9 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
 
   Future<void> _run() async {
     try {
+      // Nur der app-eigene Export-Unterordner wird bereinigt. Dies läuft vor
+      // jeder Navigation und bleibt bei Dateisystemfehlern best-effort.
+      await cleanupStaleMarkdownExports();
       // Warte auf verschlüsselte DB, seede Default-Kategorien (idempotent).
       // SEED-Sprache: beim allerersten Start = aktuelle Sprach-Einstellung,
       // danach fest persistiert — ein späterer Sprachwechsel fasst die
@@ -65,10 +87,11 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
       // ein zweites Kategorie-Set an (die alten unter 'local' blieben verwaist).
       // Idempotent: nach dem Umschreiben ist es ein No-op.
       final userId = ref.read(currentUserIdProvider);
-      await ref.read(repositoryProvider).migrateLocalUserId(to: userId);
-      await ref
-          .read(repositoryProvider)
-          .seedDefaultCategories(userId, language: seedLang);
+      await performRequiredBootstrapWrites(
+        repository: ref.read(repositoryProvider),
+        userId: userId,
+        seedLanguage: seedLang,
+      );
 
       // Transiente Instanzen nur für Verfügbarkeits-Check / Download —
       // der Riverpod-Singleton bleibt unberührt; er initialisiert Session
@@ -88,11 +111,13 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
 
       // Alte Modell-Varianten aufräumen (nach einem Modellwechsel bleiben sonst
       // GB an ungenutzten Dateien liegen) — best-effort, blockiert den Start nicht.
-      unawaited(Future.wait([
-        stt.cleanupOldModels(),
-        clf.cleanupOldModels(),
-        cl.cleanupOldModels(),
-      ]));
+      unawaited(
+        Future.wait([
+          stt.cleanupOldModels(),
+          clf.cleanupOldModels(),
+          cl.cleanupOldModels(),
+        ]),
+      );
 
       if (whisperOk && e5Ok && qwenOk) {
         await _go();
@@ -124,7 +149,10 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
       }
 
       if (!qwenOk) {
-        setState(() { _qwen = _Ms.downloading; _qwenProgress = 0; });
+        setState(() {
+          _qwen = _Ms.downloading;
+          _qwenProgress = 0;
+        });
         await cl.downloadIfNeeded(
           onProgress: (p) {
             if (mounted) setState(() => _qwenProgress = p / 100.0);
@@ -151,25 +179,39 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
         ref.read(repositoryProvider),
         ref.read(activeJobProvider.notifier),
       ).recover(userId: ref.read(currentUserIdProvider));
-    } catch (_) {/* Recovery darf den Start nie verhindern */}
+    } catch (_) {
+      /* Recovery darf den Start nie verhindern */
+    }
     if (!mounted) return;
     // NavigatorState vorab greifen — bleibt über Async-Grenzen/pushReplacement gültig.
     final nav = Navigator.of(context);
     final seen = await OnboardingStore().seen();
     if (!mounted) return;
     if (seen) {
-      unawaited(nav.pushReplacement(
-          MaterialPageRoute<void>(builder: (_) => const ShellScreen())));
+      unawaited(
+        nav.pushReplacement(
+          MaterialPageRoute<void>(builder: (_) => const ShellScreen()),
+        ),
+      );
       return;
     }
     // Erststart → Einführung, danach Shell (+ „gesehen" merken).
-    unawaited(nav.pushReplacement(MaterialPageRoute<void>(
-      builder: (_) => OnboardingScreen(onDone: () async {
-        await OnboardingStore().markSeen();
-        unawaited(nav.pushReplacement(
-            MaterialPageRoute<void>(builder: (_) => const ShellScreen())));
-      }),
-    )));
+    unawaited(
+      nav.pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => OnboardingScreen(
+            onDone: () async {
+              await OnboardingStore().markSeen();
+              unawaited(
+                nav.pushReplacement(
+                  MaterialPageRoute<void>(builder: (_) => const ShellScreen()),
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -178,7 +220,10 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
       return _ErrorView(
         error: _error.toString(),
         onRetry: () {
-          setState(() { _error = null; _showCards = false; });
+          setState(() {
+            _error = null;
+            _showCards = false;
+          });
           _run();
         },
       );
@@ -196,15 +241,20 @@ class _BootstrapScreenState extends ConsumerState<BootstrapScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('Disponere',
-                  style: TextStyle(
-                      fontSize: 28,
-                      fontWeight: FontWeight.w700,
-                      color: context.colors.text,
-                      letterSpacing: -0.5)),
+              Text(
+                'Disponere',
+                style: TextStyle(
+                  fontSize: 28,
+                  fontWeight: FontWeight.w700,
+                  color: context.colors.text,
+                  letterSpacing: -0.5,
+                ),
+              ),
               const SizedBox(height: 6),
-              Text(AppLocalizations.of(context)!.setupSubtitle,
-                  style: TextStyle(fontSize: 14, color: context.colors.textMut)),
+              Text(
+                AppLocalizations.of(context)!.setupSubtitle,
+                style: TextStyle(fontSize: 14, color: context.colors.textMut),
+              ),
               const SizedBox(height: 36),
               _ModelCard(
                 icon: Icons.mic_rounded,
@@ -289,18 +339,23 @@ class _ModelCard extends StatelessWidget {
               Icon(icon, size: 18, color: context.colors.accent),
               const SizedBox(width: 10),
               Expanded(
-                child: Text(title,
-                    style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: context.colors.text)),
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.text,
+                  ),
+                ),
               ),
               _StatusBadge(status: status, progress: progress),
             ],
           ),
           const SizedBox(height: 4),
-          Text(subtitle,
-              style: TextStyle(fontSize: 12, color: context.colors.textDim)),
+          Text(
+            subtitle,
+            style: TextStyle(fontSize: 12, color: context.colors.textDim),
+          ),
           if (status == _Ms.downloading) ...[
             const SizedBox(height: 12),
             ClipRRect(
@@ -327,25 +382,39 @@ class _StatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return switch (status) {
-      _Ms.done => Icon(Icons.check_circle_rounded,
-          size: 20, color: AppColors.offlineGreen),
-      _Ms.downloading => Row(mainAxisSize: MainAxisSize.min, children: [
+      _Ms.done => Icon(
+        Icons.check_circle_rounded,
+        size: 20,
+        color: AppColors.offlineGreen,
+      ),
+      _Ms.downloading => Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
           if (progress != null && progress! > 0)
-            Text('${(progress! * 100).round()} %',
-                style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                    color: context.colors.accent)),
+            Text(
+              '${(progress! * 100).round()} %',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: context.colors.accent,
+              ),
+            ),
           const SizedBox(width: 8),
           SizedBox(
             width: 16,
             height: 16,
             child: CircularProgressIndicator(
-                strokeWidth: 2, color: context.colors.accent),
+              strokeWidth: 2,
+              color: context.colors.accent,
+            ),
           ),
-        ]),
-      _Ms.idle => Icon(Icons.radio_button_unchecked_rounded,
-          size: 20, color: context.colors.textFaint),
+        ],
+      ),
+      _Ms.idle => Icon(
+        Icons.radio_button_unchecked_rounded,
+        size: 20,
+        color: context.colors.textFaint,
+      ),
     };
   }
 }
@@ -362,7 +431,9 @@ class _Footer extends StatelessWidget {
           width: 6,
           height: 6,
           decoration: BoxDecoration(
-              color: AppColors.offlineGreen, shape: BoxShape.circle),
+            color: AppColors.offlineGreen,
+            shape: BoxShape.circle,
+          ),
         ),
         const SizedBox(width: 8),
         Text(
@@ -389,21 +460,30 @@ class _ErrorView extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline_rounded,
-                  size: 48, color: AppColors.coral),
+              Icon(
+                Icons.error_outline_rounded,
+                size: 48,
+                color: AppColors.coral,
+              ),
               const SizedBox(height: 20),
-              Text(AppLocalizations.of(context)!.setupFailed,
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: context.colors.text)),
+              Text(
+                AppLocalizations.of(context)!.setupFailed,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  color: context.colors.text,
+                ),
+              ),
               const SizedBox(height: 12),
-              Text(error,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: context.colors.textMut)),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: context.colors.textMut,
+                ),
+              ),
               const SizedBox(height: 32),
               GestureDetector(
                 onTap: onRetry,
@@ -413,15 +493,19 @@ class _ErrorView extends StatelessWidget {
                   decoration: BoxDecoration(
                     color: context.colors.accent.withValues(alpha: 0.15),
                     border: Border.all(
-                        color: context.colors.accent.withValues(alpha: 0.4)),
+                      color: context.colors.accent.withValues(alpha: 0.4),
+                    ),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Text(AppLocalizations.of(context)!.retryLabel,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: context.colors.accent)),
+                  child: Text(
+                    AppLocalizations.of(context)!.retryLabel,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: context.colors.accent,
+                    ),
+                  ),
                 ),
               ),
             ],

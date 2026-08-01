@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
@@ -33,8 +34,10 @@ class ProcessingScreen extends ConsumerStatefulWidget {
     this.restrictCategoryId,
     this.restrictSubcategory,
     this.jobId,
-  }) : assert(audioPath == null || rawText == null,
-            'Nicht audioPath UND rawText zugleich angeben');
+  }) : assert(
+         audioPath == null || rawText == null,
+         'Nicht audioPath UND rawText zugleich angeben',
+       );
 
   final String? audioPath;
   final String? rawText;
@@ -76,33 +79,66 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
   // navigieren, sobald der Job während der Transition fertig wird). Danach
   // reagiert dieser Screen auf keine Provider-Änderung mehr.
   bool _minimized = false;
+  bool _enqueueing = false;
+  bool _inputTransferred = false;
+  Object? _anchorError;
 
   @override
   void initState() {
     super.initState();
     _spinCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1100))
-      ..repeat();
+      vsync: this,
+      duration: const Duration(milliseconds: 1100),
+    )..repeat();
     if (widget.jobId != null) {
       _jobId = widget.jobId;
+      _inputTransferred = true;
     } else if (widget.audioPath != null || widget.rawText != null) {
       // Einreihen erst NACH dem Frame (Riverpod verbietet Provider-Änderungen
       // während das Widget baut). Der Callback feuert noch im selben Frame —
       // also bevor der Nutzer minimieren kann — und die Controller-Referenz ist
       // synchron gesichert, sodass das Einreihen NICHT am mounted-Status hängt:
       // die Aufnahme geht auch dann nicht verloren, wenn sofort minimiert wird.
-      final controller = ref.read(activeJobProvider.notifier);
-      final String language = widget.language ?? ref.read(languageProvider);
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        final id = controller.enqueue(
+        unawaited(_enqueueFresh());
+      });
+    }
+  }
+
+  Future<void> _enqueueFresh() async {
+    if (_enqueueing || _inputTransferred) return;
+    if (mounted) {
+      setState(() {
+        _enqueueing = true;
+        _anchorError = null;
+      });
+    } else {
+      _enqueueing = true;
+    }
+    final result = await ref
+        .read(activeJobProvider.notifier)
+        .enqueue(
           audioPath: widget.audioPath,
           rawText: widget.rawText,
-          language: language,
+          language: widget.language ?? ref.read(languageProvider),
           restrictCategoryId: widget.restrictCategoryId,
           restrictSubcategory: widget.restrictSubcategory,
         );
-        if (mounted) setState(() => _jobId = id);
-      });
+    _enqueueing = false;
+    if (result.isOk) {
+      // Ab diesem Moment besitzt der Active Job den Eingang; auch wenn der
+      // Screen während des awaits abgebaut wurde, darf dispose ihn nicht löschen.
+      _inputTransferred = true;
+      _jobId = result.value;
+      if (mounted) setState(() {});
+      return;
+    }
+    if (mounted) {
+      setState(() => _anchorError = result.error);
+    } else {
+      // dispose hat die WAV während des noch offenen Writes bewusst nicht
+      // gelöscht. Nach dem Err bleibt kein künftiger Besitzer mehr übrig.
+      _deleteOwnedAudio();
     }
   }
 
@@ -114,8 +150,22 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
 
   @override
   void dispose() {
+    // Während enqueue() auf den Anchor-Write wartet, ist der Ausgang noch
+    // unbekannt: Bei Ok übernimmt der Job, bei Err räumt _enqueueFresh auf.
+    // Vorzeitiges Löschen hier ließe einen erfolgreichen Job ohne WAV starten.
+    if (!_inputTransferred && !_enqueueing) _deleteOwnedAudio();
     _spinCtrl.dispose();
     super.dispose();
+  }
+
+  void _deleteOwnedAudio() {
+    if (_inputTransferred || widget.audioPath == null) return;
+    try {
+      final file = File(widget.audioPath!);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      /* best-effort; Bootstrap-Orphan-Cleanup bleibt Fallback */
+    }
   }
 
   ActiveJob? _job(List<ActiveJob> jobs) {
@@ -130,23 +180,30 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     final recResult = await repo.getRecording(job.recordingId!);
     if (!mounted) return;
     if (recResult.isErr) {
+      // Der nächste erfolgreiche `done`-Übergang nach controllerseitigem Retry
+      // darf genau einen neuen Ergebnis-Read auslösen.
+      _navigatedToResult = false;
       ref.read(activeJobProvider.notifier).setError(job.id, recResult.error);
       return;
     }
     final restrictCategory = job.restrictCategoryId == null
         ? null
-        : job.categories.where((c) => c.id == job.restrictCategoryId).firstOrNull;
-    unawaited(Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) => ResultScreen(
-          jobId: job.id,
-          recording: recResult.value,
-          statements: job.statements,
-          categories: job.categories,
-          restrictCategory: restrictCategory,
+        : job.categories
+              .where((c) => c.id == job.restrictCategoryId)
+              .firstOrNull;
+    unawaited(
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => ResultScreen(
+            jobId: job.id,
+            recording: recResult.value,
+            statements: job.statements,
+            categories: job.categories,
+            restrictCategory: restrictCategory,
+          ),
         ),
       ),
-    ));
+    );
   }
 
   // Abbrechen (Nutzer): kurze Rückfrage (die Verarbeitung + das Rohtranskript
@@ -163,8 +220,10 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.keepEditing,
-                style: TextStyle(color: context.colors.text2)),
+            child: Text(
+              l10n.keepEditing,
+              style: TextStyle(color: context.colors.text2),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
@@ -179,6 +238,12 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     _minimized = true;
     unawaited(ref.read(activeJobProvider.notifier).cancel(id));
     if (Navigator.of(context).canPop()) Navigator.of(context).pop();
+  }
+
+  Future<void> _retryJob(String id) async {
+    // Der Controller besitzt die Retry-Zustandsmaschine und stellt bei einem
+    // Read-Fehler selbst den sichtbaren Fehlerzustand wieder her.
+    await ref.read(activeJobProvider.notifier).retry(id);
   }
 
   @override
@@ -207,20 +272,17 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
 
     final job = _job(ref.watch(activeJobProvider));
 
+    if (_anchorError != null) {
+      return _ProcessingError(
+        error: _anchorError.toString(),
+        onBack: () => Navigator.of(context).pop(),
+        onRetry: () => unawaited(_enqueueFresh()),
+      );
+    }
+
     if (job == null) {
       if (_pendingFreshStart) {
-        // Einreihen läuft (post-frame) — Platzhalter mit Schritt 0, statt
-        // einen leeren Frame aufblitzen zu lassen.
-        return _buildProcessing(
-            context,
-            ActiveJob(
-              id: '',
-              status: JobStatus.running,
-              isText: widget.rawText != null,
-              step: 0,
-              statements: const [],
-              categories: const [],
-            ));
+        return _buildAnchoring(context);
       }
       // Wiedereröffnet, aber kein Job (mehr) da — der Listener oben schließt
       // den Screen gleich (Job wurde inzwischen woanders beendet).
@@ -230,20 +292,45 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
     if (job.status == JobStatus.error) {
       return _ProcessingError(
         error: job.error.toString(),
-        // Nur clear() — der Listener oben schließt den Screen reaktiv über
-        // den job==null-Zweig (ein zusätzliches Navigator.pop() hier würde
-        // doppelt poppen, sobald der Listener ebenfalls reagiert).
-        onBack: () => ref.read(activeJobProvider.notifier).clear(job.id),
+        // Zurück minimiert den Fehler nur: die Karte und ihr Recovery-Anker
+        // bleiben sichtbar und können erneut geöffnet werden.
+        onBack: () {
+          _minimized = true;
+          Navigator.of(context).pop();
+        },
+        onRetry: () => unawaited(_retryJob(job.id)),
       );
     }
 
     return _buildProcessing(context, job);
   }
 
+  Widget _buildAnchoring(BuildContext context) => Scaffold(
+    backgroundColor: context.colors.bg,
+    body: SafeArea(
+      child: Center(
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            _Spinner(controller: _spinCtrl),
+            const SizedBox(height: 28),
+            Text(
+              widget.rawText != null
+                  ? AppLocalizations.of(context)!.stepClean
+                  : AppLocalizations.of(context)!.stepTranscribe,
+              style: TextStyle(color: context.colors.text2),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _buildProcessing(BuildContext context, ActiveJob job) {
     final l10n = AppLocalizations.of(context)!;
     final steps = stepLabels(l10n, isText: job.isText);
-    final queued = job.status == JobStatus.queued;
+    final waiting =
+        job.status == JobStatus.queued || job.status == JobStatus.retrying;
 
     return Scaffold(
       backgroundColor: context.colors.bg,
@@ -270,17 +357,18 @@ class _ProcessingScreenState extends ConsumerState<ProcessingScreen>
                       _StepList(currentStep: job.step, steps: steps),
                       const SizedBox(height: 40),
                       Text(
-                        queued
+                        waiting
                             ? l10n.jobQueuedSubtitle
                             : job.statements.isNotEmpty
-                                ? l10n.statementsSorted(job.statements.length)
-                                : l10n.allLocalHint,
+                            ? l10n.statementsSorted(job.statements.length)
+                            : l10n.allLocalHint,
                         textAlign: TextAlign.center,
                         style: TextStyle(
-                            fontSize: 13,
-                            color: !queued && job.statements.isNotEmpty
-                                ? context.colors.accent
-                                : context.colors.textDim),
+                          fontSize: 13,
+                          color: !waiting && job.statements.isNotEmpty
+                              ? context.colors.accent
+                              : context.colors.textDim,
+                        ),
                       ),
                     ],
                   ),
@@ -324,16 +412,22 @@ class _MinimizeHeader extends StatelessWidget {
                 color: context.colors.surface,
                 border: Border.all(color: context.colors.border2),
               ),
-              child: Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 20, color: context.colors.text2),
+              child: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: context.colors.text2,
+              ),
             ),
           ),
           const SizedBox(width: 10),
-          Text(AppLocalizations.of(context)!.minimizeAction,
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: context.colors.textMut)),
+          Text(
+            AppLocalizations.of(context)!.minimizeAction,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: context.colors.textMut,
+            ),
+          ),
           const Spacer(),
           PressableScale(
             key: const Key('cancelJobButton'),
@@ -346,11 +440,14 @@ class _MinimizeHeader extends StatelessWidget {
                 border: Border.all(color: context.colors.border2),
                 borderRadius: BorderRadius.circular(999),
               ),
-              child: Text(AppLocalizations.of(context)!.cancel,
-                  style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.coral)),
+              child: Text(
+                AppLocalizations.of(context)!.cancel,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.coral,
+                ),
+              ),
             ),
           ),
         ],
@@ -419,8 +516,7 @@ class _StepList extends StatelessWidget {
       child: Column(
         children: List.generate(steps.length, (i) {
           final done = i < currentStep;
-          final active =
-              i == currentStep - 1 || (currentStep == 0 && i == 0);
+          final active = i == currentStep - 1 || (currentStep == 0 && i == 0);
           final opacity = done || active ? 1.0 : 0.35;
 
           return Padding(
@@ -457,14 +553,17 @@ class _StepList extends StatelessWidget {
                   // Expanded: langer Schrittname („Zusammenfassen") darf die
                   // 260-px-Liste nicht sprengen (Test-Font ist breiter).
                   Expanded(
-                    child: Text(steps[i],
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                          color:
-                              done ? AppColors.offlineGreen : context.colors.text2,
-                        )),
+                    child: Text(
+                      steps[i],
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 16,
+                        fontWeight: FontWeight.w500,
+                        color: done
+                            ? AppColors.offlineGreen
+                            : context.colors.text2,
+                      ),
+                    ),
                   ),
                 ],
               ),
@@ -477,9 +576,14 @@ class _StepList extends StatelessWidget {
 }
 
 class _ProcessingError extends StatelessWidget {
-  const _ProcessingError({required this.error, required this.onBack});
+  const _ProcessingError({
+    required this.error,
+    required this.onBack,
+    this.onRetry,
+  });
   final String error;
   final VoidCallback onBack;
+  final VoidCallback? onRetry;
 
   @override
   Widget build(BuildContext context) {
@@ -491,22 +595,54 @@ class _ProcessingError extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              Icon(Icons.error_outline_rounded,
-                  size: 48, color: AppColors.coral),
+              Icon(
+                Icons.error_outline_rounded,
+                size: 48,
+                color: AppColors.coral,
+              ),
               const SizedBox(height: 20),
-              Text(AppLocalizations.of(context)!.processingFailed,
-                  style: TextStyle(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
-                      color: context.colors.text)),
+              Text(
+                AppLocalizations.of(context)!.processingFailed,
+                style: TextStyle(
+                  fontSize: 20,
+                  fontWeight: FontWeight.w600,
+                  color: context.colors.text,
+                ),
+              ),
               const SizedBox(height: 12),
-              Text(error,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: context.colors.textMut)),
+              Text(
+                error,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.5,
+                  color: context.colors.textMut,
+                ),
+              ),
               const SizedBox(height: 32),
+              if (onRetry != null) ...[
+                GestureDetector(
+                  onTap: onRetry,
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(vertical: 15),
+                    decoration: BoxDecoration(
+                      color: context.colors.accent,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: Text(
+                      AppLocalizations.of(context)!.retryLabel,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
+                        color: context.colors.bg,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+              ],
               GestureDetector(
                 onTap: onBack,
                 child: Container(
@@ -516,12 +652,15 @@ class _ProcessingError extends StatelessWidget {
                     border: Border.all(color: context.colors.border3),
                     borderRadius: BorderRadius.circular(14),
                   ),
-                  child: Text(AppLocalizations.of(context)!.backLabel,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                          color: context.colors.text)),
+                  child: Text(
+                    AppLocalizations.of(context)!.backLabel,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: context.colors.text,
+                    ),
+                  ),
                 ),
               ),
             ],

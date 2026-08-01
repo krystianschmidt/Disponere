@@ -56,23 +56,10 @@ const bool kAutoTasks =
 /// mehr als `// Vorher:`-Kette in dieser Datei (34 Zeilen, 38 KB, doppelt
 /// geführt). Wer eine alte Fassung braucht, findet sie im git.
 const String kBuildTag =
-    '2026-07-28.90 (GATE S-2 GESCHLOSSEN: Kategorie-Namen sind jetzt Chiffrat. '
-    'categories.name + .subcategories werden an der E2EE-Grenze verschluesselt — ein selbst '
-    'benannter Bereich („Therapie", „Scheidung") war bisher der einzige Klartext neben den '
-    'verschluesselten Notizen und oft aussagekraeftiger als der Text darunter. '
-    'BEFUND: die alte Begruendung („kollidiert mit dem seedDefaultCategories-SQL") betraf das '
-    'FALSCHE Feld. Der SQL-Vergleich haengt an `description` — die ist Classifier-Prototyp, '
-    'also einkompilierte Konstante oder LEER (die UI hat kein Eingabefeld), traegt also keine '
-    'Nutzerinformation; verschluesseln haette nichts geschuetzt. name/subcategories werden in '
-    'KEINEM WHERE verglichen. Also: das Richtige verschluesselt, die Kollision ist damit '
-    'verschwunden statt umgangen. Zufaelliges Nonce (kein deterministisches Chiffrat — es '
-    'vergleicht niemand auf Namen, und Determinismus verriete Gleichheit). Das Seeding '
-    'bekommt seinen Katalog uebergeben, damit die Namen die Grenze passieren statt darunter '
-    'zu entstehen. Ein Kategorie-Name, der woertlich mit enc:v1: beginnt, faellt auf den '
-    'Rohwert zurueck statt zu werfen (frei tippbar!). Die Voraussetzung „description ist nie '
-    'Nutzertext" haelt ein TEST wach, kein Kommentar. NOCH NICHT LIVE: wirksam mit AP-4, das '
-    'auch migrateCategoriesToCiphertext aufruft. 410 Host-Tests gruen (+10). '
-    'Historie: docs/phase2/Verlauf_Phase2.md)';
+    '2026-08-01.93 (SINGLE-FLIGHT RETRY: ueberlappende Job-Retries starten '
+    'genau einen Lauf; transcribing/raw/ready folgen dem persistenten Status; '
+    'ready-Ladefehler oeffnen erneut ohne Pipeline- oder Task-Writes. '
+    '443 Host-Tests gruen + 4 Crypto Host-skip. Historie: docs/phase2/Verlauf_Phase2.md)';
 
 /// Build-ZEITSTEMPEL — der TRUST-ANKER für „welcher Build läuft?". Wird beim
 /// Bauen automatisch injiziert:

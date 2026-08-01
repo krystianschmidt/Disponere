@@ -10,6 +10,84 @@
 
 ---
 
+**Single-Flight-Job-Retry `.93` (2026-08-01, OpenSpec-Change
+`haerte-job-retry-semantik` · 443 Tests grün +4 Crypto Host-skip):** Retry ist pro
+Job-ID vor dem persistenten Read controllerseitig reserviert und richtet sich nach
+dem durablen Recording-Status; kein Schema-, Format-, Modell- oder Audiowechsel.
+
+- Überlappende Retry-Aufrufe führen genau einen `getRecording`-Read und höchstens
+  einen `queued`-/`running`-Übergang aus. Cancel oder Clear während des Reads lässt
+  den Job entfernt.
+- `transcribing` wiederholt STT mit derselben ID, `createdAt` und WAV; ein
+  unfertiger Rohtranskript-Anker läuft genau einmal über `resume`.
+- Ein bereits `ready` gespeichertes Ergebnis kehrt nach einem transienten
+  Ladefehler ohne Pipeline-, Paket- oder Task-Write nach `done` zurück; der
+  Processing-Screen öffnet es danach genau einmal erneut.
+- Gezielte Retry-/WAV-/Paket-Suite: 19/19 grün. Vollständiges Windows-Gate:
+  `pub get`, `gen-l10n`, `flutter analyze` und 443 Host-Tests (+4 Skips) grün.
+  `check.sh` konnte wegen der defekten lokalen WSL-/`bash`-Installation nicht
+  starten; seine Schritte wurden vollständig unter PowerShell ausgeführt.
+- Release-APK: `build/app/outputs/flutter-apk/app-release.apk` (281.754.721 Bytes /
+  Flutter: 268,7 MB), injizierter Build-Zeitstempel `2026-08-01 18:06`.
+  Kein zusätzliches Gerätegate; die bereits offenen Android-12+-Tests `.89`–`.93`
+  bleiben mangels verbundenem Gerät offen.
+
+**Review-Nachschärfung kritischer Datenpfade `.92` (2026-08-01, OpenSpec-Change
+`haerte-kritische-datenpfade` · 439 Tests grün +4 Crypto Host-skip):** Zwei Befunde
+aus der Abschlussprüfung geschlossen; weiterhin kein Schema- oder Formatwechsel.
+
+- **Route-Abbau während Anchor-Write:** `ProcessingScreen.dispose` löscht eine WAV nicht mehr,
+  solange der durable Anchor noch geschrieben wird. Nach dem Ergebnis übernimmt entweder der
+  gestartete Job die Datei oder der Fehlerpfad räumt sie auf. Damit kann kein erfolgreich
+  eingereihter Job mehr mit einer zwischenzeitlich gelöschten WAV starten.
+- **STT-Retry ist echt ausführbar:** Ein Transkriptionsfehler behält den bestehenden
+  `transcribing`-Anchor und seine WAV. Retry verwendet dieselbe Recording-ID und dieselbe Datei;
+  erst erfolgreicher Rohtranskript-Write oder expliziter Job-Abbruch löscht die WAV. Drei neue
+  Regressionstests decken Route-Abbau, erfolgreichen Retry und Abbruch-Cleanup ab.
+- **Verifikation:** `flutter analyze` ohne Befund; 439 Host-Tests bestanden (+4 Crypto
+  Host-skip), darunter 55 gezielte Datenpfadtests. Der plattformunabhängige Shell-Wrapper konnte
+  wegen einer defekten lokalen WSL-/`bash`-Installation nicht starten; seine Schritte `pub get`,
+  `gen-l10n`, Analyze und Tests wurden unter PowerShell vollständig und erfolgreich ausgeführt.
+  OpenSpec-Change und alle Haupt-Specs bestehen die strikte Validierung. Release-APK:
+  `build/app/outputs/flutter-apk/app-release.apk` (281.754.721 Bytes / Flutter: 268,7 MB),
+  injizierter Build-Zeitstempel `2026-08-01 16:48`. Android-12+-Lifecycle-/Share-Test bleibt
+  offen, weil kein ADB-Gerät verbunden war.
+
+**Kritische Datenpfade gehärtet `.91` (2026-08-01, OpenSpec-Change
+`haerte-kritische-datenpfade` · 436 Tests grün +4 Crypto Host-skip):** Auditbefunde
+AUD-01/02/03/04/06/10 geschlossen; kein Schema- oder Formatwechsel.
+
+- **Zwei Haltbarkeitsgrenzen statt Mischzustand:** Der frühe Recording-/Rohtranskript-Anker bleibt
+  separat und recoveryfähig. Das finale `Recording(status='ready')` plus vollständige Statements
+  geht neu über `JournalRepository.completeProcessing` als **eine** PowerSync-Transaktion. In-Memory
+  simuliert staged Rollback; der E2EE-Decorator verschlüsselt das ganze Paket vor genau einem
+  inneren Aufruf. Alte Statements werden beim Resume erst im erfolgreichen Commit ersetzt.
+- **Durable Events:** `PipelineStatementReady` und `PipelineDone` kommen ausschließlich nach dem
+  Paket-`Ok`. Ein DB-Fehler ist unabhängig von der Modellstufe fatal und erzeugt eine retrybare
+  Fehlerkarte; Cleanup-/Classifier-Fallbacks und Auto-Aufgaben nach dem Commit bleiben fail-soft.
+- **Anchor-first Queue:** `enqueue` ist `Future<Result<String>>`; vor Anchor-`Ok` existieren weder
+  Jobkarte noch Pipeline-/Foreground-Start. Der Processing-Screen zeigt Pending/Retry, sperrt
+  paralleles Einreihen und übergibt Audio erst nach dem persistenten Anker.
+- **Genau ein WAV-Besitzer:** `RecordingScreen` → `ProcessingScreen` → Active Job. Gemeinsamer
+  idempotenter Teardown deckt Cancel, System-Zurück, Sprachwechsel und ungeplanten Dispose ab;
+  Stop-Doppeltap übergibt nur einmal, Verlassen nach Anchor-Fehler löscht die WAV. Recorder und
+  Tempverzeichnis sind host-testbar. Ein hängender EventChannel-Cancel ist auf 1 s begrenzt und
+  darf die bereits priorisierte Klartextlöschung nicht blockieren.
+- **`Result` ist verbindlich:** Result-Speichern/-Bearbeiten/-Verwerfen, Detail-Löschen sowie
+  Bootstrap-Migration/Seed ändern Navigation, Job oder Modellstart nur nach `Ok`; `Err` bleibt
+  sichtbar und wiederholbar. Doppeltaps sind gesperrt, Seed-Retry bleibt idempotent.
+- **Markdown-Klartext minimiert:** eigener Temp-Unterordner, UUID-Pfad und sichtbarer Dateiname nur
+  via `ShareParams.fileNameOverrides`; `finally` löscht bei Erfolg/Abbruch/Exception. Ein enger
+  Bootstrap-Sweep entfernt nur app-eigene Reste, Share-Fehler bleiben im Detail sichtbar.
+- **Rückwärtskompatibel:** vorhandene `transcribing`-, `cleaning`- und `ready`-Zeilen laufen über
+  die bestehenden Recovery-Pfade ohne Migration weiter. Rollback = gemeinsamer Code-Rollback;
+  DB-Schema, Statuswerte und Chiffratformat bleiben unverändert. Keine Modell-, Prompt-,
+  Klassifikations- oder Sprachlogik und kein App/Python-SYNC-Paar geändert.
+- **Verifikation:** `scripts/check.sh` (Git-Bash) vollständig grün: `pub get`, `gen-l10n`, Analyze
+  ohne Befund, 436 Host-Tests bestanden (+4 Crypto Host-skip). Release-APK gebaut:
+  `build/app/outputs/flutter-apk/app-release.apk` (268,7 MB), injizierter Build-Zeitstempel
+  `2026-08-01 14:12`. Android-12+-Lifecycle-/Share-Test offen, weil kein ADB-Gerät verbunden war.
+
 **Gate S-2 geschlossen `.90` (2026-07-28, OpenSpec-Change `kategorien-verschluesseln` · 410 Tests grün):**
 Kategorie-Namen sind jetzt Chiffrat — der letzte Klartext neben den verschlüsselten Notizen.
 

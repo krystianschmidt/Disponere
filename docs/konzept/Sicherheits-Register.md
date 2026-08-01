@@ -12,7 +12,7 @@
 > einführt, trägt sie hier ein. Wer ein Gate erreicht (AP-4, Store-Release),
 > arbeitet die zugehörigen Einträge ab, bevor er weitergeht.
 
-**Angelegt:** 2026-07-28 (Change `sauberer-schnitt-phase2`) · **Stand:** Build `.89`
+**Angelegt:** 2026-07-28 (Change `sauberer-schnitt-phase2`) · **Stand:** Build `.92`
 
 ---
 
@@ -25,6 +25,7 @@
 | [S-4](#s-4) | Diagnose-Logging schreibt Klartext ins logcat | wer Logs abgreifen kann | **vor Store-Release** |
 | [S-5](#s-5) | `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS` | — (Store-Richtlinie, kein Datenabfluss) | **vor Store-Release** |
 | [S-6](#s-6) | Struktur-Metadaten der Kategorien (Anzahl/Farbe/Reihenfolge) | Server-Betreiber, Datenbank-Backup | akzeptiert, kein Gate |
+| [S-7](#s-7) | Temporäre Klartext-Markdown-Datei beim bewussten Teilen | lokale Dateisystem-Angreifer; gewählte Ziel-App | akzeptiert, minimiert |
 
 **Geschlossen:** [S-0](#s-0) — Android Auto-Backup (Build `.89`) ·
 [S-2](#s-2) — Kategorie-Namen im Klartext (Build `.90`).
@@ -67,9 +68,17 @@ S-0 geschlossen), nicht: der Sync (Audio wird nie gesynct).
 zwischen Aufnahme und Transkription würde ohne durable Datei die Aufnahme
 vernichten. Ein temp-Verzeichnis überlebt den Neustart nicht.
 
-**Entscheidung:** Bewusste **Dauerausnahme**, so kurz wie möglich gehalten — die
-Datei wird gelöscht, sobald das Rohtranskript verschlüsselt persistiert ist;
-verwaiste WAVs räumt der `RecoveryService` beim Start weg.
+**Entscheidung:** Bewusste **Dauerausnahme**, so kurz wie möglich gehalten. Vom
+Anlegen bis zum Rohtranskript besitzt genau eine Schicht die Datei:
+`RecordingScreen` → nach finalisiertem Transfer `ProcessingScreen` → erst nach
+durablem Anchor-`Ok` der Active Job. Cancel, System-Zurück, Sprachwechsel,
+ungeplanter Dispose und Verlassen eines Anchor-Retry löschen eine noch nicht
+übergebene WAV; hängende Stream-Cancels dürfen die Löschung nicht blockieren.
+Ein Route-Abbau während des Anchor-Writes löscht nicht vor dessen Ergebnis:
+`Ok` übergibt an den Job, `Err` räumt auf. Nach einem STT-Fehler bleiben der
+durable Anker und die WAV für einen echten Retry erhalten. Nach erfolgreicher
+Transkription oder explizitem Job-Abbruch wird sie gelöscht; verwaiste WAVs
+räumt der `RecoveryService` beim Start weg.
 
 **Gate:** keins. Wird nur neu bewertet, falls die Recovery-Architektur sich ändert.
 
@@ -137,6 +146,27 @@ Grenze nicht mit S-2 als „erledigt" verschwindet.
 
 **Gate:** keins. Neu bewerten, falls die Kategorien je feingranular werden
 (z. B. frei benannte Themen in großer Zahl).
+
+---
+
+## S-7 — Temporärer Klartext-Markdown beim Teilen {#s-7}
+
+**Was im Klartext liegt:** Während eines bewusst gestarteten Exports liegt der
+Markdown-Inhalt kurz als `.md` unter dem app-eigenen Temp-Unterordner
+`disponere_markdown_exports`. Die Ziel-App kann nach der Nutzerfreigabe eine
+eigene Kopie behalten; das ist Zweck des Exports.
+
+**Minimierung:** Interne Dateinamen sind zufällige UUIDs; der gewünschte
+Anzeigename ist ausschließlich `share_plus`-Metadatum und kann keinen Pfad
+wählen. Ein `finally` löscht die Datei nach Erfolg, Abbruch und Exception. Ein
+best-effort Bootstrap-Sweep entfernt nach Prozessabbruch ausschließlich diesen
+dedizierten Unterordner. Share-Fehler bleiben im aufrufenden Screen sichtbar.
+
+**Entscheidung:** Akzeptierte, nutzerinitiierte Ausnahme. Ohne Klartextübergabe
+kann eine bewusst gewählte Ziel-App den Eintrag nicht exportieren.
+
+**Gate:** keins. Bei einem Wechsel der Share-API oder einer dauerhaften
+Exportablage muss der Lifecycle neu bewertet werden.
 
 ---
 
@@ -215,7 +245,10 @@ Datenbank (oder umgekehrt) hätte auch vorher nichts genützt. S-0 macht es nur
 ehrlich.
 
 **Bis AP-5 ist der Markdown-Export der einzige Ausweg** (Eintrag → System-Teilen).
-Das ist eine bewusste Zwischenlösung, keine Backup-Strategie.
+Die app-eigene Klartextdatei existiert dabei nur während des Share-Aufrufs und
+wird gemäß [S-7](#s-7) bereinigt; eine vom Nutzer gewählte Ziel-App darf eine
+eigene Kopie behalten. Das ist eine bewusste Zwischenlösung, keine
+Backup-Strategie.
 
 **Die dauerhafte Antwort ist AP-4 + AP-5**: Sync als zweite Kopie,
 Recovery-Passphrase als Schlüssel-Backup. Solange beides nicht steht, muss die

@@ -41,12 +41,12 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
   int? _month; // nur mit gewähltem Jahr
 
   void _clearFilters() => setState(() {
-        _query = '';
-        _catId = null;
-        _sub = null;
-        _year = null;
-        _month = null;
-      });
+    _query = '';
+    _catId = null;
+    _sub = null;
+    _year = null;
+    _month = null;
+  });
 
   // ── Mehrfachauswahl (Zustand in journalSelectionProvider) ───────────────────
   // Immer NEUE Sets zuweisen (Set-Identität ändert sich → Provider rebuildet).
@@ -99,7 +99,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
   }
 
   Future<void> _shareSelected(
-      List<JournalEntry> filtered, Map<String, Category> catMap) async {
+    List<JournalEntry> filtered,
+    Map<String, Category> catMap,
+  ) async {
     final sel = _selection ?? const <String>{};
     // Reihenfolge der sichtbaren Liste (neueste zuerst) beibehalten.
     final chosen = filtered.where((e) => sel.contains(e.recording.id)).toList();
@@ -113,18 +115,20 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       cleaned: l10n.tabCleaned,
       timeSuffix: l10n.mdTimeSuffix,
     );
-    final md = chosen.map((e) {
-      final cats = e.categoryIds
-          .map((id) => catMap[id])
-          .whereType<Category>()
-          .toList();
-      return buildEntryMarkdown(
-        recording: e.recording,
-        categories: cats,
-        language: e.recording.language,
-        labels: labels,
-      );
-    }).join('\n\n---\n\n');
+    final md = chosen
+        .map((e) {
+          final cats = e.categoryIds
+              .map((id) => catMap[id])
+              .whereType<Category>()
+              .toList();
+          return buildEntryMarkdown(
+            recording: e.recording,
+            categories: cats,
+            language: e.recording.language,
+            labels: labels,
+          );
+        })
+        .join('\n\n---\n\n');
     final today = DateTime.now().toIso8601String().split('T').first;
     await ref.read(markdownShareProvider)(
       md,
@@ -137,7 +141,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
   // Filtert nach Kategorie, Jahr/Monat und Suchbegriff (Kategorie-Namen,
   // bereinigter Text/Rohtext, Zusammenfassung).
   List<JournalEntry> _applyFilters(
-      List<JournalEntry> entries, Map<String, Category> catMap) {
+    List<JournalEntry> entries,
+    Map<String, Category> catMap,
+  ) {
     final q = _query.trim().toLowerCase();
     return entries.where((e) {
       if (_catId != null && !e.categoryIds.contains(_catId)) return false;
@@ -146,11 +152,17 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
       if (_year != null && dt.year != _year) return false;
       if (_month != null && dt.month != _month) return false;
       if (q.isNotEmpty) {
-        final names =
-            e.categoryIds.map((id) => catMap[id]?.name.toLowerCase() ?? '').join(' ');
-        final text = (e.recording.cleanedText ?? e.recording.rawTranscript).toLowerCase();
-        final summ = e.recording.summary.map((b) => b.text.toLowerCase()).join(' ');
-        if (!names.contains(q) && !text.contains(q) && !summ.contains(q)) return false;
+        final names = e.categoryIds
+            .map((id) => catMap[id]?.name.toLowerCase() ?? '')
+            .join(' ');
+        final text = (e.recording.cleanedText ?? e.recording.rawTranscript)
+            .toLowerCase();
+        final summ = e.recording.summary
+            .map((b) => b.text.toLowerCase())
+            .join(' ');
+        if (!names.contains(q) && !text.contains(q) && !summ.contains(q)) {
+          return false;
+        }
       }
       return true;
     }).toList();
@@ -165,7 +177,10 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     final all = entriesAsync.valueOrNull ?? const <JournalEntry>[];
     final filtered = _applyFilters(all, catMap);
     final hasFilter =
-        _query.trim().isNotEmpty || _catId != null || _sub != null || _year != null;
+        _query.trim().isNotEmpty ||
+        _catId != null ||
+        _sub != null ||
+        _year != null;
     // Unterkategorien der gewählten Kategorie (für die Filterzeile).
     final selectedCat = _catId == null ? null : catMap[_catId];
     final subOptions = selectedCat?.subcategories ?? const <String>[];
@@ -173,7 +188,8 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
     final selection = ref.watch(journalSelectionProvider);
     final selecting = selection != null;
     final selectedCount = selection?.length ?? 0;
-    final allSelected = filtered.isNotEmpty &&
+    final allSelected =
+        filtered.isNotEmpty &&
         filtered.every((e) => selection?.contains(e.recording.id) ?? false);
 
     // „Zurück" im Auswahl-Modus wird vom Shell-PopScope abgefangen (Muster wie
@@ -224,7 +240,9 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           _JournalHeader(count: all.length),
-                          _SearchBar(onChanged: (v) => setState(() => _query = v)),
+                          _SearchBar(
+                            onChanged: (v) => setState(() => _query = v),
+                          ),
                           _CategoryFilterRow(
                             categories: cats,
                             selectedId: _catId,
@@ -267,13 +285,16 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                   // Laufende/fertige Jobs (Ladeprozess minimieren) erscheinen
                   // IMMER oben unter „Gerade eben" — außer im Auswahl-Modus
                   // (Jobs sind keine auswählbaren Einträge).
-                  final jobs =
-                      selecting ? const <ActiveJob>[] : ref.watch(activeJobProvider);
+                  final jobs = selecting
+                      ? const <ActiveJob>[]
+                      : ref.watch(activeJobProvider);
                   final Widget content;
                   if (all.isEmpty && jobs.isEmpty) {
                     content = const _EmptyJournal();
                   } else if (filtered.isEmpty && jobs.isEmpty) {
-                    content = _NoResults(onClear: hasFilter ? _clearFilters : null);
+                    content = _NoResults(
+                      onClear: hasFilter ? _clearFilters : null,
+                    );
                   } else {
                     content = _TimelineList(
                       entries: filtered,
@@ -296,10 +317,7 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
                     duration: const Duration(milliseconds: 220),
                     switchInCurve: Curves.easeOut,
                     switchOutCurve: Curves.easeIn,
-                    child: KeyedSubtree(
-                      key: ValueKey(sig),
-                      child: content,
-                    ),
+                    child: KeyedSubtree(key: ValueKey(sig), child: content),
                   );
                 },
               ),
@@ -312,7 +330,8 @@ class _JournalScreenState extends ConsumerState<JournalScreen> {
               child: selecting
                   ? _SelectionActionBar(
                       enabled: selectedCount > 0,
-                      onShare: () => unawaited(_shareSelected(filtered, catMap)),
+                      onShare: () =>
+                          unawaited(_shareSelected(filtered, catMap)),
                       onDelete: () => unawaited(_deleteSelected(filtered)),
                     )
                   : const SizedBox(width: double.infinity),
@@ -341,13 +360,20 @@ class _JournalHeader extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(l10n.journalTitle,
-              style: TextStyle(
-                  fontSize: 26, fontWeight: FontWeight.w600,
-                  letterSpacing: -0.3, color: context.colors.text)),
+          Text(
+            l10n.journalTitle,
+            style: TextStyle(
+              fontSize: 26,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.3,
+              color: context.colors.text,
+            ),
+          ),
           const SizedBox(height: 2),
-          Text(subtitle,
-              style: TextStyle(fontSize: 14, color: context.colors.textMut)),
+          Text(
+            subtitle,
+            style: TextStyle(fontSize: 14, color: context.colors.textMut),
+          ),
         ],
       ),
     );
@@ -386,7 +412,10 @@ class _SelectionHeader extends StatelessWidget {
             child: Text(
               l10n.selectedCount(count),
               style: TextStyle(
-                  fontSize: 18, fontWeight: FontWeight.w600, color: context.colors.text),
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: context.colors.text,
+              ),
             ),
           ),
           GestureDetector(
@@ -397,7 +426,10 @@ class _SelectionHeader extends StatelessWidget {
               child: Text(
                 allSelected ? l10n.clearSelection : l10n.selectAll,
                 style: TextStyle(
-                    fontSize: 14, fontWeight: FontWeight.w600, color: context.colors.accent),
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                  color: context.colors.accent,
+                ),
               ),
             ),
           ),
@@ -487,9 +519,14 @@ class _ActionButton extends StatelessWidget {
             children: [
               Icon(icon, size: 18, color: color),
               const SizedBox(width: 8),
-              Text(label,
-                  style: TextStyle(
-                      fontSize: 15, fontWeight: FontWeight.w600, color: color)),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
             ],
           ),
         ),
@@ -511,8 +548,9 @@ class _ConfirmDeleteDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: context.colors.inset,
       shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: context.colors.border)),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: context.colors.border),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -522,17 +560,31 @@ class _ConfirmDeleteDialog extends StatelessWidget {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                  color: context.colors.coralSurf, shape: BoxShape.circle),
-              child: Icon(Icons.delete_outline_rounded, size: 24, color: AppColors.coral),
+                color: context.colors.coralSurf,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.delete_outline_rounded,
+                size: 24,
+                color: AppColors.coral,
+              ),
             ),
             const SizedBox(height: 14),
-            Text(title,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            Text(
+              title,
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 6),
-            Text(body,
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 14, height: 1.5, color: context.colors.textMut)),
+            Text(
+              body,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: context.colors.textMut,
+              ),
+            ),
             const SizedBox(height: 20),
             Row(
               children: [
@@ -545,10 +597,15 @@ class _ConfirmDeleteDialog extends StatelessWidget {
                         border: Border.all(color: context.colors.border3),
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: Text(l10n.cancel,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text2)),
+                      child: Text(
+                        l10n.cancel,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: context.colors.text2,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -562,10 +619,15 @@ class _ConfirmDeleteDialog extends StatelessWidget {
                         color: AppColors.coral,
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: Text(l10n.selectionDelete,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 15, fontWeight: FontWeight.w600, color: context.colors.text)),
+                      child: Text(
+                        l10n.selectionDelete,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: context.colors.text,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -625,7 +687,10 @@ class _SearchBarState extends State<_SearchBar> {
                   isCollapsed: true,
                   border: InputBorder.none,
                   hintText: AppLocalizations.of(context)!.searchHint,
-                  hintStyle: TextStyle(fontSize: 15, color: context.colors.textDim),
+                  hintStyle: TextStyle(
+                    fontSize: 15,
+                    color: context.colors.textDim,
+                  ),
                 ),
               ),
             ),
@@ -639,7 +704,11 @@ class _SearchBarState extends State<_SearchBar> {
                 behavior: HitTestBehavior.opaque,
                 child: Padding(
                   padding: const EdgeInsets.only(left: 6),
-                  child: Icon(Icons.close_rounded, size: 17, color: context.colors.textMut),
+                  child: Icon(
+                    Icons.close_rounded,
+                    size: 17,
+                    color: context.colors.textMut,
+                  ),
                 ),
               ),
           ],
@@ -756,21 +825,31 @@ class _Chip extends StatelessWidget {
         decoration: BoxDecoration(
           color: selected ? color.withValues(alpha: 0.15) : Colors.transparent,
           border: Border.all(
-              color: selected ? color.withValues(alpha: 0.5) : context.colors.border2),
+            color: selected
+                ? color.withValues(alpha: 0.5)
+                : context.colors.border2,
+          ),
           borderRadius: BorderRadius.circular(999),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             if (!selected) ...[
-              Container(width: 7, height: 7,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+              Container(
+                width: 7,
+                height: 7,
+                decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+              ),
               const SizedBox(width: 6),
             ],
-            Text(label,
-                style: TextStyle(
-                    fontSize: 13, fontWeight: FontWeight.w600,
-                    color: selected ? color : context.colors.text2)),
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: selected ? color : context.colors.text2,
+              ),
+            ),
           ],
         ),
       ),
@@ -804,33 +883,55 @@ class _TimeFilterBar extends StatelessWidget {
     final children = <Widget>[
       Icon(Icons.schedule_rounded, size: 13, color: context.colors.textFaint),
       const SizedBox(width: 4),
-      Text(AppLocalizations.of(context)!.timeLabel,
-          style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600,
-              color: context.colors.textFaint, letterSpacing: 0.4)),
+      Text(
+        AppLocalizations.of(context)!.timeLabel,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w600,
+          color: context.colors.textFaint,
+          letterSpacing: 0.4,
+        ),
+      ),
       const SizedBox(width: 8),
     ];
 
     if (year == null) {
-      final years = <int>{for (final e in entries) e.recording.createdAt.year}
-          .toList()
-        ..sort((a, b) => b.compareTo(a));
+      final years = <int>{
+        for (final e in entries) e.recording.createdAt.year,
+      }.toList()..sort((a, b) => b.compareTo(a));
       for (final y in years) {
-        children.add(_pill(context: context, label: '$y', selected: false, onTap: () => onYear(y)));
+        children.add(
+          _pill(
+            context: context,
+            label: '$y',
+            selected: false,
+            onTap: () => onYear(y),
+          ),
+        );
       }
     } else {
-      children.add(_pill(
-          context: context, label: '$year', selected: true, onTap: onClearYear, back: true));
+      children.add(
+        _pill(
+          context: context,
+          label: '$year',
+          selected: true,
+          onTap: onClearYear,
+          back: true,
+        ),
+      );
       final months = <int>{
         for (final e in entries)
-          if (e.recording.createdAt.year == year) e.recording.createdAt.month
-      }.toList()
-        ..sort();
+          if (e.recording.createdAt.year == year) e.recording.createdAt.month,
+      }.toList()..sort();
       for (final m in months) {
-        children.add(_pill(
+        children.add(
+          _pill(
             context: context,
             label: monthShort(DateTime(2000, m), locale),
             selected: month == m,
-            onTap: () => onMonth(month == m ? null : m)));
+            onTap: () => onMonth(month == m ? null : m),
+          ),
+        );
       }
     }
 
@@ -857,23 +958,37 @@ class _TimeFilterBar extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
           decoration: BoxDecoration(
-            color: selected ? context.colors.text.withValues(alpha: 0.14) : Colors.transparent,
+            color: selected
+                ? context.colors.text.withValues(alpha: 0.14)
+                : Colors.transparent,
             border: Border.all(
-                color: selected
-                    ? context.colors.text.withValues(alpha: 0.4)
-                    : context.colors.border2),
+              color: selected
+                  ? context.colors.text.withValues(alpha: 0.4)
+                  : context.colors.border2,
+            ),
             borderRadius: BorderRadius.circular(8),
           ),
-          child: Row(mainAxisSize: MainAxisSize.min, children: [
-            if (back) ...[
-              Icon(Icons.chevron_left_rounded, size: 14, color: context.colors.text),
-              const SizedBox(width: 2),
-            ],
-            Text(label,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (back) ...[
+                Icon(
+                  Icons.chevron_left_rounded,
+                  size: 14,
+                  color: context.colors.text,
+                ),
+                const SizedBox(width: 2),
+              ],
+              Text(
+                label,
                 style: TextStyle(
-                    fontSize: 12, fontWeight: FontWeight.w600,
-                    color: selected ? context.colors.text : context.colors.text2)),
-          ]),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: selected ? context.colors.text : context.colors.text2,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -919,32 +1034,39 @@ class _TimelineList extends StatelessWidget {
 
     final children = <Widget>[];
     if (jobs.isNotEmpty) {
-      children.add(_MonthSeparator(label: AppLocalizations.of(context)!.justNowLabel));
+      children.add(
+        _MonthSeparator(label: AppLocalizations.of(context)!.justNowLabel),
+      );
       // Neueste Aufnahme oben — nach Aufnahmezeit, nicht nach Einreih-Position
       // (s. jobsNewestFirst).
       for (final job in jobsNewestFirst(jobs)) {
-        children.add(Padding(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 11),
-          child: JobCard(job: job),
-        ));
+        children.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 11),
+            child: JobCard(job: job),
+          ),
+        );
       }
     }
     for (final key in groups.keys) {
       children.add(_MonthSeparator(label: key));
       for (final entry in groups[key]!) {
         final id = entry.recording.id;
-        children.add(Padding(
-          padding: const EdgeInsets.fromLTRB(22, 0, 22, 11),
-          child: JournalEntryCard(
-            entry: entry,
-            catMap: catMap,
-            selectionMode: selecting,
-            selected: selectedIds?.contains(id) ?? false,
-            onTap: selecting ? () => onEntryTap?.call(id) : null,
-            onLongPress:
-                onEntryLongPress == null ? null : () => onEntryLongPress!(id),
+        children.add(
+          Padding(
+            padding: const EdgeInsets.fromLTRB(22, 0, 22, 11),
+            child: JournalEntryCard(
+              entry: entry,
+              catMap: catMap,
+              selectionMode: selecting,
+              selected: selectedIds?.contains(id) ?? false,
+              onTap: selecting ? () => onEntryTap?.call(id) : null,
+              onLongPress: onEntryLongPress == null
+                  ? null
+                  : () => onEntryLongPress!(id),
+            ),
           ),
-        ));
+        );
       }
     }
 
@@ -965,10 +1087,15 @@ class _MonthSeparator extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(22, 2, 22, 12),
       child: Row(
         children: [
-          Text(label.toUpperCase(),
-              style: TextStyle(
-                  fontSize: 12, fontWeight: FontWeight.w700,
-                  color: context.colors.textDim, letterSpacing: 0.6)),
+          Text(
+            label.toUpperCase(),
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: context.colors.textDim,
+              letterSpacing: 0.6,
+            ),
+          ),
           const SizedBox(width: 10),
           Expanded(child: Container(height: 1, color: context.colors.inset)),
         ],
@@ -988,13 +1115,21 @@ class _EmptyJournal extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.auto_stories_outlined, size: 36, color: context.colors.border3),
+          Icon(
+            Icons.auto_stories_outlined,
+            size: 36,
+            color: context.colors.border3,
+          ),
           SizedBox(height: 12),
-          Text(AppLocalizations.of(context)!.noEntriesYet,
-              style: TextStyle(fontSize: 15, color: context.colors.textMut)),
+          Text(
+            AppLocalizations.of(context)!.noEntriesYet,
+            style: TextStyle(fontSize: 15, color: context.colors.textMut),
+          ),
           const SizedBox(height: 4),
-          Text(AppLocalizations.of(context)!.recordSomethingHint,
-              style: TextStyle(fontSize: 13, color: context.colors.textFaint)),
+          Text(
+            AppLocalizations.of(context)!.recordSomethingHint,
+            style: TextStyle(fontSize: 13, color: context.colors.textFaint),
+          ),
         ],
       ),
     );
@@ -1013,26 +1148,43 @@ class _NoResults extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(Icons.search_off_rounded, size: 36, color: context.colors.border3),
+          Icon(
+            Icons.search_off_rounded,
+            size: 36,
+            color: context.colors.border3,
+          ),
           const SizedBox(height: 12),
-          Text(AppLocalizations.of(context)!.noEntriesFound,
-              style: TextStyle(fontSize: 15, color: context.colors.textMut)),
+          Text(
+            AppLocalizations.of(context)!.noEntriesFound,
+            style: TextStyle(fontSize: 15, color: context.colors.textMut),
+          ),
           const SizedBox(height: 4),
-          Text(AppLocalizations.of(context)!.tryOtherSearch,
-              style: TextStyle(fontSize: 13, color: context.colors.textFaint)),
+          Text(
+            AppLocalizations.of(context)!.tryOtherSearch,
+            style: TextStyle(fontSize: 13, color: context.colors.textFaint),
+          ),
           if (onClear != null) ...[
             const SizedBox(height: 16),
             GestureDetector(
               onTap: onClear,
               behavior: HitTestBehavior.opaque,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 9,
+                ),
                 decoration: BoxDecoration(
                   border: Border.all(color: context.colors.border3),
                   borderRadius: BorderRadius.circular(999),
                 ),
-                child: Text(AppLocalizations.of(context)!.resetFilter,
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: context.colors.text2)),
+                child: Text(
+                  AppLocalizations.of(context)!.resetFilter,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.text2,
+                  ),
+                ),
               ),
             ),
           ],
@@ -1081,26 +1233,29 @@ class JournalEntryCard extends StatelessWidget {
     final rel = day == today
         ? l10n.todayLabel
         : day == today.subtract(const Duration(days: 1))
-            ? l10n.yesterdayLabel
-            : weekdayShort(dt, locale);
+        ? l10n.yesterdayLabel
+        : weekdayShort(dt, locale);
     return '$rel · ${dt.day}.';
   }
 
   @override
   Widget build(BuildContext context) {
-    final cats =
-        entry.categoryIds.map((id) => catMap[id]).whereType<Category>().toList();
+    final cats = entry.categoryIds
+        .map((id) => catMap[id])
+        .whereType<Category>()
+        .toList();
     final bullets = entry.recording.summary;
 
     // Press-Feedback (Tap + Langdruck) über das geteilte PressableScale —
     // sofort sichtbar auch in der scrollenden Liste.
     return PressableScale(
-      onTap: onTap ??
+      onTap:
+          onTap ??
           () => Navigator.of(context).push(
-                MaterialPageRoute<void>(
-                  builder: (_) => DetailScreen(recordingId: entry.recording.id),
-                ),
-              ),
+            MaterialPageRoute<void>(
+              builder: (_) => DetailScreen(recordingId: entry.recording.id),
+            ),
+          ),
       onLongPress: onLongPress,
       child: Container(
         width: double.infinity,
@@ -1110,9 +1265,10 @@ class JournalEntryCard extends StatelessWidget {
               ? context.colors.accent.withValues(alpha: 0.10)
               : context.colors.inset,
           border: Border.all(
-              color: selected
-                  ? context.colors.accent.withValues(alpha: 0.55)
-                  : context.colors.surface2),
+            color: selected
+                ? context.colors.accent.withValues(alpha: 0.55)
+                : context.colors.surface2,
+          ),
           borderRadius: BorderRadius.circular(18),
         ),
         child: IntrinsicHeight(
@@ -1127,16 +1283,23 @@ class JournalEntryCard extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Row(children: [
-                        if (selectionMode) ...[
-                          _SelectDot(selected: selected),
-                          const SizedBox(width: 10),
+                      Row(
+                        children: [
+                          if (selectionMode) ...[
+                            _SelectDot(selected: selected),
+                            const SizedBox(width: 10),
+                          ],
+                          Expanded(child: _CategoryNames(cats: cats)),
+                          const SizedBox(width: 8),
+                          Text(
+                            _cardDate(context, entry.recording.createdAt),
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: context.colors.textDim,
+                            ),
+                          ),
                         ],
-                        Expanded(child: _CategoryNames(cats: cats)),
-                        const SizedBox(width: 8),
-                        Text(_cardDate(context, entry.recording.createdAt),
-                            style: TextStyle(fontSize: 12, color: context.colors.textDim)),
-                      ]),
+                      ),
                       const SizedBox(height: 8),
                       // Titel als gedämpfte zweite Zeile (Design „Notiz-Titel
                       // Optionen", finale Lösung 2a): Scan-Hilfe beim Blättern —
@@ -1145,13 +1308,16 @@ class JournalEntryCard extends StatelessWidget {
                       if ((entry.recording.title ?? '').isNotEmpty)
                         Padding(
                           padding: const EdgeInsets.only(bottom: 6),
-                          child: Text(entry.recording.title!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                  fontSize: 13,
-                                  fontStyle: FontStyle.italic,
-                                  color: context.colors.textDim2)),
+                          child: Text(
+                            entry.recording.title!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontStyle: FontStyle.italic,
+                              color: context.colors.textDim2,
+                            ),
+                          ),
                         ),
                       if (showBullets && bullets.isNotEmpty)
                         for (final b in bullets.take(3))
@@ -1162,9 +1328,16 @@ class JournalEntryCard extends StatelessWidget {
                                 : context.colors.textDim,
                           )
                       else
-                        Text(_preview(entry),
-                            style: TextStyle(fontSize: 14.5, height: 1.45, color: context.colors.text2),
-                            maxLines: 3, overflow: TextOverflow.ellipsis),
+                        Text(
+                          _preview(entry),
+                          style: TextStyle(
+                            fontSize: 14.5,
+                            height: 1.45,
+                            color: context.colors.text2,
+                          ),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                     ],
                   ),
                 ),
@@ -1201,22 +1374,22 @@ class JobCard extends ConsumerWidget {
     final titleColor = done
         ? context.colors.accent
         : isError
-            ? AppColors.coral
-            : context.colors.text2;
+        ? AppColors.coral
+        : context.colors.text2;
     final title = done
         ? l10n.jobDoneTitle
         : isError
-            ? l10n.processingFailed
-            : queued
-                ? l10n.jobQueuedTitle
-                : '${stepLabels(l10n, isText: job.isText)[job.step.clamp(0, job.totalSteps - 1)]} …';
+        ? l10n.processingFailed
+        : queued
+        ? l10n.jobQueuedTitle
+        : '${stepLabels(l10n, isText: job.isText)[job.step.clamp(0, job.totalSteps - 1)]} …';
     final subtitle = done
         ? l10n.jobDoneSubtitle
         : isError
-            ? l10n.jobErrorSubtitle
-            : queued
-                ? l10n.jobQueuedSubtitle
-                : l10n.jobActiveSubtitle;
+        ? l10n.jobErrorSubtitle
+        : queued
+        ? l10n.jobQueuedSubtitle
+        : l10n.jobActiveSubtitle;
 
     return PressableScale(
       onTap: () => _openJob(context, ref, job),
@@ -1226,11 +1399,12 @@ class JobCard extends ConsumerWidget {
         decoration: BoxDecoration(
           color: context.colors.inset,
           border: Border.all(
-              color: done
-                  ? accent.withValues(alpha: 0.35)
-                  : isError
-                      ? AppColors.coral.withValues(alpha: 0.35)
-                      : context.colors.border2),
+            color: done
+                ? accent.withValues(alpha: 0.35)
+                : isError
+                ? AppColors.coral.withValues(alpha: 0.35)
+                : context.colors.border2,
+          ),
           borderRadius: BorderRadius.circular(18),
         ),
         child: IntrinsicHeight(
@@ -1249,17 +1423,31 @@ class JobCard extends ConsumerWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(title,
-                                style: TextStyle(
-                                    fontSize: 14.5, fontWeight: FontWeight.w700, color: titleColor)),
+                            Text(
+                              title,
+                              style: TextStyle(
+                                fontSize: 14.5,
+                                fontWeight: FontWeight.w700,
+                                color: titleColor,
+                              ),
+                            ),
                             const SizedBox(height: 2),
-                            Text(subtitle,
-                                style: TextStyle(fontSize: 12.5, color: context.colors.textMut)),
+                            Text(
+                              subtitle,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: context.colors.textMut,
+                              ),
+                            ),
                           ],
                         ),
                       ),
                       if (done || isError)
-                        Icon(Icons.chevron_right_rounded, size: 18, color: context.colors.textFaint),
+                        Icon(
+                          Icons.chevron_right_rounded,
+                          size: 18,
+                          color: context.colors.textFaint,
+                        ),
                     ],
                   ),
                 ),
@@ -1284,15 +1472,31 @@ class _JobIcon extends StatelessWidget {
         inner = Container(
           width: 34,
           height: 34,
-          decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.accent),
-          child: Icon(Icons.check_rounded, size: 18, color: context.colors.onAccent),
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: context.colors.accent,
+          ),
+          child: Icon(
+            Icons.check_rounded,
+            size: 18,
+            color: context.colors.onAccent,
+          ),
         );
       case JobStatus.error:
-        inner = Icon(Icons.error_outline_rounded, size: 20, color: AppColors.coral);
+        inner = Icon(
+          Icons.error_outline_rounded,
+          size: 20,
+          color: AppColors.coral,
+        );
       case JobStatus.queued:
         // Wartet auf einen freien Slot — statisches Symbol (kein Spinner, es
         // läuft ja noch nichts).
-        inner = Icon(Icons.schedule_rounded, size: 20, color: context.colors.textMut);
+        inner = Icon(
+          Icons.schedule_rounded,
+          size: 20,
+          color: context.colors.textMut,
+        );
+      case JobStatus.retrying:
       case JobStatus.running:
         inner = SizedBox(
           width: 22,
@@ -1306,7 +1510,10 @@ class _JobIcon extends StatelessWidget {
     return Container(
       width: 36,
       height: 36,
-      decoration: BoxDecoration(shape: BoxShape.circle, color: context.colors.surface),
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: context.colors.surface,
+      ),
       alignment: Alignment.center,
       child: inner,
     );
@@ -1316,11 +1523,19 @@ class _JobIcon extends StatelessWidget {
 // Reopen: läuft der Job noch (oder wartet/Fehler), geht's zurück auf den vollen
 // Ladeschirm (beobachtet nur diesen Job, startet nichts neu); ist er fertig,
 // direkt ins Ergebnis.
-Future<void> _openJob(BuildContext context, WidgetRef ref, ActiveJob job) async {
+Future<void> _openJob(
+  BuildContext context,
+  WidgetRef ref,
+  ActiveJob job,
+) async {
   if (job.status != JobStatus.done) {
-    unawaited(Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => ProcessingScreen(jobId: job.id)),
-    ));
+    unawaited(
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => ProcessingScreen(jobId: job.id),
+        ),
+      ),
+    );
     return;
   }
   final repo = ref.read(repositoryProvider);
@@ -1337,17 +1552,19 @@ Future<void> _openJob(BuildContext context, WidgetRef ref, ActiveJob job) async 
   final restrictCategory = job.restrictCategoryId == null
       ? null
       : job.categories.where((c) => c.id == job.restrictCategoryId).firstOrNull;
-  unawaited(Navigator.of(context).push(
-    MaterialPageRoute<void>(
-      builder: (_) => ResultScreen(
-        jobId: job.id,
-        recording: recResult.value,
-        statements: job.statements,
-        categories: job.categories,
-        restrictCategory: restrictCategory,
+  unawaited(
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ResultScreen(
+          jobId: job.id,
+          recording: recResult.value,
+          statements: job.statements,
+          categories: job.categories,
+          restrictCategory: restrictCategory,
+        ),
       ),
     ),
-  ));
+  );
 }
 
 // Farbige Gutter-Leiste links: ein Segment pro Kategorie des Eintrags
@@ -1381,15 +1598,31 @@ class _CategoryNames extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (cats.isEmpty) {
-      return Text('—',
-          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, color: context.colors.textFaint));
+      return Text(
+        '—',
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w600,
+          color: context.colors.textFaint,
+        ),
+      );
     }
     final spans = <TextSpan>[];
     for (var i = 0; i < cats.length; i++) {
       if (i > 0) {
-        spans.add(TextSpan(text: '  ·  ', style: TextStyle(color: context.colors.textFaint)));
+        spans.add(
+          TextSpan(
+            text: '  ·  ',
+            style: TextStyle(color: context.colors.textFaint),
+          ),
+        );
       }
-      spans.add(TextSpan(text: cats[i].name, style: TextStyle(color: Color(cats[i].colorValue))));
+      spans.add(
+        TextSpan(
+          text: cats[i].name,
+          style: TextStyle(color: Color(cats[i].colorValue)),
+        ),
+      );
     }
     return Text.rich(
       TextSpan(children: spans),
@@ -1413,14 +1646,22 @@ class _BulletRow extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            width: 6, height: 6,
+            width: 6,
+            height: 6,
             margin: const EdgeInsets.only(top: 6, right: 9),
             decoration: BoxDecoration(color: color, shape: BoxShape.circle),
           ),
           Expanded(
-            child: Text(text,
-                style: TextStyle(fontSize: 14.5, height: 1.4, color: context.colors.text2),
-                maxLines: 2, overflow: TextOverflow.ellipsis),
+            child: Text(
+              text,
+              style: TextStyle(
+                fontSize: 14.5,
+                height: 1.4,
+                color: context.colors.text2,
+              ),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),
@@ -1443,8 +1684,9 @@ class _SelectDot extends StatelessWidget {
         shape: BoxShape.circle,
         color: selected ? context.colors.accent : Colors.transparent,
         border: Border.all(
-            color: selected ? context.colors.accent : context.colors.border3,
-            width: 1.5),
+          color: selected ? context.colors.accent : context.colors.border3,
+          width: 1.5,
+        ),
       ),
       child: selected
           ? Icon(Icons.check_rounded, size: 13, color: context.colors.onAccent)

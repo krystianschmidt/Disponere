@@ -69,6 +69,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   List<Statement> _statements = [];
   List<Category> _categories = [];
   bool _loading = true;
+  bool _deleteBusy = false;
   Object? _error;
   // Angetippte Kategorie: ihr Tag + ihre Textstellen werden pulsierend
   // hervorgehoben (Anzeige-Modus).
@@ -134,7 +135,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     final repo = ref.read(repositoryProvider);
     final recR = await repo.getRecording(widget.recordingId);
     final stmtR = await repo.getStatementsForRecording(widget.recordingId);
-    final catR = await repo.getCategories(userId: ref.read(currentUserIdProvider));
+    final catR = await repo.getCategories(
+      userId: ref.read(currentUserIdProvider),
+    );
     if (!mounted) return;
     setState(() {
       if (recR.isErr) {
@@ -155,9 +158,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   /// Callbacks (Überschneidungen, Tag-Sperre), wo kein `ref.watch` läuft; der
   /// Build liest dieselbe Liste beobachtend.
   List<Task> _tasksOfEntry() => [
-        for (final t in ref.read(tasksProvider).valueOrNull ?? const <Task>[])
-          if (t.recordingId == widget.recordingId) t
-      ];
+    for (final t in ref.read(tasksProvider).valueOrNull ?? const <Task>[])
+      if (t.recordingId == widget.recordingId) t,
+  ];
 
   // Distinkte Kategorien des Eintrags (in Statement-Reihenfolge) — für Markdown.
   List<Category> _entryCategories() {
@@ -174,18 +177,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   // Markdown-Quelltext des Eintrags mit lokalisierten Überschriften — Quelle für
   // Ansicht, Kopieren UND Export (deterministisch, s. [buildEntryMarkdown]).
   String _entryMarkdown(Recording rec) => buildEntryMarkdown(
-        recording: rec,
-        categories: _entryCategories(),
-        language: rec.language,
-        labels: EntryMarkdownLabels(
-          date: AppLocalizations.of(context)!.mdDateLabel,
-          categories: AppLocalizations.of(context)!.categoriesLabel,
-          entry: AppLocalizations.of(context)!.mdEntryLabel,
-          summary: AppLocalizations.of(context)!.tabSummary,
-          cleaned: AppLocalizations.of(context)!.tabCleaned,
-          timeSuffix: AppLocalizations.of(context)!.mdTimeSuffix,
-        ),
-      );
+    recording: rec,
+    categories: _entryCategories(),
+    language: rec.language,
+    labels: EntryMarkdownLabels(
+      date: AppLocalizations.of(context)!.mdDateLabel,
+      categories: AppLocalizations.of(context)!.categoriesLabel,
+      entry: AppLocalizations.of(context)!.mdEntryLabel,
+      summary: AppLocalizations.of(context)!.tabSummary,
+      cleaned: AppLocalizations.of(context)!.tabCleaned,
+      timeSuffix: AppLocalizations.of(context)!.mdTimeSuffix,
+    ),
+  );
 
   // Kategorie-Tag antippen → ihre Stellen im Text hervorheben (Toggle).
   // Reine Anzeige; Hervorhebung ist nur im Bereinigt-Tab sichtbar.
@@ -214,7 +217,9 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     setState(() {
       _draft = EditDraft()
         ..init(
-            text: rec.cleanedText ?? rec.rawTranscript, statements: _statements);
+          text: rec.cleanedText ?? rec.rawTranscript,
+          statements: _statements,
+        );
       _editMode = true;
       _highlightCatId = null;
       _tab = _Tab.clean;
@@ -250,13 +255,17 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(AppLocalizations.of(context)!.keepEditing,
-                style: TextStyle(color: context.colors.text2)),
+            child: Text(
+              AppLocalizations.of(context)!.keepEditing,
+              style: TextStyle(color: context.colors.text2),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(AppLocalizations.of(context)!.discard,
-                style: TextStyle(color: AppColors.coral)),
+            child: Text(
+              AppLocalizations.of(context)!.discard,
+              style: TextStyle(color: AppColors.coral),
+            ),
           ),
         ],
       ),
@@ -279,10 +288,16 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     final now = DateTime.now();
 
     // Statements + Aufgaben aus dem Draft bauen (reine Logik in [EditDraft]).
-    final newStatements =
-        _draft.buildStatements(recordingId: rec.id, userId: rec.userId, now: now);
-    final newTasks =
-        _draft.buildTasks(recordingId: rec.id, userId: rec.userId, now: now);
+    final newStatements = _draft.buildStatements(
+      recordingId: rec.id,
+      userId: rec.userId,
+      now: now,
+    );
+    final newTasks = _draft.buildTasks(
+      recordingId: rec.id,
+      userId: rec.userId,
+      now: now,
+    );
 
     // Recording nur aktualisieren, wenn Text/Titel/Zusammenfassung sich änderten.
     final changed = _draft.recordingChanged(rec);
@@ -410,15 +425,17 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         )
         .closed
         .then((_) {
-      if (mounted) _waitHintActive = false;
-    });
+          if (mounted) _waitHintActive = false;
+        });
   }
 
   void _showError(String action, Object error) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-          content: Text(
-              AppLocalizations.of(context)!.actionFailed(action, '$error'))),
+        content: Text(
+          AppLocalizations.of(context)!.actionFailed(action, '$error'),
+        ),
+      ),
     );
   }
 
@@ -474,14 +491,16 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     if (_lockHintActive) return;
     _lockHintActive = true;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(
-          content: Text(AppLocalizations.of(context)!.taskLockedHint),
-          duration: const Duration(seconds: 2),
-        ))
+        .showSnackBar(
+          SnackBar(
+            content: Text(AppLocalizations.of(context)!.taskLockedHint),
+            duration: const Duration(seconds: 2),
+          ),
+        )
         .closed
         .then((_) {
-      if (mounted) _lockHintActive = false;
-    });
+          if (mounted) _lockHintActive = false;
+        });
   }
 
   bool _isWordMarked(int wordIndex) => _draft.isWordMarked(wordIndex);
@@ -556,10 +575,12 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   // unterstrichen zurück) — dann erst die Aufgabe entfernen.
   void _removeDraftTag(String catId) {
     if (!_draft.removeDraftTag(catId, existing: _tasksOfEntry())) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: Text(AppLocalizations.of(context)!.tagLockedByTaskHint),
-        duration: const Duration(seconds: 3),
-      ));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(AppLocalizations.of(context)!.tagLockedByTaskHint),
+          duration: const Duration(seconds: 3),
+        ),
+      );
       return;
     }
     setState(() {});
@@ -568,8 +589,10 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   // „+ Kategorie": noch nicht verwendete Kategorie als Tag aufnehmen und direkt
   // als Pinsel aktivieren (der Nutzer will jetzt Wörter dafür markieren).
   Future<void> _addDraftTag() async {
-    final unused =
-        [for (final c in _categories) if (!_draftTags.contains(c.id)) c];
+    final unused = [
+      for (final c in _categories)
+        if (!_draftTags.contains(c.id)) c,
+    ];
     if (unused.isEmpty) return;
     final picked = await showModalBottomSheet<Category>(
       context: context,
@@ -601,7 +624,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
 
   /// Unterkategorie-Auswahl (Mockup Schritt 2). Rückgabe: Name oder null = ohne
   /// (auch bei Wegtippen des Sheets → optional).
-  Future<String?> _pickSubcategory(Category cat) => showModalBottomSheet<String>(
+  Future<String?> _pickSubcategory(Category cat) =>
+      showModalBottomSheet<String>(
         context: context,
         backgroundColor: context.colors.inset,
         shape: const RoundedRectangleBorder(
@@ -637,18 +661,18 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   /// oben „Aufgabe entfernen" (→ Lösch-Modus). Kategorie wechseln = Chip aus
   /// und wieder an.
   Future<Object?> _pickTaskAction() => showModalBottomSheet<Object>(
-        context: context,
-        backgroundColor: context.colors.inset,
-        shape: const RoundedRectangleBorder(
-          borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
-        ),
-        builder: (_) => _CategoryPicker(
-          title: AppLocalizations.of(context)!.addTaskCatTitle,
-          subtitle: AppLocalizations.of(context)!.addTaskCatSubtitle,
-          categories: _categories,
-          trailingAction: AppLocalizations.of(context)!.removeTaskAction,
-        ),
-      );
+    context: context,
+    backgroundColor: context.colors.inset,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (_) => _CategoryPicker(
+      title: AppLocalizations.of(context)!.addTaskCatTitle,
+      subtitle: AppLocalizations.of(context)!.addTaskCatSubtitle,
+      categories: _categories,
+      trailingAction: AppLocalizations.of(context)!.removeTaskAction,
+    ),
+  );
 
   // Eine Textstelle trägt genau EINE Aufgabe: die Auswahl stoppt vor einer
   // bestehenden, statt sie zu überschreiben — mit kurzer Erklärung. Die
@@ -657,8 +681,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   void _selectTaskRange(int fromWord, int toWord) {
     late final bool ok;
     setState(() {
-      ok = _draft.selectTaskRange(fromWord, toWord,
-          locked: _lockedTaskWords);
+      ok = _draft.selectTaskRange(fromWord, toWord, locked: _lockedTaskWords);
     });
     if (!ok) _showTaskLockedHint();
   }
@@ -688,7 +711,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   /// inneren Gesten (Text, Tags, Buttons) gewinnen die Arena zuerst, hier landet
   /// nur, was daneben getippt wurde.
   void _onOutsideTap() {
-    final hadSelection = _highlightCatId != null ||
+    final hadSelection =
+        _highlightCatId != null ||
         (_editMode &&
             (_brushCatId != null ||
                 _draft.activeTaskId != null ||
@@ -718,14 +742,15 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   // Aufgaben-Marken (Char-Bereiche) für Anzeige/Entfernen — Farben aufgelöst.
   // Einmal pro Build (nicht je Teil-Widget), s. [_taskSpans].
   List<_EditTaskSpan> _editTaskSpans(List<Task> existing) => [
-        for (final s in _draft.taskSpans(existing))
-          _EditTaskSpan(
-              start: s.start,
-              end: s.end,
-              color: _taskColor(s.categoryId),
-              key: s.key,
-              active: s.active),
-      ];
+    for (final s in _draft.taskSpans(existing))
+      _EditTaskSpan(
+        start: s.start,
+        end: s.end,
+        color: _taskColor(s.categoryId),
+        key: s.key,
+        active: s.active,
+      ),
+  ];
 
   // Ergebnis des letzten Builds: Aufgaben-Marken + die daraus gesperrten Wörter.
   // Beides ist pro Build konstant; die Gesten-Callbacks (Wischen!) lesen es,
@@ -734,6 +759,7 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
   Set<int> _lockedTaskWords = const {};
 
   Future<void> _confirmDelete() async {
+    if (_deleteBusy) return;
     final ok = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
@@ -743,20 +769,33 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(AppLocalizations.of(context)!.cancel,
-                style: TextStyle(color: context.colors.text2)),
+            child: Text(
+              AppLocalizations.of(context)!.cancel,
+              style: TextStyle(color: context.colors.text2),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
-            child: Text(AppLocalizations.of(context)!.delete,
-                style: TextStyle(color: AppColors.coral)),
+            child: Text(
+              AppLocalizations.of(context)!.delete,
+              style: TextStyle(color: AppColors.coral),
+            ),
           ),
         ],
       ),
     );
     if (ok != true) return;
-    await ref.read(repositoryProvider).deleteRecording(widget.recordingId);
-    if (mounted) Navigator.of(context).pop();
+    _deleteBusy = true;
+    final result = await ref
+        .read(repositoryProvider)
+        .deleteRecording(widget.recordingId);
+    if (!mounted) return;
+    if (result.isErr) {
+      _deleteBusy = false;
+      _showError(AppLocalizations.of(context)!.delete, result.error);
+      return;
+    }
+    Navigator.of(context).pop();
   }
 
   @override
@@ -766,14 +805,20 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
       body: SafeArea(
         child: _loading
             ? Center(
-                child: CircularProgressIndicator(strokeWidth: 2, color: context.colors.accent))
+                child: CircularProgressIndicator(
+                  strokeWidth: 2,
+                  color: context.colors.accent,
+                ),
+              )
             : (_error != null || _recording == null)
-                ? Center(
-                    child: Text(
-                        '${AppLocalizations.of(context)!.entryLoadFailed}\n$_error',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(color: context.colors.textMut)))
-                : _buildContent(_recording!),
+            ? Center(
+                child: Text(
+                  '${AppLocalizations.of(context)!.entryLoadFailed}\n$_error',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: context.colors.textMut),
+                ),
+              )
+            : _buildContent(_recording!),
       ),
     );
   }
@@ -783,20 +828,20 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     // Aufgaben-Tab die Unterstreichung im Fließtext sofort widerspiegelt.
     final recTasks = [
       for (final t in ref.watch(tasksProvider).valueOrNull ?? const <Task>[])
-        if (t.recordingId == rec.id) t
+        if (t.recordingId == rec.id) t,
     ];
     // Aufgaben-Marken + gesperrte Wörter EINMAL je Build (die Gesten-Callbacks
     // lesen sie danach, statt sie je Bewegung neu zu berechnen).
     _taskSpans = _editMode ? _editTaskSpans(recTasks) : const [];
-    _lockedTaskWords =
-        _editMode ? _draft.lockedTaskWords(recTasks) : const {};
+    _lockedTaskWords = _editMode ? _draft.lockedTaskWords(recTasks) : const {};
     final locale = Localizations.localeOf(context).languageCode;
     final time = timeHm(rec.createdAt, locale);
     final date =
         '${rec.createdAt.day}. ${monthShort(rec.createdAt, locale)} ${rec.createdAt.year}';
     // Freies Text-Tippen = Edit-Modus ohne Pinsel; bei offener Tastatur klappt
     // das obere Chrome ein, damit das Textfeld die volle Höhe bekommt.
-    final typingText = _editMode &&
+    final typingText =
+        _editMode &&
         _brushCatId == null &&
         !_taskMode &&
         !_draft.taskDeleteMode &&
@@ -804,10 +849,8 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
     final keyboardOpen = MediaQuery.of(context).viewInsets.bottom > 0;
     // Beim Titel-Tippen NICHT einklappen (sonst verschwindet das Titel-Textfeld
     // beim Öffnen der Tastatur und der Fokus geht sofort verloren).
-    final collapseChrome = typingText &&
-        keyboardOpen &&
-        !_titleEditing &&
-        !_textSelectionActive;
+    final collapseChrome =
+        typingText && keyboardOpen && !_titleEditing && !_textSelectionActive;
 
     return PopScope(
       // System-Back im Edit-Modus: Draft verwerfen (mit Rückfrage) statt
@@ -821,250 +864,305 @@ class _DetailScreenState extends ConsumerState<DetailScreen>
         behavior: HitTestBehavior.opaque,
         onTap: _onOutsideTap,
         child: Padding(
-      padding: const EdgeInsets.fromLTRB(22, 6, 22, 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          // Header: ← Journal  …  Löschen
-          Row(
+          padding: const EdgeInsets.fromLTRB(22, 6, 22, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              PressableScale(
-                onTap: () async {
-                  if (_editMode) {
-                    // Zurück im Edit-Modus = Draft verwerfen, auf Detail bleiben.
-                    await _leaveEditMode();
-                    return;
-                  }
-                  if (mounted) Navigator.of(context).pop();
-                },
-                child: Row(children: [
-                  Icon(Icons.chevron_left_rounded, size: 22, color: context.colors.textMut),
-                  Text(AppLocalizations.of(context)!.journalTitle,
-                      style: TextStyle(fontSize: 15, fontWeight: FontWeight.w500, color: context.colors.textMut)),
-                ]),
-              ),
-              const Spacer(),
-              // Löschen (kompaktes Icon — im Design steckt Löschen im Bearbeiten-
-              // Modus; in Phase 1 bleibt es direkt erreichbar).
-              PressableScale(
-                scale: 0.9,
-                onTap: _confirmDelete,
-                child: Container(
-                  width: 36, height: 36,
-                  decoration: BoxDecoration(
-                    color: context.colors.surface,
-                    border: Border.all(color: context.colors.border),
-                    shape: BoxShape.circle,
-                  ),
-                  child: Icon(Icons.delete_outline_rounded, size: 17, color: context.colors.textMut),
-                ),
-              ),
-              const SizedBox(width: 8),
-              // Bearbeiten ↔ Fertig (Mockup): Fertig committet den Draft. Während
-              // Titel/Zusammenfassung generiert werden ist „Fertig" gesperrt
-              // (gedimmt) — der Tap erklärt dann nur kurz, warum.
-              PressableScale(
-                scale: 0.94,
-                onTap: () {
-                  if (_editMode && _generating) {
-                    _showWaitForGeneration();
-                    return;
-                  }
-                  HapticFeedback.selectionClick();
-                  _editMode ? _commitEdit() : _enterEdit();
-                },
-                child: Opacity(
-                  opacity: (_editMode && _generating) ? 0.45 : 1,
-                  child: Container(
-                    height: 36,
-                    padding: const EdgeInsets.symmetric(horizontal: 14),
-                    decoration: BoxDecoration(
-                      color: _editMode ? context.colors.text : context.colors.surface,
-                      border: Border.all(
-                          color: _editMode ? context.colors.text : context.colors.border),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Row(mainAxisSize: MainAxisSize.min, children: [
-                      if (!_editMode) ...[
-                        Icon(Icons.edit_outlined, size: 15, color: context.colors.textMut),
-                        const SizedBox(width: 5),
-                      ],
-                      Text(
-                          _editMode
-                              ? AppLocalizations.of(context)!.doneLabel
-                              : AppLocalizations.of(context)!.editLabel,
+              // Header: ← Journal  …  Löschen
+              Row(
+                children: [
+                  PressableScale(
+                    onTap: () async {
+                      if (_editMode) {
+                        // Zurück im Edit-Modus = Draft verwerfen, auf Detail bleiben.
+                        await _leaveEditMode();
+                        return;
+                      }
+                      if (mounted) Navigator.of(context).pop();
+                    },
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.chevron_left_rounded,
+                          size: 22,
+                          color: context.colors.textMut,
+                        ),
+                        Text(
+                          AppLocalizations.of(context)!.journalTitle,
                           style: TextStyle(
-                              fontSize: 13, fontWeight: FontWeight.w700,
-                              // „Fertig" liegt auf c.text-Fill → Label c.bg (onAccent
-                              // war auf hellen Themes dunkel auf dunkel).
-                              color: _editMode ? context.colors.bg : context.colors.textMut)),
-                    ]),
+                            fontSize: 15,
+                            fontWeight: FontWeight.w500,
+                            color: context.colors.textMut,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 14),
-          // Datum, Tags und Hinweis klappen beim freien Text-Tippen (Tastatur
-          // offen) ein — dann verdeckt die Tastatur nicht mehr den zu
-          // bearbeitenden Text (der obere Teil bleibt sonst starr).
-          if (!collapseChrome) ...[
-            // Titel (Design „Notiz-Titel Optionen", finale Lösung 2b): leise
-            // Zeile über dem Datum — kursiv/gedimmt = unbestätigter Vorschlag,
-            // normal = vom Nutzer bestätigt; KEIN Badge. Leer ⇒ Zeile komplett
-            // verborgen; nur der Bearbeiten-Modus zeigt sie dann trotzdem
-            // (Platzhalter + ↻), damit man einen Titel setzen/generieren kann.
-            if (_editMode || (rec.title ?? '').isNotEmpty) ...[
-              const SizedBox(height: 4), // 14 + 4 = 18 (Design: margin-top 18)
-              _EntryTitle(
-                title: _editMode
-                    ? (_draftTitle ?? rec.title ?? '')
-                    : (rec.title ?? ''),
-                confirmed: _editMode
-                    ? (_draftTitleConfirmed ?? rec.titleConfirmed)
-                    : rec.titleConfirmed,
-                hint: AppLocalizations.of(context)!.entryTitleLabel,
-                onCommit: _editMode ? _setDraftTitle : _commitTitle,
-                onEditingChanged: (editing) {
-                  if (_titleEditing != editing) {
-                    setState(() => _titleEditing = editing);
-                  }
-                },
-                trailing: _editMode
-                    ? _TitleRegenIcon(
-                        busy: _titleRegenBusy, onTap: _regenerateTitle)
-                    : null,
-              ),
-              const SizedBox(height: 7),
-            ],
-            Text('$date · $time', style: TextStyle(fontSize: 14, color: context.colors.textMut)),
-            const SizedBox(height: 16),
-            if (_editMode)
-              _EditTagsRow(
-                tagIds: _draftTags,
-                catFor: _catFor,
-                brushCatId: _brushCatId,
-                pulse: _pulseCtrl,
-                taskMode: _taskMode,
-                taskDeleteMode: _draft.taskDeleteMode,
-                // Aufgaben-Chip pulsiert in der Farbe der gewählten Kategorie
-                // (ersetzt die frühere Hinweiszeile darunter).
-                taskColor: _taskMode ? _taskColor(_taskDraftCat) : null,
-                onTapTag: _toggleBrush,
-                onRemoveTag: _removeDraftTag,
-                onAddTag: _addDraftTag,
-                onAddTask: _onAddTaskChip,
-              )
-            else
-              _CategoryTags(
-                statements: _statements,
-                catFor: _catFor,
-                selectedId: _highlightCatId,
-                pulse: _pulseCtrl,
-                onTap: _toggleHighlight,
-              ),
-            const SizedBox(height: 20),
-          ],
-          _TabBar(selected: _tab, onTab: _onTab),
-          const SizedBox(height: 18),
-          Expanded(
-            child: SingleChildScrollView(
-              // Beim Wort-Malen (Pinsel aktiv) das Scrollen sperren — sonst
-              // kämpfen Wisch-Markierung und Scroll um dieselbe Geste (Mockup:
-              // touch-action none).
-              physics: _brushing ? const NeverScrollableScrollPhysics() : null,
-              child: switch (_tab) {
-                // Im Edit-Modus zeigt der Tab die (ggf. neu generierte)
-                // Draft-Zusammenfassung + den Regenerieren-Button (gehört
-                // thematisch hierher, nicht dauerhaft unter die Tags).
-                _Tab.summary => _editMode
-                    ? _EditSummaryView(
-                        summary: _draftSummary ?? rec.summary,
-                        catFor: _catFor,
-                        busy: _regenBusy,
-                        onRegenerate: _regenerateSummary,
-                      )
-                    : _SummaryView(summary: rec.summary, catFor: _catFor),
-                // Bearbeiten: der Hinweis sitzt HIER — an derselben Stelle, an
-                // der die Ansicht ihre „Fließtext / Markdown"-Zeile hat. So ist
-                // der Block über den Tabs in beiden Modi gleich hoch und der
-                // Text springt beim Umschalten nicht (Geräte-Feedback).
-                _Tab.clean => _editMode
-                    ? Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          _EditHint(
-                              brushCat: _catFor(_brushCatId),
-                              taskMode: _taskMode,
-                              taskDeleteMode: _draft.taskDeleteMode),
-                          const SizedBox(height: 13),
-                          if (_taskMode || _draft.taskDeleteMode)
-                            _EditTaskArea(
-                              draftText: _draftText,
-                              taskSpans: _taskSpans,
-                              wordColorOf: _draftWordColor,
-                              activeTaskId: _activeTaskId,
-                              deleteMode: _draft.taskDeleteMode,
-                              pulse: _pulseCtrl,
-                              onSelectRange: _selectTaskRange,
-                              onClearSelection: _clearTaskSelection,
-                              onConfirm: _confirmActiveTask,
-                              onRemoveTask: _removeTaskByKey,
-                            )
-                          else
-                            _EditCleanArea(
-                              draftText: _draftText,
-                              brushCatId: _brushCatId,
-                              catFor: _catFor,
-                              isMarked: _isWordMarked,
-                              wordColorOf: _draftWordColor,
-                              wordCatIdOf: _draftWordCatId,
-                              onSetWord: _setWordMark,
-                              onRestoreWord: _restoreWordCat,
-                              onStrokeEnd: _onStrokeEnd,
-                              onBlockedByTask: _showTaskLockedHint,
-                              onSelectionActive: (active) {
-                                if (_textSelectionActive == active) return;
-                                setState(() => _textSelectionActive = active);
-                              },
-                              onTextChanged: _onDraftTextChanged,
-                              pulse: _pulseCtrl,
-                              taskSpans: _taskSpans,
-                              lockedWords: _lockedTaskWords,
+                  const Spacer(),
+                  // Löschen (kompaktes Icon — im Design steckt Löschen im Bearbeiten-
+                  // Modus; in Phase 1 bleibt es direkt erreichbar).
+                  PressableScale(
+                    scale: 0.9,
+                    onTap: _confirmDelete,
+                    child: Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: context.colors.surface,
+                        border: Border.all(color: context.colors.border),
+                        shape: BoxShape.circle,
+                      ),
+                      child: Icon(
+                        Icons.delete_outline_rounded,
+                        size: 17,
+                        color: context.colors.textMut,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  // Bearbeiten ↔ Fertig (Mockup): Fertig committet den Draft. Während
+                  // Titel/Zusammenfassung generiert werden ist „Fertig" gesperrt
+                  // (gedimmt) — der Tap erklärt dann nur kurz, warum.
+                  PressableScale(
+                    scale: 0.94,
+                    onTap: () {
+                      if (_editMode && _generating) {
+                        _showWaitForGeneration();
+                        return;
+                      }
+                      HapticFeedback.selectionClick();
+                      _editMode ? _commitEdit() : _enterEdit();
+                    },
+                    child: Opacity(
+                      opacity: (_editMode && _generating) ? 0.45 : 1,
+                      child: Container(
+                        height: 36,
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        decoration: BoxDecoration(
+                          color: _editMode
+                              ? context.colors.text
+                              : context.colors.surface,
+                          border: Border.all(
+                            color: _editMode
+                                ? context.colors.text
+                                : context.colors.border,
+                          ),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (!_editMode) ...[
+                              Icon(
+                                Icons.edit_outlined,
+                                size: 15,
+                                color: context.colors.textMut,
+                              ),
+                              const SizedBox(width: 5),
+                            ],
+                            Text(
+                              _editMode
+                                  ? AppLocalizations.of(context)!.doneLabel
+                                  : AppLocalizations.of(context)!.editLabel,
+                              style: TextStyle(
+                                fontSize: 13,
+                                fontWeight: FontWeight.w700,
+                                // „Fertig" liegt auf c.text-Fill → Label c.bg (onAccent
+                                // war auf hellen Themes dunkel auf dunkel).
+                                color: _editMode
+                                    ? context.colors.bg
+                                    : context.colors.textMut,
+                              ),
                             ),
-                        ],
-                      )
-                    : _CleanTab(
-                        text: rec.cleanedText ?? rec.rawTranscript,
-                        statements: _statements,
-                        tasks: recTasks,
-                        catFor: _catFor,
-                        highlightCatId: _highlightCatId,
-                        pulse: _pulseCtrl,
-                        markdown: _entryMarkdown(rec),
-                        onShareMarkdown: () => ref.read(markdownShareProvider)(
-                          _entryMarkdown(rec),
-                          // Dateiname mit Titel-Slug (falls Titel vorhanden).
-                          fileName: entryExportFileName(rec),
-                          subject: 'Disponere',
+                          ],
                         ),
                       ),
-                // Roh-Text im Ansichtsmodus auswählbar/kopierbar (langes Drücken
-                // → Auswahl + Kopieren-Menü).
-                _Tab.raw => SelectableText(rec.rawTranscript,
-                    style: TextStyle(fontSize: 16, height: 1.7,
-                        color: context.colors.textDim2, fontStyle: FontStyle.italic)),
-              },
-            ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              // Datum, Tags und Hinweis klappen beim freien Text-Tippen (Tastatur
+              // offen) ein — dann verdeckt die Tastatur nicht mehr den zu
+              // bearbeitenden Text (der obere Teil bleibt sonst starr).
+              if (!collapseChrome) ...[
+                // Titel (Design „Notiz-Titel Optionen", finale Lösung 2b): leise
+                // Zeile über dem Datum — kursiv/gedimmt = unbestätigter Vorschlag,
+                // normal = vom Nutzer bestätigt; KEIN Badge. Leer ⇒ Zeile komplett
+                // verborgen; nur der Bearbeiten-Modus zeigt sie dann trotzdem
+                // (Platzhalter + ↻), damit man einen Titel setzen/generieren kann.
+                if (_editMode || (rec.title ?? '').isNotEmpty) ...[
+                  const SizedBox(
+                    height: 4,
+                  ), // 14 + 4 = 18 (Design: margin-top 18)
+                  _EntryTitle(
+                    title: _editMode
+                        ? (_draftTitle ?? rec.title ?? '')
+                        : (rec.title ?? ''),
+                    confirmed: _editMode
+                        ? (_draftTitleConfirmed ?? rec.titleConfirmed)
+                        : rec.titleConfirmed,
+                    hint: AppLocalizations.of(context)!.entryTitleLabel,
+                    onCommit: _editMode ? _setDraftTitle : _commitTitle,
+                    onEditingChanged: (editing) {
+                      if (_titleEditing != editing) {
+                        setState(() => _titleEditing = editing);
+                      }
+                    },
+                    trailing: _editMode
+                        ? _TitleRegenIcon(
+                            busy: _titleRegenBusy,
+                            onTap: _regenerateTitle,
+                          )
+                        : null,
+                  ),
+                  const SizedBox(height: 7),
+                ],
+                Text(
+                  '$date · $time',
+                  style: TextStyle(fontSize: 14, color: context.colors.textMut),
+                ),
+                const SizedBox(height: 16),
+                if (_editMode)
+                  _EditTagsRow(
+                    tagIds: _draftTags,
+                    catFor: _catFor,
+                    brushCatId: _brushCatId,
+                    pulse: _pulseCtrl,
+                    taskMode: _taskMode,
+                    taskDeleteMode: _draft.taskDeleteMode,
+                    // Aufgaben-Chip pulsiert in der Farbe der gewählten Kategorie
+                    // (ersetzt die frühere Hinweiszeile darunter).
+                    taskColor: _taskMode ? _taskColor(_taskDraftCat) : null,
+                    onTapTag: _toggleBrush,
+                    onRemoveTag: _removeDraftTag,
+                    onAddTag: _addDraftTag,
+                    onAddTask: _onAddTaskChip,
+                  )
+                else
+                  _CategoryTags(
+                    statements: _statements,
+                    catFor: _catFor,
+                    selectedId: _highlightCatId,
+                    pulse: _pulseCtrl,
+                    onTap: _toggleHighlight,
+                  ),
+                const SizedBox(height: 20),
+              ],
+              _TabBar(selected: _tab, onTab: _onTab),
+              const SizedBox(height: 18),
+              Expanded(
+                child: SingleChildScrollView(
+                  // Beim Wort-Malen (Pinsel aktiv) das Scrollen sperren — sonst
+                  // kämpfen Wisch-Markierung und Scroll um dieselbe Geste (Mockup:
+                  // touch-action none).
+                  physics: _brushing
+                      ? const NeverScrollableScrollPhysics()
+                      : null,
+                  child: switch (_tab) {
+                    // Im Edit-Modus zeigt der Tab die (ggf. neu generierte)
+                    // Draft-Zusammenfassung + den Regenerieren-Button (gehört
+                    // thematisch hierher, nicht dauerhaft unter die Tags).
+                    _Tab.summary =>
+                      _editMode
+                          ? _EditSummaryView(
+                              summary: _draftSummary ?? rec.summary,
+                              catFor: _catFor,
+                              busy: _regenBusy,
+                              onRegenerate: _regenerateSummary,
+                            )
+                          : _SummaryView(summary: rec.summary, catFor: _catFor),
+                    // Bearbeiten: der Hinweis sitzt HIER — an derselben Stelle, an
+                    // der die Ansicht ihre „Fließtext / Markdown"-Zeile hat. So ist
+                    // der Block über den Tabs in beiden Modi gleich hoch und der
+                    // Text springt beim Umschalten nicht (Geräte-Feedback).
+                    _Tab.clean =>
+                      _editMode
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                _EditHint(
+                                  brushCat: _catFor(_brushCatId),
+                                  taskMode: _taskMode,
+                                  taskDeleteMode: _draft.taskDeleteMode,
+                                ),
+                                const SizedBox(height: 13),
+                                if (_taskMode || _draft.taskDeleteMode)
+                                  _EditTaskArea(
+                                    draftText: _draftText,
+                                    taskSpans: _taskSpans,
+                                    wordColorOf: _draftWordColor,
+                                    activeTaskId: _activeTaskId,
+                                    deleteMode: _draft.taskDeleteMode,
+                                    pulse: _pulseCtrl,
+                                    onSelectRange: _selectTaskRange,
+                                    onClearSelection: _clearTaskSelection,
+                                    onConfirm: _confirmActiveTask,
+                                    onRemoveTask: _removeTaskByKey,
+                                  )
+                                else
+                                  _EditCleanArea(
+                                    draftText: _draftText,
+                                    brushCatId: _brushCatId,
+                                    catFor: _catFor,
+                                    isMarked: _isWordMarked,
+                                    wordColorOf: _draftWordColor,
+                                    wordCatIdOf: _draftWordCatId,
+                                    onSetWord: _setWordMark,
+                                    onRestoreWord: _restoreWordCat,
+                                    onStrokeEnd: _onStrokeEnd,
+                                    onBlockedByTask: _showTaskLockedHint,
+                                    onSelectionActive: (active) {
+                                      if (_textSelectionActive == active) {
+                                        return;
+                                      }
+                                      setState(
+                                        () => _textSelectionActive = active,
+                                      );
+                                    },
+                                    onTextChanged: _onDraftTextChanged,
+                                    pulse: _pulseCtrl,
+                                    taskSpans: _taskSpans,
+                                    lockedWords: _lockedTaskWords,
+                                  ),
+                              ],
+                            )
+                          : _CleanTab(
+                              text: rec.cleanedText ?? rec.rawTranscript,
+                              statements: _statements,
+                              tasks: recTasks,
+                              catFor: _catFor,
+                              highlightCatId: _highlightCatId,
+                              pulse: _pulseCtrl,
+                              markdown: _entryMarkdown(rec),
+                              onShareMarkdown: () =>
+                                  ref.read(markdownShareProvider)(
+                                    _entryMarkdown(rec),
+                                    // Dateiname mit Titel-Slug (falls Titel vorhanden).
+                                    fileName: entryExportFileName(rec),
+                                    subject: 'Disponere',
+                                  ),
+                            ),
+                    // Roh-Text im Ansichtsmodus auswählbar/kopierbar (langes Drücken
+                    // → Auswahl + Kopieren-Menü).
+                    _Tab.raw => SelectableText(
+                      rec.rawTranscript,
+                      style: TextStyle(
+                        fontSize: 16,
+                        height: 1.7,
+                        color: context.colors.textDim2,
+                        fontStyle: FontStyle.italic,
+                      ),
+                    ),
+                  },
+                ),
+              ),
+            ],
           ),
-        ],
-      ),
-      ),
+        ),
       ),
     );
   }
-
 }
 
 // ── Bereinigt-Tab: Fließtext/Markdown-Umschalter + farbiger Fließtext ─────────
-

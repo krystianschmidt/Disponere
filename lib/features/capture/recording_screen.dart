@@ -48,8 +48,48 @@ double pcmChunkLevel(Uint8List chunk) {
   return (rms * 14.0).clamp(0.0, 1.0);
 }
 
+/// Kleiner Host-Test-Seam um den nativen Recorder. Produktion delegiert ohne
+/// zusätzliche Zustandslogik an [AudioRecorder].
+abstract interface class RecordingAudioRecorder {
+  Future<bool> hasPermission();
+  Future<Stream<Uint8List>> startStream(RecordConfig config);
+  Future<String?> stop();
+  Future<void> pause();
+  Future<void> resume();
+  Future<void> dispose();
+}
+
+final class DeviceRecordingAudioRecorder implements RecordingAudioRecorder {
+  final AudioRecorder _inner = AudioRecorder();
+
+  @override
+  Future<bool> hasPermission() => _inner.hasPermission();
+
+  @override
+  Future<Stream<Uint8List>> startStream(RecordConfig config) =>
+      _inner.startStream(config);
+
+  @override
+  Future<String?> stop() => _inner.stop();
+
+  @override
+  Future<void> pause() => _inner.pause();
+
+  @override
+  Future<void> resume() => _inner.resume();
+
+  @override
+  Future<void> dispose() => _inner.dispose();
+}
+
 class RecordingScreen extends ConsumerStatefulWidget {
-  const RecordingScreen({super.key, this.restrictCategory, this.restrictSubcategory});
+  const RecordingScreen({
+    super.key,
+    this.restrictCategory,
+    this.restrictSubcategory,
+    this.recorder,
+    this.pendingAudioDirectory,
+  });
 
   /// Optional: Aufnahme auf diese Kategorie beschränken (nur sie wird beim
   /// Sortieren berücksichtigt). Zeigt auch den „Nur X"-Chip im Header.
@@ -58,6 +98,12 @@ class RecordingScreen extends ConsumerStatefulWidget {
   /// Optionale Unterkategorie der Beschränkung — wird den zugeordneten
   /// Textstellen gesetzt.
   final String? restrictSubcategory;
+
+  @visibleForTesting
+  final RecordingAudioRecorder? recorder;
+
+  @visibleForTesting
+  final Future<Directory> Function()? pendingAudioDirectory;
 
   @override
   ConsumerState<RecordingScreen> createState() => _RecordingScreenState();
@@ -74,7 +120,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // der setState-über-Timer-Ansatz aktualisierte am Gerät nicht zuverlässig.
   late final AnimationController _waveCtrl;
 
-  final _recorder = AudioRecorder();
+  late final RecordingAudioRecorder _recorder;
   // Wir nehmen als ROHEN PCM-Stream auf (startStream) statt start(path:) und
   // schreiben die WAV-Datei selbst. Grund: die Wellenform soll SICHER auf die
   // Stimme reagieren. `onAmplitudeChanged` lieferte am Gerät wiederholt keinen
@@ -84,8 +130,11 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // STT-Decoder überspringt fix 44 Byte Header und liest S16LE-Mono-PCM
   // (sherpa_transcription_service._decode) — genau unser Format.
   StreamSubscription<Uint8List>? _pcmSub;
-  RandomAccessFile? _raf; // offene WAV-Datei (Header + PCM), wird beim Stopp gepatcht
+  RandomAccessFile?
+  _raf; // offene WAV-Datei (Header + PCM), wird beim Stopp gepatcht
   String? _wavPath;
+  bool _ownsWav = false;
+  Future<void>? _teardownFuture;
   int _dataBytes = 0; // geschriebene PCM-Bytes (für die Header-Größen)
   bool _isStarting = true;
   bool _isStopping = false;
@@ -101,8 +150,11 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // `List.filled` ohne growable ist FIXED-LENGTH → removeAt wirft UnsupportedError
   // in _consumePcm; genau das ließ die Wellenform nur die Grundwelle zeigen, nie
   // die Stimme (Geräte-Log 2026-07-07: „E flutter … _consumePcm:131").
-  final List<double> _levels =
-      List<double>.filled(_barCount, 0.05, growable: true);
+  final List<double> _levels = List<double>.filled(
+    _barCount,
+    0.05,
+    growable: true,
+  );
   double _micLevel = 0; // geglätteter Pegel (0..1)
   int _ampEvents = 0; // Diagnose: wie viele PCM-Chunks kamen an?
 
@@ -115,11 +167,14 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   // persistiert — die maßgebliche raw_transcript entsteht beim Stopp über die WAV.
   LivePreviewTranscriber? _liveStt; // null → Service kann keine Vorschau
   String _language = 'de'; // Verarbeitungssprache (aus Settings, s. initState)
-  final BytesBuilder _audio = BytesBuilder(); // PCM seit letztem Commit (Pause/Start)
+  final BytesBuilder _audio =
+      BytesBuilder(); // PCM seit letztem Commit (Pause/Start)
   // Schwelle 0,10 (Sprech-Lulls liegen am Gerät bei ~0,13–0,22, echte Pausen
   // darunter); 300 ms Pause reicht als Schnittgrenze. Am Gerät justierbar.
-  final SilenceTracker _silence =
-      SilenceTracker(levelThreshold: 0.10, pauseMs: 300);
+  final SilenceTracker _silence = SilenceTracker(
+    levelThreshold: 0.10,
+    pauseMs: 300,
+  );
   String _committed = ''; // festgeschriebene Phrasen (an Pausen)
   Timer? _previewTimer;
   bool _previewBusy = false; // ein Tick gleichzeitig
@@ -146,25 +201,31 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   Classifier? _liveClassifier;
   List<Category> _liveCategories = const [];
   bool _classifierReady = false;
-  int _lastClassifiedLen = 0; // Länge des zuletzt klassifizierten Confirm-Textes
+  int _lastClassifiedLen =
+      0; // Länge des zuletzt klassifizierten Confirm-Textes
   final Set<String> _detectedCategoryIds = <String>{};
 
   @override
   void initState() {
     super.initState();
+    _recorder = widget.recorder ?? DeviceRecordingAudioRecorder();
     _blinkCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1400))
-      ..repeat(reverse: true);
+      vsync: this,
+      duration: const Duration(milliseconds: 1400),
+    )..repeat(reverse: true);
     _blinkAnim = Tween(begin: 1.0, end: 0.25).animate(_blinkCtrl);
     _waveCtrl = AnimationController(
-        vsync: this, duration: const Duration(milliseconds: 1800))
-      ..repeat();
+      vsync: this,
+      duration: const Duration(milliseconds: 1800),
+    )..repeat();
 
     // Denselben (warmen) STT-Singleton nutzen wie die Pipeline beim Stopp.
     // Kann der Service keine Vorschau (kein LivePreviewTranscriber), bleibt es
     // beim Platzhalter — die Aufnahme funktioniert unverändert.
     final stt = ref.read(transcriptionProvider);
-    _liveStt = stt is LivePreviewTranscriber ? stt as LivePreviewTranscriber : null;
+    _liveStt = stt is LivePreviewTranscriber
+        ? stt as LivePreviewTranscriber
+        : null;
     if (kLivePreviewCategories) _liveClassifier = ref.read(classifierProvider);
     // Verarbeitungssprache dieser Aufnahme — einmal beim Start gelesen
     // (innerhalb einer Aufnahme konstant; der Stopp-Lauf nutzt dieselbe).
@@ -200,7 +261,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       try {
         raf.writeFromSync(chunk);
         _dataBytes += chunk.length; // nur nach erfolgreichem Write hochzählen
-      } catch (_) {/* Datei-Schreibfehler soll die Aufnahme nicht abbrechen */}
+      } catch (_) {
+        /* Datei-Schreibfehler soll die Aufnahme nicht abbrechen */
+      }
     }
 
     // Denselben Chunk der Live-Vorschau zuführen (S16LE, Mono, 16 kHz — genau
@@ -215,7 +278,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       ..removeAt(0)
       ..add(_micLevel);
     if (_ampEvents < 8 || _ampEvents % 40 == 0) {
-      vlog('[Recording] pcm #$_ampEvents level=${level.toStringAsFixed(2)} bytes=$_dataBytes');
+      vlog(
+        '[Recording] pcm #$_ampEvents level=${level.toStringAsFixed(2)} bytes=$_dataBytes',
+      );
     }
     _ampEvents++;
   }
@@ -279,14 +344,18 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         _lastDecodeBytes = 0;
         setState(() => _previewText = _committed);
         if (kLivePreviewCategories) unawaited(_maybeClassify());
-        vlog('[LivePreview] COMMIT (${atCap ? 'cap' : 'pause'}) '
-            'phrase=${bytes.length}B committedChars=${_committed.length}');
+        vlog(
+          '[LivePreview] COMMIT (${atCap ? 'cap' : 'pause'}) '
+          'phrase=${bytes.length}B committedChars=${_committed.length}',
+        );
       } else {
         final display = _committed.isEmpty
             ? tail
             : (tail.isEmpty ? _committed : '$_committed $tail');
         setState(() => _previewText = display);
-        vlog('[LivePreview] tail=${bytes.length}B committedChars=${_committed.length}');
+        vlog(
+          '[LivePreview] tail=${bytes.length}B committedChars=${_committed.length}',
+        );
       }
     } catch (_) {
       // wegwerfbar — ignorieren
@@ -311,7 +380,11 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         await clf.warmUp(_liveCategories, language: _language);
         _classifierReady = true;
       }
-      final res = await clf.classify(text, _liveCategories, language: _language);
+      final res = await clf.classify(
+        text,
+        _liveCategories,
+        language: _language,
+      );
       if (!mounted || res.isErr) return;
       final r = res.value;
       if (r.assign && r.categoryId.isNotEmpty) {
@@ -334,16 +407,27 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     const blockAlign = channels * bits ~/ 8;
     final b = BytesBuilder();
     void str(String s) => b.add(s.codeUnits);
-    void u32(int v) => b.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
+    void u32(int v) =>
+        b.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
     void u16(int v) => b.add([v & 0xff, (v >> 8) & 0xff]);
-    str('RIFF'); u32(36 + dataLength); str('WAVE');
-    str('fmt '); u32(16); u16(1); u16(channels);
-    u32(sampleRate); u32(byteRate); u16(blockAlign); u16(bits);
-    str('data'); u32(dataLength);
+    str('RIFF');
+    u32(36 + dataLength);
+    str('WAVE');
+    str('fmt ');
+    u32(16);
+    u16(1);
+    u16(channels);
+    u32(sampleRate);
+    u32(byteRate);
+    u16(blockAlign);
+    u16(bits);
+    str('data');
+    u32(dataLength);
     return b.toBytes(); // exakt 44 Byte
   }
 
   Future<void> _initRecording() async {
+    _teardownFuture = null;
     try {
       if (!await _recorder.hasPermission()) {
         if (!mounted) return;
@@ -355,8 +439,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       }
       // Durables Verzeichnis (nicht temp): überlebt einen App-Neustart, damit
       // eine beim Verarbeiten abgebrochene Aufnahme wiederaufgesetzt werden kann.
-      final dir = await pendingAudioDir();
+      final dir = await (widget.pendingAudioDirectory ?? pendingAudioDir)();
       _wavPath = '${dir.path}/${_uuid.v4()}.wav';
+      _ownsWav = true;
       // WAV-Datei anlegen + Platzhalter-Header schreiben; PCM hängen wir an.
       _raf = File(_wavPath!).openSync(mode: FileMode.write);
       _raf!.writeFromSync(_wavHeader(0));
@@ -390,7 +475,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.recordingError('$e'))),
+        SnackBar(
+          content: Text(AppLocalizations.of(context)!.recordingError('$e')),
+        ),
       );
       Navigator.of(context).pop();
     }
@@ -400,6 +487,7 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   void dispose() {
     _stopPreviewLoop();
     unawaited(_pcmSub?.cancel());
+    _pcmSub = null;
     _blinkCtrl.dispose();
     _waveCtrl.dispose();
     // Falls die Datei noch offen ist (z.B. Screen-Abbau ohne Stop/Cancel):
@@ -408,6 +496,20 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       _raf?.closeSync();
     } catch (_) {}
     _raf = null;
+    if (_ownsWav) {
+      final path = _wavPath;
+      if (path != null) {
+        try {
+          final file = File(path);
+          if (file.existsSync()) file.deleteSync();
+        } catch (_) {
+          /* Bootstrap-Orphan-Cleanup bleibt letzter Fallback */
+        }
+      }
+    }
+    _wavPath = null;
+    _ownsWav = false;
+    unawaited(_recorder.stop());
     unawaited(_recorder.dispose());
     super.dispose();
   }
@@ -435,8 +537,10 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.of(context).pop(false),
-            child: Text(l10n.cancel,
-                style: TextStyle(color: context.colors.text2)),
+            child: Text(
+              l10n.cancel,
+              style: TextStyle(color: context.colors.text2),
+            ),
           ),
           TextButton(
             onPressed: () => Navigator.of(context).pop(true),
@@ -451,25 +555,41 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
 
   // Bricht die laufende Aufnahme ab und wirft die WAV weg (ohne den Screen zu
   // verlassen) — gemeinsame Basis von Abbrechen und Sprachwechsel-Neustart.
-  Future<void> _teardownRecording() async {
+  Future<void> _teardownRecording() =>
+      _teardownFuture ??= _performTeardownRecording();
+
+  Future<void> _performTeardownRecording() async {
     _stopPreviewLoop();
-    await _pcmSub?.cancel();
-    _pcmSub = null;
     try {
       await _recorder.stop();
-    } catch (_) {/* wir verwerfen die Datei ohnehin */}
+    } catch (_) {
+      /* wir verwerfen die Datei ohnehin */
+    }
+    final streamCleanup = _pcmSub?.cancel();
+    _pcmSub = null;
     try {
       _raf?.closeSync();
     } catch (_) {}
     _raf = null;
     final path = _wavPath;
-    if (path != null) {
+    if (_ownsWav && path != null) {
       try {
         final f = File(path);
-        if (f.existsSync()) f.deleteSync(); // unverschlüsselte WAV nicht liegen lassen
+        if (f.existsSync()) {
+          f.deleteSync(); // unverschlüsselte WAV nicht liegen lassen
+        }
       } catch (_) {}
     }
     _wavPath = null;
+    _ownsWav = false;
+    if (streamCleanup != null) {
+      try {
+        await streamCleanup.timeout(const Duration(seconds: 1));
+      } catch (_) {
+        // Recorder ist gestoppt und die WAV bereits gelöscht; ein hängender
+        // Plattform-Cancel darf weder Navigation noch Sprachwechsel blockieren.
+      }
+    }
   }
 
   // Verwirft die bisherige Aufnahme und startet frisch in [code] — der ganze
@@ -522,7 +642,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(AppLocalizations.of(context)!.pauseFailed('$e'))),
+        SnackBar(
+          content: Text(AppLocalizations.of(context)!.pauseFailed('$e')),
+        ),
       );
     }
   }
@@ -558,7 +680,9 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
     //    EventSink und verwarf die letzten Chunks).
     try {
       await _recorder.stop();
-    } catch (_) {/* egal — wir haben die Datei selbst */}
+    } catch (_) {
+      /* egal — wir haben die Datei selbst */
+    }
     // 3) Der Record-Stream wird nativ beim Stop NICHT geschlossen (kein onDone),
     //    und die Chunk-Events treffen per uiThreadHandler.post erst ASYNCHRON bei
     //    _consumePcm ein — unter UI-Last gebündelt/verzögert. Drainen, bis
@@ -575,8 +699,16 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
       }
       await Future<void>.delayed(const Duration(milliseconds: 25));
     }
-    await _pcmSub?.cancel();
+    final streamCleanup = _pcmSub?.cancel();
     _pcmSub = null;
+    if (streamCleanup != null) {
+      try {
+        await streamCleanup.timeout(const Duration(seconds: 1));
+      } catch (_) {
+        // Der Recorder ist gestoppt und alle nativen Chunks wurden gedraint;
+        // ein hängender EventChannel-Cancel darf die Übergabe nicht blockieren.
+      }
+    }
     final raf = _raf;
     final path = _wavPath;
     _raf = null;
@@ -595,26 +727,46 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
   }
 
   Future<void> _doStop() async {
+    String? transferredPath;
     try {
       final path = await _finalizeWav();
       if (!mounted) return;
       if (path == null) {
         setState(() => _isStopping = false);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(AppLocalizations.of(context)!.noAudioRecorded)),
+          SnackBar(
+            content: Text(AppLocalizations.of(context)!.noAudioRecorded),
+          ),
         );
         return;
       }
-      unawaited(Navigator.of(context).pushReplacement(
-        MaterialPageRoute<void>(
+      // Besitz exakt einmal an den ProcessingScreen übergeben. Der folgende
+      // pushReplacement baut diesen Screen regulär ab; sein dispose darf die
+      // nun recoveryrelevante Datei deshalb nicht mehr löschen.
+      transferredPath = path;
+      _ownsWav = false;
+      _wavPath = null;
+      unawaited(
+        Navigator.of(context).pushReplacement(
+          MaterialPageRoute<void>(
             builder: (_) => ProcessingScreen(
-                  audioPath: path,
-                  language: _language,
-                  restrictCategoryId: widget.restrictCategory?.id,
-                  restrictSubcategory: widget.restrictSubcategory,
-                )),
-      ));
+              audioPath: path,
+              language: _language,
+              restrictCategoryId: widget.restrictCategory?.id,
+              restrictSubcategory: widget.restrictSubcategory,
+            ),
+          ),
+        ),
+      );
     } catch (e) {
+      // Konnte die Route die Übergabe nicht annehmen, besitzt niemand die WAV.
+      // Darum hier synchron zurückräumen statt einen Orphan zu hinterlassen.
+      if (transferredPath != null) {
+        try {
+          final file = File(transferredPath);
+          if (file.existsSync()) file.deleteSync();
+        } catch (_) {}
+      }
       if (!mounted) return;
       setState(() => _isStopping = false);
       ScaffoldMessenger.of(context).showSnackBar(
@@ -645,45 +797,49 @@ class _RecordingScreenState extends ConsumerState<RecordingScreen>
         if (!didPop) _cancelRecording();
       },
       child: Scaffold(
-      backgroundColor: context.colors.bg,
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
-          child: Column(
-            children: [
-              _RecordingHeader(
-                elapsed: _elapsed,
-                blinkAnim: _blinkAnim,
-                isStarting: _isStarting,
-                isPaused: _isPaused,
-                restrictCategory: widget.restrictCategory,
-                language: _language,
-                languageEnabled: !_isStarting && !_isStopping,
-                onLanguageChanged: _onLanguageChanged,
-                onLanguageMenuOpened: _onLanguageMenuOpened,
-              ),
-              const SizedBox(height: 18),
-              _LiveTranscriptArea(
-                isStarting: _isStarting,
-                previewText: _previewText,
-                available: _liveStt != null,
-              ),
-              const SizedBox(height: 16),
-              _DetectedCategories(categories: _detectedCategories),
-              const SizedBox(height: 18),
-              _Waveform(controller: _waveCtrl, levels: _levels, paused: _isPaused),
-              const SizedBox(height: 18),
-              _RecordingControls(
-                onCancel: _cancelRecording,
-                onStop: _stopRecording,
-                onPause: _togglePause,
-                isPaused: _isPaused,
-                disabled: _isStarting || _isStopping,
-              ),
-            ],
+        backgroundColor: context.colors.bg,
+        body: SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 28),
+            child: Column(
+              children: [
+                _RecordingHeader(
+                  elapsed: _elapsed,
+                  blinkAnim: _blinkAnim,
+                  isStarting: _isStarting,
+                  isPaused: _isPaused,
+                  restrictCategory: widget.restrictCategory,
+                  language: _language,
+                  languageEnabled: !_isStarting && !_isStopping,
+                  onLanguageChanged: _onLanguageChanged,
+                  onLanguageMenuOpened: _onLanguageMenuOpened,
+                ),
+                const SizedBox(height: 18),
+                _LiveTranscriptArea(
+                  isStarting: _isStarting,
+                  previewText: _previewText,
+                  available: _liveStt != null,
+                ),
+                const SizedBox(height: 16),
+                _DetectedCategories(categories: _detectedCategories),
+                const SizedBox(height: 18),
+                _Waveform(
+                  controller: _waveCtrl,
+                  levels: _levels,
+                  paused: _isPaused,
+                ),
+                const SizedBox(height: 18),
+                _RecordingControls(
+                  onCancel: _cancelRecording,
+                  onStop: _stopRecording,
+                  onPause: _togglePause,
+                  isPaused: _isPaused,
+                  disabled: _isStarting || _isStopping,
+                ),
+              ],
+            ),
           ),
         ),
-      ),
       ),
     );
   }
@@ -717,10 +873,12 @@ class _RecordingHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     final restrict = restrictCategory;
     final dot = Container(
-      width: 9, height: 9,
+      width: 9,
+      height: 9,
       decoration: BoxDecoration(
-          color: isPaused ? context.colors.textDim : AppColors.coral,
-          shape: BoxShape.circle),
+        color: isPaused ? context.colors.textDim : AppColors.coral,
+        shape: BoxShape.circle,
+      ),
     );
     return Padding(
       padding: const EdgeInsets.only(top: 10),
@@ -737,18 +895,21 @@ class _RecordingHeader extends StatelessWidget {
             isStarting
                 ? AppLocalizations.of(context)!.recStarting
                 : isPaused
-                    ? AppLocalizations.of(context)!.recPaused
-                    : AppLocalizations.of(context)!.recRecording,
+                ? AppLocalizations.of(context)!.recPaused
+                : AppLocalizations.of(context)!.recRecording,
             style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: context.colors.textMut,
-                letterSpacing: 0.5),
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: context.colors.textMut,
+              letterSpacing: 0.5,
+            ),
           ),
           const SizedBox(width: 8),
           RecordingLanguageChip(
             language: language,
-            scopeLabel: AppLocalizations.of(context)!.recordingLangScopeRecording,
+            scopeLabel: AppLocalizations.of(
+              context,
+            )!.recordingLangScopeRecording,
             enabled: languageEnabled,
             onChanged: onLanguageChanged,
             onOpened: onLanguageMenuOpened,
@@ -758,12 +919,15 @@ class _RecordingHeader extends StatelessWidget {
             _RestrictChip(category: restrict),
           ],
           const Spacer(),
-          Text(elapsed,
-              style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.w600,
-                  color: context.colors.text2,
-                  fontFeatures: [FontFeature.tabularFigures()])),
+          Text(
+            elapsed,
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: context.colors.text2,
+              fontFeatures: [FontFeature.tabularFigures()],
+            ),
+          ),
         ],
       ),
     );
@@ -786,12 +950,25 @@ class _RestrictChip extends StatelessWidget {
         border: Border.all(color: color.withValues(alpha: 0.35)),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 6),
-        Text(AppLocalizations.of(context)!.onlyCategory(category.name),
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: color)),
-      ]),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 6,
+            height: 6,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            AppLocalizations.of(context)!.onlyCategory(category.name),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -848,21 +1025,29 @@ class _LiveTranscriptAreaState extends State<_LiveTranscriptArea> {
         children: [
           Row(
             children: [
-              Text(AppLocalizations.of(context)!.liveTranscriptLabel,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: context.colors.textDim,
-                      letterSpacing: 0.5)),
+              Text(
+                AppLocalizations.of(context)!.liveTranscriptLabel,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w600,
+                  color: context.colors.textDim,
+                  letterSpacing: 0.5,
+                ),
+              ),
               const SizedBox(width: 7),
               Container(
-                  width: 5,
-                  height: 5,
-                  decoration: BoxDecoration(
-                      color: AppColors.offlineGreen, shape: BoxShape.circle)),
+                width: 5,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: AppColors.offlineGreen,
+                  shape: BoxShape.circle,
+                ),
+              ),
               const SizedBox(width: 5),
-              Text(AppLocalizations.of(context)!.onDeviceLabel,
-                  style: TextStyle(fontSize: 12, color: context.colors.textFaint)),
+              Text(
+                AppLocalizations.of(context)!.onDeviceLabel,
+                style: TextStyle(fontSize: 12, color: context.colors.textFaint),
+              ),
             ],
           ),
           const SizedBox(height: 10),
@@ -881,22 +1066,24 @@ class _LiveTranscriptAreaState extends State<_LiveTranscriptArea> {
                       child: Text(
                         widget.previewText,
                         style: TextStyle(
-                            fontSize: 17,
-                            height: 1.7,
-                            color: context.colors.text2),
+                          fontSize: 17,
+                          height: 1.7,
+                          color: context.colors.text2,
+                        ),
                       ),
                     )
                   : Text(
                       widget.isStarting
                           ? AppLocalizations.of(context)!.preparingRecording
                           : widget.available
-                              ? AppLocalizations.of(context)!.listening
-                              : AppLocalizations.of(context)!.transcriptOnStop,
+                          ? AppLocalizations.of(context)!.listening
+                          : AppLocalizations.of(context)!.transcriptOnStop,
                       style: TextStyle(
-                          fontSize: 17,
-                          height: 1.7,
-                          color: context.colors.textFaint,
-                          fontStyle: FontStyle.italic),
+                        fontSize: 17,
+                        height: 1.7,
+                        color: context.colors.textFaint,
+                        fontStyle: FontStyle.italic,
+                      ),
                     ),
             ),
           ),
@@ -920,27 +1107,35 @@ class _DetectedCategories extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(l10n.detectedLabel,
-            style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: context.colors.textDim,
-                letterSpacing: 0.5)),
+        Text(
+          l10n.detectedLabel,
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: context.colors.textDim,
+            letterSpacing: 0.5,
+          ),
+        ),
         const SizedBox(height: 9),
         if (categories.isEmpty)
-          Text(l10n.sortsOnStop,
-              style: TextStyle(fontSize: 14, color: context.colors.textFaint))
+          Text(
+            l10n.sortsOnStop,
+            style: TextStyle(fontSize: 14, color: context.colors.textFaint),
+          )
         else
           Wrap(
             spacing: 8,
             runSpacing: 8,
             children: [
               for (final c in categories) _CategoryChip(category: c),
-              Text(l10n.provisionalLabel,
-                  style: TextStyle(
-                      fontSize: 12,
-                      fontStyle: FontStyle.italic,
-                      color: context.colors.textFaint)),
+              Text(
+                l10n.provisionalLabel,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontStyle: FontStyle.italic,
+                  color: context.colors.textFaint,
+                ),
+              ),
             ],
           ),
       ],
@@ -962,16 +1157,25 @@ class _CategoryChip extends StatelessWidget {
         border: Border.all(color: color.withValues(alpha: 0.35)),
         borderRadius: BorderRadius.circular(999),
       ),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        Container(
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
             width: 6,
             height: 6,
-            decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-        const SizedBox(width: 6),
-        Text(category.name,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 6),
+          Text(
+            category.name,
             style: TextStyle(
-                fontSize: 12, fontWeight: FontWeight.w700, color: color)),
-      ]),
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: color,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -999,7 +1203,11 @@ class _Waveform extends StatelessWidget {
       width: double.infinity,
       child: CustomPaint(
         painter: _WavePainter(
-            controller: controller, levels: levels, paused: paused, color: context.colors.accent),
+          controller: controller,
+          levels: levels,
+          paused: paused,
+          color: context.colors.accent,
+        ),
         size: const Size(double.infinity, maxH),
       ),
     );
@@ -1042,7 +1250,9 @@ class _WavePainter extends CustomPainter {
       final y = (size.height - h) / 2;
       canvas.drawRRect(
         RRect.fromRectAndRadius(
-            Rect.fromLTWH(x, y, barW, h), const Radius.circular(2)),
+          Rect.fromLTWH(x, y, barW, h),
+          const Radius.circular(2),
+        ),
         paint,
       );
     }
@@ -1074,6 +1284,7 @@ class _RecordingControls extends StatelessWidget {
       children: [
         // cancel
         PressableScale(
+          key: const Key('recordingCancelButton'),
           scale: 0.9,
           enabled: !disabled,
           onTap: disabled ? null : onCancel,
@@ -1087,14 +1298,18 @@ class _RecordingControls extends StatelessWidget {
                 shape: BoxShape.circle,
                 border: Border.all(color: context.colors.border2),
               ),
-              child: Icon(Icons.close_rounded,
-                  size: 22, color: context.colors.textMut),
+              child: Icon(
+                Icons.close_rounded,
+                size: 22,
+                color: context.colors.textMut,
+              ),
             ),
           ),
         ),
         const SizedBox(width: 34),
         // stop
         PressableScale(
+          key: const Key('recordingStopButton'),
           scale: 0.92,
           enabled: !disabled,
           onTap: disabled ? null : onStop,
@@ -1110,9 +1325,10 @@ class _RecordingControls extends StatelessWidget {
                     ? null
                     : const [
                         BoxShadow(
-                            color: Color(0x80CF6A5C),
-                            blurRadius: 30,
-                            offset: Offset(0, 10))
+                          color: Color(0x80CF6A5C),
+                          blurRadius: 30,
+                          offset: Offset(0, 10),
+                        ),
                       ],
               ),
               child: Center(
@@ -1131,6 +1347,7 @@ class _RecordingControls extends StatelessWidget {
         const SizedBox(width: 34),
         // Pause / Fortsetzen
         PressableScale(
+          key: const Key('recordingPauseButton'),
           scale: 0.9,
           enabled: !disabled,
           onTap: disabled ? null : onPause,
@@ -1140,15 +1357,22 @@ class _RecordingControls extends StatelessWidget {
               width: 54,
               height: 54,
               decoration: BoxDecoration(
-                color: isPaused ? context.colors.accent.withValues(alpha: 0.16) : context.colors.surface,
+                color: isPaused
+                    ? context.colors.accent.withValues(alpha: 0.16)
+                    : context.colors.surface,
                 shape: BoxShape.circle,
                 border: Border.all(
-                    color: isPaused ? context.colors.accent.withValues(alpha: 0.5) : context.colors.border2),
+                  color: isPaused
+                      ? context.colors.accent.withValues(alpha: 0.5)
+                      : context.colors.border2,
+                ),
               ),
               child: Icon(
                 isPaused ? Icons.play_arrow_rounded : Icons.pause_rounded,
                 size: 24,
-                color: isPaused ? context.colors.accent : context.colors.textMut,
+                color: isPaused
+                    ? context.colors.accent
+                    : context.colors.textMut,
               ),
             ),
           ),

@@ -17,6 +17,9 @@ Einordnung **und** Halluzinationen — auf dem PC.
 **Host (`flutter test`):**
 - `test/cleanup/cleanup_corpus_test.dart` — simulierte (auch kaputte) Modell-Ausgaben → richtige Annahme/Ablehnung/Fallback (kaputtes JSON, Mojibake, Englisch, falsche Bullet-Anzahl).
 - `test/pipeline/pipeline_corpus_test.dart` + `pipeline_test.dart` — volle Pipeline mit Fakes: neutral-only → Summary ohne Kategorie, Beschränkung, **1:1 Bullet↔Kategorie**, Fail-per-Stufe (Rohtranskript überlebt).
+- `test/pipeline/pipeline_resume_test.dart` + `test/repository/{in_memory,encrypted,powersync}_repository_test.dart` — atomarer finaler Paket-Commit: Erfolg, injizierter Fehler/Rollback, unveränderter Rohtranskript-Anker und Ersatz nur der betroffenen Statements.
+- `test/features/{minimize,recovery,recording_lifecycle,persistence_failure}_test.dart` — anchor-first Queue ohne Pump-Race, Single-Flight-Retry bei überlappenden Aufrufen, Cancel/Clear während blockiertem Anker-Read, statusgerechter STT-/Rohtranskript-Retry einschließlich erhaltener Kategorie-/Unterkategorie-Beschränkung, `ready`-Ergebnis-Lade-Retry ohne Pipeline-/Task-Writes, Route-Abbau während offenem Anchor-Write, Recovery bestehender Statuszeilen, WAV-Besitz bei Cancel/System-Zurück/Sprachwechsel/Dispose/Übergabe sowie verpflichtende `Result`-UX und Bootstrap-Fehler.
+- `test/core/markdown_share_test.dart` + `test/features/detail_markdown_test.dart` — echte Temp-Dateien mit kollisionsfreien internen Namen, enger Startup-Sweep, Löschung bei Share-Erfolg/-Fehler und sichtbare Fehlerpropagation im Detail-Screen.
 - `test/classifier/…` — Gold-Set gegen den Keyword-Fake.
 - `test/cleanup/extract_tasks_test.dart` — Hybrid-Aufgaben-Erkennung: deterministischer Marker-Vorfilter (`taskCandidateIndices`) + binäre Modell-Antwort (`isTaskAnswer`, 1/0). (Die alte rein-deutsche Regex `task_extraction.dart` samt Test wurde `.78` entfernt.)
 - `test/cleanup/cleanup_text_test.dart` — Textnachbearbeitung: Anmerkungen/Zögerlaute (ähm/öhm/hm) raus, Mojibake-Reparatur, Deutsch-Guard.
@@ -56,6 +59,10 @@ Einordnung **und** Halluzinationen — auf dem PC.
 > - Prototypen + Margen: `lib/domain/models/category.dart` ↔ `scratchpad/e5_classifier.py`
 > - Aufgaben-Marker/Ausschlüsse: `lib/core/lang/language_config.dart` (`taskMarkers`/`taskExcludeMarkers`) ↔ `scratchpad/quality_suite.py`
 > - Cleanup-/Summary-Prompts: `lib/data/cleanup/gemma_cleanup_service.dart` ↔ `scratchpad/cleanup_probe.py`
+
+Der Change `haerte-kritische-datenpfade` ändert weder Modell-, Prompt-,
+Klassifikations- noch Sprachlogik; keines dieser App/Python-SYNC-Paare ist
+fachlich betroffen.
 
 ## Was auf dem PC installiert ist (und wo)
 

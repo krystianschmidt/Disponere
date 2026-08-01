@@ -3,7 +3,7 @@
 > Der schnelle Blick, **was in der App passiert und wann was gespeichert wird** —
 > von der Aufnahme bis zum Bearbeiten, Löschen und Absturz. Bewusst knapp;
 > Details stehen in [Pipeline-Kontrakt](konzept/Pipeline-Kontrakt.md) und den
-> Phasen-Dokumenten. Stand: 2026-07-23 (Build `.77`).
+> Phasen-Dokumenten. Stand: 2026-08-01 (Build `.93`).
 
 ---
 
@@ -14,16 +14,31 @@ Transkription). Jede Stufe kann einzeln fehlschlagen, ohne die vorige zu verlier
 
 | Stufe | Was passiert | Notiz-Status |
 |---|---|---|
-| Aufnahme | Mikro → WAV in `pending_audio` (überlebt Neustart) | *(noch keine Zeile)* |
-| Einreihen | **Durabler Anker** wird sofort gespeichert | `transcribing` (Audio) / `cleaning` (Text) |
+| Aufnahme | Mikro → WAV in `pending_audio` (überlebt Neustart; Recording-Screen besitzt sie) | *(noch keine Zeile)* |
+| Einreihen | **Durabler Anker wird abgewartet**; erst nach `Ok` existiert/startet ein Job | `transcribing` (Audio) / `cleaning` (Text) |
 | Transkribieren | Whisper → Rohtranskript | `transcribing` |
 | Bereinigen | Qwen → Fließtext + Segmente | `cleaning` |
 | Sortieren | e5 → Kategorie-Textstellen (Statements) | `classifying` |
 | Zusammenfassen | Stichpunkte + Titel + Auto-Aufgaben | `summarizing` |
-| Fertig verarbeitet | alles gespeichert, **wartet auf Bestätigung** | **`ready`** |
+| Fertig verarbeitet | Recording + vollständige Statements **atomar** gespeichert, wartet auf Bestätigung | **`ready`** |
 | Bestätigt | „Im Journal speichern" im Ergebnis-Screen | **`done`** → Timeline |
 
 - Eine Aufnahme = **ein Eintrag-Paket** (nie pro Satz eine Notiz).
+- Scheitert der Anker, bleibt die WAV beim Processing-Screen: Retry erzeugt genau
+  einen neuen durablen Job; Zurück löscht die noch unübergebene WAV.
+- Wird der Screen schon während des Anchor-Writes abgebaut, bleibt die WAV bis
+  zu dessen Ergebnis erhalten: `Ok` übergibt sie an den Job, `Err` löscht sie.
+- Scheitert erst die Transkription, bleiben der bestehende `transcribing`-Anker
+  und dieselbe WAV retrybar. Ein erfolgreicher Retry oder Job-Abbruch löscht sie.
+- Ein Job-Retry wird vor dem Lesen des Ankers einmalig reserviert; Doppeltaps
+  starten deshalb nur einen Lauf. Ein bereits `ready` gespeichertes Ergebnis
+  wird nach einem vorübergehenden Lesefehler nur erneut geöffnet — ohne Cleanup,
+  Klassifikation, Zusammenfassung, Paket-Commit oder zusätzliche Auto-Aufgaben.
+- War der ursprüngliche Job auf eine Kategorie oder Unterkategorie beschränkt,
+  verwendet auch sein STT- oder Resume-Retry exakt dieselbe Beschränkung.
+- Rohtranskript-Anker und finaler Abschluss sind zwei Haltbarkeitsgrenzen: Das
+  Rohtranskript wird früh separat gespeichert; `ready` + Statements werden erst
+  am Ende all-or-nothing ersetzt. Auto-Aufgaben folgen danach fail-soft.
 - Der Ladeschirm ist **wegtippbar** („Minimieren"): die Pipeline läuft in
   `activeJobProvider` weiter, weitere Aufnahmen reihen sich als Queue dahinter
   (es läuft immer **genau eine** gleichzeitig).
@@ -37,8 +52,8 @@ Transkription). Jede Stufe kann einzeln fehlschlagen, ohne die vorige zu verlier
 | Auslöser | Was wird persistiert |
 |---|---|
 | Aufnahme einreihen | durabler Anker (Recording-Zeile + WAV) |
-| Pipeline-Stufen | Rohtranskript → Fließtext/Statements → Summary/Titel/Aufgaben |
-| Pipeline-Ende | Status `ready` |
+| Pipeline-Stufen | Rohtranskript früh separat; Fließtext/Statements/Summary/Titel zunächst im Speicher |
+| Pipeline-Ende | Recording `ready` + vollständige Statements in **einem atomaren Paket**; Aufgaben danach fail-soft |
 | „Im Journal speichern" / „Speichern & bearbeiten" | Status `done` |
 | Bearbeiten → **„Fertig"** | Statements neu gebaut, Text/Titel/Summary, Aufgaben angelegt/gelöscht |
 | Bearbeiten → **„Zurück"** | **nichts** (Draft verworfen, mit Rückfrage bei Änderungen) |
@@ -46,6 +61,10 @@ Transkription). Jede Stufe kann einzeln fehlschlagen, ohne die vorige zu verlier
 
 **Merksatz:** Im Bearbeiten-Modus wird **erst bei „Fertig"** geschrieben — vorher
 lebt alles nur im Draft (Speicher). App-Kill mittendrin = Notiz bleibt unverändert.
+
+Speichern/Verwerfen im Ergebnis-Screen und Löschen im Detail ändern Job oder
+Navigation ebenfalls erst nach einem Repository-`Ok`. Bei `Err` bleiben Screen,
+Job und persistierter Eintrag erhalten und die Aktion ist wiederholbar.
 
 ---
 
@@ -127,7 +146,7 @@ neue rein) → nie überlappende/verwaiste Statements.
 
 | Aktion | Effekt |
 |---|---|
-| **Notiz löschen** | Notiz + ihre Statements weg · **Aufgaben bleiben** (→ „Notiz gelöscht") |
+| **Notiz löschen** | bei `Ok`: Notiz + ihre Statements weg · **Aufgaben bleiben** (→ „Notiz gelöscht"); bei `Err`: Detail bleibt offen |
 | **Kategorie löschen** | Statements → Ersatz-Kategorie · Aufgaben → „Ohne Kategorie" (atomar) |
 | **Aufgabe löschen** | nur die Aufgabe (Unterstreichung weg; Kategorie-Stelle bleibt) |
 | **Alles löschen** (Werkzeug) | alle Aufnahmen + Statements + **alle Aufgaben** + aktive Job-Karten |
@@ -145,6 +164,10 @@ neue rein) → nie überlappende/verwaiste Statements.
   Rohtranskript (kein STT) bzw. neu transkribiert, wenn nur die WAV da ist.
   **Keine doppelten Aufgaben** (Auto-Aufgaben entstehen erst nach `ready`, die
   Recovery setzt nur davor an).
+- **STT-Fehler:** Anker und WAV bleiben erhalten; Retry und Recovery verwenden
+  dieselbe Recording-ID, statt die Aufnahme zu verlieren oder zu duplizieren.
+- Ein Resume löscht vorhandene Statements nicht vorab. Der alte konsistente
+  Stand bleibt sichtbar, bis das neue Paket vollständig committen konnte.
 - **`ready` überlebt das Schließen:** kommt als „fertig zur Ansicht"-Karte
   zurück, nicht stillschweigend als angenommen in die Timeline.
 - **Bearbeiten-Draft** wird **nicht** durabel gehalten: App-Kill im Bearbeiten =
@@ -159,3 +182,14 @@ die Erkennung **nur für diese eine** Notiz um (App-Sprache bleibt). Beim Wechse
 **während** einer laufenden Aufnahme kommt die Rückfrage „Sprache wechseln?" →
 Verwerfen beginnt neu (die maßgebliche Transkription dekodiert die ganze WAV mit
 einem Flag). Tippen: Sprachwechsel ändert nur das Verarbeitungs-Flag.
+
+---
+
+## 8. Markdown teilen
+
+Der Markdown-Inhalt wird nur für die Dauer des System-Share-Sheets als Datei
+erzeugt: app-eigener Temp-Unterordner, zufälliger interner UUID-Name, gewünschter
+Dateiname nur als Share-Metadatum. Nach Erfolg, Abbruch oder Fehler löscht ein
+`finally` die Datei; Reste eines Prozessabbruchs entfernt der nächste Bootstrap
+best-effort ausschließlich aus diesem Unterordner. Ein Share-Fehler bleibt im
+aufrufenden Screen sichtbar.

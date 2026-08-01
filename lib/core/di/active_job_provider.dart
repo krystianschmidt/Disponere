@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:disponere/core/background/processing_foreground_service.dart';
 import 'package:disponere/core/di/providers.dart';
@@ -25,6 +26,11 @@ enum JobStatus {
 
   /// Läuft gerade durch die Pipeline (Transkribieren → … → Zusammenfassen).
   running,
+
+  /// Ein Retry hat den Fehlerjob vor dem persistenten Read exklusiv
+  /// reserviert. Rein transient: Recovery richtet sich weiterhin allein nach
+  /// dem persistenten [ProcessingStatus].
+  retrying,
 
   /// Pipeline durch, Eintrag persistiert (`recordingId` gesetzt) — wartet auf
   /// die Nutzer-Bestätigung im Ergebnis-Screen (Speichern/Verwerfen).
@@ -130,28 +136,28 @@ class ActiveJob {
     List<Statement>? statements,
     List<Category>? categories,
     Object? error,
+    bool clearError = false,
     String? recordingId,
     String? savedRecordingId,
-  }) =>
-      ActiveJob(
-        id: id,
-        status: status ?? this.status,
-        isText: isText,
-        step: step ?? this.step,
-        statements: statements ?? this.statements,
-        categories: categories ?? this.categories,
-        language: language,
-        restrictCategoryId: restrictCategoryId,
-        restrictSubcategory: restrictSubcategory,
-        audioPath: audioPath,
-        rawText: rawText,
-        error: error ?? this.error,
-        recordingId: recordingId ?? this.recordingId,
-        savedRecordingId: savedRecordingId ?? this.savedRecordingId,
-        recoverFrom: recoverFrom,
-        runRecordingId: runRecordingId,
-        runCreatedAt: runCreatedAt,
-      );
+  }) => ActiveJob(
+    id: id,
+    status: status ?? this.status,
+    isText: isText,
+    step: step ?? this.step,
+    statements: statements ?? this.statements,
+    categories: categories ?? this.categories,
+    language: language,
+    restrictCategoryId: restrictCategoryId,
+    restrictSubcategory: restrictSubcategory,
+    audioPath: audioPath,
+    rawText: rawText,
+    error: clearError ? null : error ?? this.error,
+    recordingId: recordingId ?? this.recordingId,
+    savedRecordingId: savedRecordingId ?? this.savedRecordingId,
+    recoverFrom: recoverFrom,
+    runRecordingId: runRecordingId,
+    runCreatedAt: runCreatedAt,
+  );
 }
 
 /// Job-Karten IMMER neueste Aufnahme zuerst. Bewusst nach [ActiveJob.startedAt]
@@ -175,11 +181,11 @@ List<ActiveJob> jobsNewestFirst(List<ActiveJob> jobs) {
 /// Stufen-Labels wie im (früheren) `_steps`-Getter von ProcessingScreen —
 /// gemeinsam genutzt von ProcessingScreen und der Job-Karte (Home/Journal).
 List<String> stepLabels(AppLocalizations l10n, {required bool isText}) => [
-      if (!isText) l10n.stepTranscribe,
-      l10n.stepClean,
-      l10n.stepClassify,
-      l10n.stepSummarize,
-    ];
+  if (!isText) l10n.stepTranscribe,
+  l10n.stepClean,
+  l10n.stepClassify,
+  l10n.stepSummarize,
+];
 
 /// Verwaltet die Warteschlange der Verarbeitungs-Jobs. Es wird stets höchstens
 /// EIN Job gleichzeitig verarbeitet (Geräte-Last); weitere warten als `queued`
@@ -213,8 +219,10 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
   void setAppForeground(bool inForeground) {
     if (_appInForeground == inForeground) return;
     _appInForeground = inForeground;
-    vlog('[Foreground] App ${inForeground ? 'VORDERGRUND' : 'HINTERGRUND'} '
-        '(Jobs aktiv: ${state.any((j) => j.status == JobStatus.running || j.status == JobStatus.queued)})');
+    vlog(
+      '[Foreground] App ${inForeground ? 'VORDERGRUND' : 'HINTERGRUND'} '
+      '(Jobs aktiv: ${state.any((j) => j.status == JobStatus.running || j.status == JobStatus.queued)})',
+    );
     _syncForegroundService();
   }
 
@@ -226,8 +234,9 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
   /// Vordergrund oder bei leerer Queue wird er gestoppt (Benachrichtigung weg).
   /// Nur bei ECHTEN Wechseln (nicht bei jedem Stufen-Update).
   void _syncForegroundService() {
-    final hasWork = state.any((j) =>
-        j.status == JobStatus.running || j.status == JobStatus.queued);
+    final hasWork = state.any(
+      (j) => j.status == JobStatus.running || j.status == JobStatus.queued,
+    );
     final wanted = hasWork && !_appInForeground;
     if (wanted == _serviceWanted) return;
     _serviceWanted = wanted;
@@ -237,10 +246,12 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     }
     // Benachrichtigungstext in der App-Sprache (kein BuildContext hier).
     final l10n = lookupAppLocalizations(Locale(_ref.read(languageProvider)));
-    unawaited(_foreground.ensureRunning(
-      title: l10n.processingNotificationTitle,
-      text: l10n.processingNotificationText,
-    ));
+    unawaited(
+      _foreground.ensureRunning(
+        title: l10n.processingNotificationTitle,
+        text: l10n.processingNotificationText,
+      ),
+    );
   }
 
   void _update(String id, ActiveJob Function(ActiveJob) f) {
@@ -250,31 +261,32 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     ]);
   }
 
-  /// Reiht einen neuen Job ein. Genau EINE Quelle: [audioPath] ODER [rawText].
-  /// Gibt die Job-ID zurück (ProcessingScreen merkt sie sich, um genau diesen
-  /// Job anzuzeigen). Startet die Verarbeitung, falls gerade kein Job läuft —
-  /// sonst wartet der Job (`queued`).
-  String enqueue({
+  /// Persistiert zuerst den Recovery-Anker und reiht den Job ausschließlich
+  /// nach dessen `Ok` ein. Bis dahin bleibt der Eingang im Besitz des
+  /// ProcessingScreens und keine Job-Karte behauptet Dauerhaftigkeit.
+  Future<Result<String>> enqueue({
     String? audioPath,
     String? rawText,
     String language = 'de',
     String? restrictCategoryId,
     String? restrictSubcategory,
-  }) {
-    assert((audioPath != null) != (rawText != null),
-        'Entweder audioPath ODER rawText angeben');
+  }) async {
+    assert(
+      (audioPath != null) != (rawText != null),
+      'Entweder audioPath ODER rawText angeben',
+    );
     final id = _uuid.v4();
     final isText = rawText != null;
     final recId = _uuid.v4();
     final now = DateTime.now();
 
-    // DURABLER ANKER sofort speichern (nicht erst, wenn der Job LÄUFT): so
+    // DURABLER ANKER zuerst speichern (nicht erst, wenn der Job LÄUFT): so
     // überlebt auch eine WARTENDE Aufnahme in der Queue einen App-Neustart —
     // der RecoveryService findet sie und nimmt sie wieder auf. Audio → Anker
     // `transcribing` (STT steht noch aus); Text → `cleaning` (Text IST das
     // Rohtranskript). Die Pipeline nutzt genau diese Id/createdAt weiter (kein
-    // Zweit-Eintrag). Fire-and-forget: der Write ist in ms durch, lange bevor
-    // der Nutzer killen kann; die Job-Karte steht sofort (kein Warten auf I/O).
+    // Zweit-Eintrag). Der Write wird bewusst abgewartet: erst sein `Ok` macht
+    // die Aufnahme recoveryfähig und damit berechtigt für eine Job-Karte.
     final anchor = Recording(
       id: recId,
       userId: _ref.read(currentUserIdProvider),
@@ -282,10 +294,15 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
       updatedAt: now,
       audioPath: audioPath,
       rawTranscript: isText ? rawText.trim() : '',
-      status: isText ? ProcessingStatus.cleaning : ProcessingStatus.transcribing,
+      status: isText
+          ? ProcessingStatus.cleaning
+          : ProcessingStatus.transcribing,
       language: language,
     );
-    unawaited(_ref.read(repositoryProvider).saveRecording(anchor));
+    final anchorResult = await _ref
+        .read(repositoryProvider)
+        .saveRecording(anchor);
+    if (anchorResult.isErr) return Err(anchorResult.error);
 
     // Benachrichtigungs-Erlaubnis JETZT holen — hier ist die App garantiert im
     // Vordergrund, der System-Dialog also beantwortbar. Beim späteren Verlassen
@@ -316,7 +333,104 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
       ),
     ]);
     _startNextIfIdle();
-    return id;
+    return Ok(id);
+  }
+
+  /// Startet einen fatal fehlgeschlagenen Job aus seinem persistenten Anker neu.
+  /// Nach einem finalen Paketfehler ist die WAV bereits gelöscht, das
+  /// Rohtranskript aber sicher gespeichert → dann läuft `resume` (Stufen 2–4).
+  Future<Result<void>> retry(String id) async {
+    var job = _byId(id);
+    if (job != null &&
+        (job.status == JobStatus.retrying ||
+            job.status == JobStatus.queued ||
+            job.status == JobStatus.running)) {
+      return const Ok(null);
+    }
+    final recordingId = job?.savedRecordingId ?? job?.recordingId;
+    if (job == null || job.status != JobStatus.error || recordingId == null) {
+      return Err(StateError('Job $id ist nicht retrybar'));
+    }
+
+    // Synchron vor dem ersten await reservieren. So kann kein zweiter Aufruf
+    // denselben persistenten Anker lesen oder den Job erneut einreihen.
+    _update(
+      id,
+      (current) =>
+          current.copyWith(status: JobStatus.retrying, clearError: true),
+    );
+    final recordingResult = await _ref
+        .read(repositoryProvider)
+        .getRecording(recordingId);
+    if (!mounted) return const Ok(null);
+    job = _byId(id);
+    if (job == null || job.status != JobStatus.retrying) {
+      return const Ok(null);
+    }
+    if (recordingResult.isErr) {
+      _update(
+        id,
+        (current) => current.copyWith(
+          status: JobStatus.error,
+          error: recordingResult.error,
+        ),
+      );
+      return Err(recordingResult.error);
+    }
+    final recording = recordingResult.value;
+
+    if (recording.status == ProcessingStatus.ready) {
+      _update(
+        id,
+        (current) => current.copyWith(
+          status: JobStatus.done,
+          recordingId: recording.id,
+          savedRecordingId: recording.id,
+          clearError: true,
+        ),
+      );
+      return const Ok(null);
+    }
+
+    final sttResume = recording.status == ProcessingStatus.transcribing;
+    final hasDurableRawTranscript =
+        recording.rawTranscript.trim().isNotEmpty &&
+        (recording.status == ProcessingStatus.cleaning ||
+            recording.status == ProcessingStatus.classifying ||
+            recording.status == ProcessingStatus.summarizing);
+    if (!sttResume && !hasDurableRawTranscript) {
+      final error = StateError(
+        'Recording ${recording.id} mit Status ${recording.status.name} '
+        'ist nicht retrybar',
+      );
+      _update(
+        id,
+        (current) => current.copyWith(status: JobStatus.error, error: error),
+      );
+      return Err(error);
+    }
+
+    final retryJob = ActiveJob(
+      id: job.id,
+      status: JobStatus.queued,
+      isText: !sttResume,
+      step: 0,
+      statements: const [],
+      categories: job.categories,
+      language: recording.language,
+      restrictCategoryId: job.restrictCategoryId,
+      restrictSubcategory: job.restrictSubcategory,
+      savedRecordingId: recording.id,
+      recoverFrom: recording,
+      runRecordingId: recording.id,
+      runCreatedAt: recording.createdAt,
+    );
+    _setJobs([
+      for (final current in state)
+        if (current.id == id) retryJob else current,
+    ]);
+    _startNextIfIdle();
+    return const Ok(null);
   }
 
   /// Crash-Recovery: reiht eine beim App-Absturz abgebrochene Aufnahme wieder
@@ -360,7 +474,8 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
       ActiveJob(
         id: id,
         status: JobStatus.done, // fertig — wartet nur auf „Speichern"
-        isText: false, // rein kosmetisch (Schritt-Anzeige), Job ist ohnehin durch
+        isText:
+            false, // rein kosmetisch (Schritt-Anzeige), Job ist ohnehin durch
         step: 4,
         statements: const [],
         categories: const [],
@@ -382,8 +497,9 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
   // bekommt sie aus dem Job).
   Future<void> _hydrateReadyJob(String jobId, String recordingId) async {
     final repo = _ref.read(repositoryProvider);
-    final cats =
-        await repo.getCategories(userId: _ref.read(currentUserIdProvider));
+    final cats = await repo.getCategories(
+      userId: _ref.read(currentUserIdProvider),
+    );
     final stmts = await repo.getStatementsForRecording(recordingId);
     if (_byId(jobId) == null) return; // zwischenzeitlich abgeräumt
     _update(
@@ -455,6 +571,8 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
               audioPath: recover.audioPath ?? '',
               userId: userId,
               categories: categories,
+              restrictCategoryId: job.restrictCategoryId,
+              restrictSubcategory: job.restrictSubcategory,
               language: language,
               recordingId: recover.id,
               createdAt: recover.createdAt,
@@ -463,6 +581,8 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
               recording: recover,
               userId: userId,
               categories: categories,
+              restrictCategoryId: job.restrictCategoryId,
+              restrictSubcategory: job.restrictSubcategory,
             );
     } else {
       // Frischer Job: die Pipeline setzt auf dem beim Einreihen gespeicherten
@@ -513,19 +633,33 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
             // Abbruch ihn aufräumen kann (noch KEIN „fertig").
             _update(id, (j) => j.copyWith(savedRecordingId: recordingId));
           case PipelineStatementReady(:final statement):
-            _update(id, (j) => j.copyWith(statements: [...j.statements, statement]));
-          case PipelineError(:final stage, :final error):
-            if (stage == ProcessingStatus.transcribing) {
+            _update(
+              id,
+              (j) => j.copyWith(statements: [...j.statements, statement]),
+            );
+          case PipelineError(:final stage, :final error, :final fatal):
+            if (fatal) {
               // Fataler Fehler: kein PipelineDone folgt danach.
-              _update(id, (j) => j.copyWith(status: JobStatus.error, error: error));
+              _update(
+                id,
+                (j) => j.copyWith(status: JobStatus.error, error: error),
+              );
             } else {
               // Nicht-fatale Stufen-Fehler (Cleanup/Classify): die Pipeline
               // fällt auf Rohtext/ohne-Kategorie zurück — nicht stumm bleiben.
-              vlog('[ActiveJob] Stufen-Fehler ($stage), fahre mit Fallback fort: $error');
+              vlog(
+                '[ActiveJob] Stufen-Fehler ($stage), fahre mit Fallback fort: $error',
+              );
             }
           case PipelineDone(:final recordingId):
-            _update(id, (j) => j.copyWith(
-                status: JobStatus.done, step: j.totalSteps, recordingId: recordingId));
+            _update(
+              id,
+              (j) => j.copyWith(
+                status: JobStatus.done,
+                step: j.totalSteps,
+                recordingId: recordingId,
+              ),
+            );
         }
       },
       onError: (Object e) {
@@ -580,15 +714,33 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     if (recId != null) {
       await _ref.read(repositoryProvider).deleteRecording(recId);
     }
+    _deleteJobAudio(job);
     if (wasRunning) _startNextIfIdle();
+  }
+
+  /// Audio bleibt bei einem STT-Fehler absichtlich für Retry erhalten. Erst
+  /// Job-Abbruch/Alles-löschen beendet diesen Besitz und räumt die WAV auf.
+  void _deleteJobAudio(ActiveJob job) {
+    final audioPath = job.audioPath ?? job.recoverFrom?.audioPath;
+    if (audioPath == null || audioPath.isEmpty) return;
+    try {
+      final file = File(audioPath);
+      if (file.existsSync()) file.deleteSync();
+    } catch (_) {
+      // Best-effort; der Bootstrap-Orphan-Cleanup bleibt Fallback.
+    }
   }
 
   /// Alle Jobs entfernen (z. B. „Alles löschen" in den Einstellungen räumt die
   /// zugehörigen Einträge aus der DB — die Job-Karten dürfen dann nicht als tote
   /// Karten zurückbleiben). Stoppt zuerst einen ggf. laufenden Lauf.
   Future<void> clearAll() async {
+    final jobs = [...state];
     await _sub?.cancel();
     _sub = null;
+    for (final job in jobs) {
+      _deleteJobAudio(job);
+    }
     _setJobs(const []);
   }
 
@@ -617,5 +769,5 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
 
 final activeJobProvider =
     StateNotifierProvider<ActiveJobController, List<ActiveJob>>((ref) {
-  return ActiveJobController(ref);
-});
+      return ActiveJobController(ref);
+    });

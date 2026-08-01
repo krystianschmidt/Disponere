@@ -17,6 +17,17 @@ abstract interface class JournalRepository {
   // Statements
   Future<Result<void>> saveStatement(Statement statement);
   Future<Result<List<Statement>>> getStatementsForRecording(String recordingId);
+
+  /// Schließt die Verarbeitung EINER Aufnahme atomar ab: ersetzt sämtliche
+  /// Statements von [recording.id] durch [statements] und persistiert dasselbe
+  /// Recording als finales `ready`-Paket. Entweder werden beide Teile sichtbar
+  /// oder keiner. Der frühe Recording-/Rohtranskript-Anker bleibt bewusst ein
+  /// separater Write, damit Recovery auch bei einem Fehler hier möglich ist.
+  Future<Result<void>> completeProcessing({
+    required Recording recording,
+    required List<Statement> statements,
+  });
+
   /// Ändert Kategorie (und Unterkategorie) einer Textstelle. Ein Kategoriewechsel
   /// setzt die Unterkategorie neu — `subcategory: null` = ohne Unterkategorie.
   // TODO(phase3): Aktuell KEIN Produktions-Aufrufer — der Bearbeiten-Modus
@@ -59,6 +70,7 @@ abstract interface class JournalRepository {
   // Categories
   Future<Result<void>> saveCategory(Category category);
   Future<Result<List<Category>>> getCategories({String? userId});
+
   /// Seedet die Default-Kategorien in [language] (Erststart) bzw. zieht deren
   /// Klassifikations-Prototypen nach. WICHTIG: immer mit der persistierten
   /// SEED-Sprache aufrufen (bootstrap), nie mit der aktuellen Einstellung —
@@ -77,12 +89,18 @@ abstract interface class JournalRepository {
   /// Prototyp (Konstante bzw. leer, nie Nutzertext) und wird beim Refresh
   /// bestehender Kategorien in SQL verglichen. Siehe
   /// `docs/konzept/Sicherheits-Register.md` (S-2).
-  Future<Result<void>> seedDefaultCategories(String userId,
-      {String language = 'de', List<DefaultCategorySeed>? defaults});
+  Future<Result<void>> seedDefaultCategories(
+    String userId, {
+    String language = 'de',
+    List<DefaultCategorySeed>? defaults,
+  });
 
   /// Löscht eine Kategorie und hängt ihre Statements auf [reassignToId] um
   /// (kein Datenverlust — die Textstellen behalten eine gültige Kategorie).
-  Future<Result<void>> deleteCategory(String id, {required String reassignToId});
+  Future<Result<void>> deleteCategory(
+    String id, {
+    required String reassignToId,
+  });
 
   /// AP-0 (Phase 2): schreibt alle Zeilen mit der Phase-1-Platzhalter-ID
   /// (`'local'`) auf die stabile [to]-User-ID um — einmalig beim Start nach dem

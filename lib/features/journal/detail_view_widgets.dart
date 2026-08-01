@@ -302,6 +302,7 @@ class _MarkdownView extends StatefulWidget {
 
 class _MarkdownViewState extends State<_MarkdownView> {
   bool _source = false;
+  bool _sharing = false;
 
   void _copy() {
     Clipboard.setData(ClipboardData(text: widget.markdown));
@@ -310,10 +311,20 @@ class _MarkdownViewState extends State<_MarkdownView> {
     );
   }
 
-  // Fire-and-forget: das System-Teilen-Sheet übernimmt die weitere UX
-  // (Abbruch = kein Fehler); der injizierte Sharer schreibt die .md + teilt.
-  void _share() {
-    widget.onShare();
+  Future<void> _share() async {
+    if (_sharing) return;
+    setState(() => _sharing = true);
+    try {
+      await widget.onShare();
+    } catch (error) {
+      if (!mounted) return;
+      final l10n = AppLocalizations.of(context)!;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(l10n.actionFailed(l10n.shareMarkdown, '$error'))),
+      );
+    } finally {
+      if (mounted) setState(() => _sharing = false);
+    }
   }
 
   Widget _actionChip(IconData icon, String label, VoidCallback onTap) =>

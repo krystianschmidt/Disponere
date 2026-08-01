@@ -113,4 +113,35 @@ void main() {
     expect(sharedFile, endsWith('.md'));
     expect(sharedFile, contains('2026-07-05')); // Dateiname aus dem Eintragsdatum
   });
+
+  testWidgets('Share-Fehler bleibt im Detail-Screen fachlich sichtbar',
+      (tester) async {
+    final repo = await _seededRepo();
+    addTearDown(repo.dispose);
+
+    Future<void> failingSharer(String markdown,
+        {required String fileName, String? subject}) async {
+      throw StateError('Share nicht verfügbar');
+    }
+
+    await tester.pumpWidget(ProviderScope(
+      overrides: [
+        repositoryProvider.overrideWithValue(repo),
+        markdownShareProvider.overrideWithValue(failingSharer),
+      ],
+      child: l10nApp(const DetailScreen(recordingId: 'r1')),
+    ));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 30));
+    await tester.tap(find.text('Markdown'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Markdown teilen'));
+    await tester.pump();
+
+    await tester.tap(find.text('Markdown teilen'));
+    await tester.pump();
+
+    expect(find.byType(DetailScreen), findsOneWidget);
+    expect(find.textContaining('fehlgeschlagen'), findsOneWidget);
+  });
 }

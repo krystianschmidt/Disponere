@@ -17,7 +17,7 @@ import 'package:powersync/powersync.dart';
 /// Öffnet eine frische, unverschlüsselte PowerSync-DB in einem Temp-Verzeichnis.
 /// Gibt DB + Aufräum-Closure zurück. Kein `connect()` (offline, wie Phase 1).
 Future<({PowerSyncDatabase db, Future<void> Function() cleanup})>
-    openUnencryptedTestDatabase() async {
+openUnencryptedTestDatabase() async {
   final dir = await Directory.systemTemp.createTemp('disponere_test_');
   final path = p.join(dir.path, 'test.db');
 
@@ -26,8 +26,17 @@ Future<({PowerSyncDatabase db, Future<void> Function() cleanup})>
 
   Future<void> cleanup() async {
     await db.close();
-    if (await dir.exists()) {
-      await dir.delete(recursive: true);
+    // sqlite_async beendet seinen Windows-Worker asynchron; direkt nach
+    // `close()` kann die DB-Datei deshalb noch für wenige Millisekunden gelockt
+    // sein. Begrenztes Retry hält den Test-Cleanup deterministisch, ohne einen
+    // echten dauerhaft offenen Handle zu verschlucken.
+    for (var attempt = 0; attempt < 5 && await dir.exists(); attempt++) {
+      try {
+        await dir.delete(recursive: true);
+      } on FileSystemException {
+        if (attempt == 4) rethrow;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
     }
   }
 

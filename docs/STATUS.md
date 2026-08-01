@@ -6,12 +6,17 @@
 > Phase 0/1 → [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md),
 > Phase 2 → [phase2/Verlauf_Phase2.md](phase2/Verlauf_Phase2.md).
 
-**Letztes Update:** 2026-07-28 · **Phase 1 ✅ abgenommen** · **Phase 2 läuft**
-**Build:** `2026-07-28.90` · **410 Host-Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
-**Neu: die Test-Latte ist jetzt auch *stabil*.** `recovery_test` fiel im Gesamtlauf in
-~40 % der Fälle um (vorbestehend, isoliert nie reproduzierbar) — Ursache war ein
-fire-and-forget-Job, der seinen Container überlebte. Behoben, 8/8 Läufe grün.
-**Geräte-Verifikation `.89`/`.90` steht aus** — und braucht eine **Neuinstallation** (s. unten).
+**Letztes Update:** 2026-08-01 · **Phase 1 ✅ abgenommen** · **Phase 2 läuft**
+**Build:** `2026-08-01.93` (`2026-08-01 18:06`) · **443 Host-Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Neu:** Kritische Datenpfade sind gehärtet: atomarer Pipeline-Abschluss,
+anchor-first Queue mit Retry, verbindliche Persistenz-`Result`-UX, eindeutiger
+WAV-Besitz und vollständig bereinigte Markdown-Tempdateien. Review-Nachschärfung:
+Route-Abbau während Anchor-Write wahrt den Besitz; STT-Fehler behalten Anchor+WAV
+für denselben Retry. `.93` serialisiert Job-Retries vor dem Anker-Read und öffnet
+`ready`-Ergebnisse nach transientem Lesefehler ohne erneute Pipeline-/Task-Writes.
+STT- und Rohtranskript-Retries behalten dabei eine bewusst gewählte Kategorie-
+oder Unterkategorie-Beschränkung bei.
+**Geräte-Verifikation `.89`–`.93` steht aus** — heute war kein Gerät verbunden.
 
 > 🔐 **Bewusste Abweichungen vom „nur als Chiffrat"-Versprechen** stehen mit
 > Risiko, Entscheidung und Fälligkeits-Gate im
@@ -118,6 +123,27 @@ alte Begründung („kollidiert mit dem Seed-SQL") betraf das **falsche Feld** �
 sie wird in SQL verglichen. Also das Richtige verschlüsselt, statt die Kollision zu
 umgehen. **Noch nicht live** (wirksam mit AP-4, das auch die Migration aufruft).
 
+**Kritische Datenpfade `.91`/`.92`** (Change `haerte-kritische-datenpfade`): Der frühe
+Rohtranskript-Anker bleibt separat; das finale `ready`-Recording plus vollständige
+Statements committet jetzt atomar. Statement-/Done-Events erscheinen erst danach,
+Persistenzfehler bleiben als retrybare Fehlerjobs sichtbar. Queue-Start wartet den
+Anchor-`Ok` ab. Recording → Processing → Active Job übergeben die WAV genau einmal;
+Cancel, Zurück, Sprachwechsel, Dispose und Anchor-Fehler räumen auf; ein Route-Abbau
+während des Anchor-Writes wartet dessen Ergebnis ab. STT-Fehler behalten denselben
+Anchor und dieselbe WAV für Retry; Erfolg oder expliziter Abbruch räumt auf. Result/Detail/
+Bootstrap navigieren nur nach erfolgreichen Writes. Markdown-Share nutzt UUID-
+Tempdateien im eigenen Unterordner, `finally`-Löschung und engen Startup-Sweep.
+Keine Schema-/Format-/Modell-/Prompt-/Sprachänderung; gemeinsamer Code-Rollback.
+
+**Single-Flight-Job-Retry `.93`** (Change `haerte-job-retry-semantik`): Ein
+transienter `retrying`-Status reserviert jeden Fehlerjob vor dem persistenten Read;
+überlappende Retries erzeugen genau einen Read und höchstens einen Pipeline-Lauf.
+Cancel/Clear während des Reads belebt den Job nicht wieder. Der persistente Status
+bestimmt den Folgepfad: `transcribing` nutzt dieselbe WAV/ID, Rohtranskript-Anker
+laufen über `resume`, `ready` kehrt ohne Pipeline oder zusätzliche Aufgaben nach
+`done` zurück. STT- und Resume-Pfade behalten die ursprüngliche Kategorie- und
+Unterkategorie-Beschränkung. Kein Schema-/Format-/Modell-/Audio-/Native-Wechsel.
+
 ## Nächster Schritt
 
 Phase-2-Kern läuft. **AP-3 Backend geplant + Bundle gebaut** (`self-host/`: Docker,
@@ -142,9 +168,11 @@ Reihenfolge & Details: [phase2/Uebergabe_Phase2.md](phase2/Uebergabe_Phase2.md).
   [Mehrsprachigkeit_Plan.md § Backlog](phase2/Mehrsprachigkeit_Plan.md).
 - **Feinkalibrierung der Klassifikation je Sprache** (int8-Drift, Gold-Set) — Phase 3.
 - **AP-4 noch nicht live** (Sync/E2EE-Flip + Migration) — wartet nur noch auf die Infra.
-- **Geräte-Test** der Builds `.76`–`.89` steht aus: die Aufgaben-Gesten
+- **Geräte-Test** der Builds `.76`–`.91` steht aus: die Aufgaben-Gesten
   (zusammenhängendes Pinseln, ✕-Sprechblase, Raustippen) sind nur am Gerät
   abschließend zu beurteilen — und `.89` braucht eine **Neuinstallation**, um den
-  Backup-Ausschluss (S-0) zu verifizieren.
+  Backup-Ausschluss (S-0) zu verifizieren. Für `.91` zusätzlich WAV-Lifecycle bei
+  Cancel/System-Zurück/Route-Abbau/Anchor-Fehler und Markdown-Share Erfolg/Abbruch
+  samt `pending_audio`-/Export-Restkontrolle prüfen.
 - Cleanup-Qualität ohne Auto-Test (flutter_gemma läuft nicht im Harness) — via
   `scratchpad/`-Proxies + `adb logcat`.

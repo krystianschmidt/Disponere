@@ -65,24 +65,24 @@ class EncryptedJournalRepository implements JournalRepository {
 
   // ── Inhalts-Transformationen je Entität ──────────────────────────────────
   Recording _encRec(Recording r) => r.copyWith(
-        rawTranscript: _enc(r.rawTranscript),
-        cleanedText: _encN(r.cleanedText),
-        // titleConfirmed ist Metadatum und bleibt Klartext.
-        title: _encN(r.title),
-        summary: [
-          for (final b in r.summary)
-            SummaryBullet(text: _enc(b.text), categoryId: b.categoryId),
-        ],
-      );
+    rawTranscript: _enc(r.rawTranscript),
+    cleanedText: _encN(r.cleanedText),
+    // titleConfirmed ist Metadatum und bleibt Klartext.
+    title: _encN(r.title),
+    summary: [
+      for (final b in r.summary)
+        SummaryBullet(text: _enc(b.text), categoryId: b.categoryId),
+    ],
+  );
   Recording _decRec(Recording r) => r.copyWith(
-        rawTranscript: _dec(r.rawTranscript),
-        cleanedText: _decN(r.cleanedText),
-        title: _decN(r.title),
-        summary: [
-          for (final b in r.summary)
-            SummaryBullet(text: _dec(b.text), categoryId: b.categoryId),
-        ],
-      );
+    rawTranscript: _dec(r.rawTranscript),
+    cleanedText: _decN(r.cleanedText),
+    title: _decN(r.title),
+    summary: [
+      for (final b in r.summary)
+        SummaryBullet(text: _dec(b.text), categoryId: b.categoryId),
+    ],
+  );
 
   Statement _encStmt(Statement s) => s.copyWith(text: _enc(s.text));
   Statement _decStmt(Statement s) => s.copyWith(text: _dec(s.text));
@@ -91,17 +91,19 @@ class EncryptedJournalRepository implements JournalRepository {
   // nullable: null bleibt null (copyWith(sourceText: null) lässt den Wert
   // unverändert, und der ist dann bereits null).
   Task _encTask(Task t) => t.copyWith(
-      text: _enc(t.text),
-      sourceText: t.sourceText == null ? null : _enc(t.sourceText!));
+    text: _enc(t.text),
+    sourceText: t.sourceText == null ? null : _enc(t.sourceText!),
+  );
   Task _decTask(Task t) => t.copyWith(
-      text: _dec(t.text),
-      sourceText: t.sourceText == null ? null : _dec(t.sourceText!));
+    text: _dec(t.text),
+    sourceText: t.sourceText == null ? null : _dec(t.sourceText!),
+  );
 
   JournalEntry _decEntry(JournalEntry e) => JournalEntry(
-        recording: _decRec(e.recording),
-        categoryIds: e.categoryIds,
-        subcategories: e.subcategories,
-      );
+    recording: _decRec(e.recording),
+    categoryIds: e.categoryIds,
+    subcategories: e.subcategories,
+  );
 
   // ── Recordings ───────────────────────────────────────────────────────────
   @override
@@ -131,10 +133,20 @@ class EncryptedJournalRepository implements JournalRepository {
 
   @override
   Future<Result<List<Statement>>> getStatementsForRecording(
-      String recordingId) async {
+    String recordingId,
+  ) async {
     final r = await _inner.getStatementsForRecording(recordingId);
     return r.isErr ? r : Ok(r.value.map(_decStmt).toList());
   }
+
+  @override
+  Future<Result<void>> completeProcessing({
+    required Recording recording,
+    required List<Statement> statements,
+  }) => _inner.completeProcessing(
+    recording: _encRec(recording),
+    statements: statements.map(_encStmt).toList(),
+  );
 
   @override
   Future<Result<void>> updateStatementCategory(
@@ -144,14 +156,20 @@ class EncryptedJournalRepository implements JournalRepository {
     String? subcategory,
   }) =>
       // Nur Metadaten (Kategorie/Unterkategorie) — kein Inhalt, durchreichen.
-      _inner.updateStatementCategory(statementId, categoryId,
-          userConfirmed: userConfirmed, subcategory: subcategory);
+      _inner.updateStatementCategory(
+        statementId,
+        categoryId,
+        userConfirmed: userConfirmed,
+        subcategory: subcategory,
+      );
 
   @override
-  Stream<List<Statement>> watchStatements({String? categoryId, String? userId}) =>
-      _inner
-          .watchStatements(categoryId: categoryId, userId: userId)
-          .map((list) => list.map(_decStmt).toList());
+  Stream<List<Statement>> watchStatements({
+    String? categoryId,
+    String? userId,
+  }) => _inner
+      .watchStatements(categoryId: categoryId, userId: userId)
+      .map((list) => list.map(_decStmt).toList());
 
   @override
   Future<Result<void>> deleteStatement(String id) => _inner.deleteStatement(id);
@@ -205,13 +223,13 @@ class EncryptedJournalRepository implements JournalRepository {
   // Kategorien, Farbe, Reihenfolge) bleiben damit sichtbar — bewusste Grenze,
   // siehe `docs/konzept/Sicherheits-Register.md`.
   Category _encCat(Category c) => c.copyWith(
-        name: _enc(c.name),
-        subcategories: c.subcategories.map(_enc).toList(),
-      );
+    name: _enc(c.name),
+    subcategories: c.subcategories.map(_enc).toList(),
+  );
   Category _decCat(Category c) => c.copyWith(
-        name: _dec(c.name),
-        subcategories: c.subcategories.map(_dec).toList(),
-      );
+    name: _dec(c.name),
+    subcategories: c.subcategories.map(_dec).toList(),
+  );
 
   @override
   Future<Result<void>> saveCategory(Category category) =>
@@ -224,8 +242,11 @@ class EncryptedJournalRepository implements JournalRepository {
   }
 
   @override
-  Future<Result<void>> seedDefaultCategories(String userId,
-      {String language = 'de', List<DefaultCategorySeed>? defaults}) {
+  Future<Result<void>> seedDefaultCategories(
+    String userId, {
+    String language = 'de',
+    List<DefaultCategorySeed>? defaults,
+  }) {
     // Der Katalog wird HIER gebildet und chiffriert, nicht unten: entstünden die
     // Namen erst in der SQL-Implementierung, lägen sie unterhalb dieser Grenze
     // und wären nie verschlüsselt worden. `description` bleibt unangetastet,
@@ -242,9 +263,10 @@ class EncryptedJournalRepository implements JournalRepository {
   }
 
   @override
-  Future<Result<void>> deleteCategory(String id,
-          {required String reassignToId}) =>
-      _inner.deleteCategory(id, reassignToId: reassignToId);
+  Future<Result<void>> deleteCategory(
+    String id, {
+    required String reassignToId,
+  }) => _inner.deleteCategory(id, reassignToId: reassignToId);
 
   /// Überführt Bestands-Kategorien, die noch im Klartext liegen, in Chiffrat.
   ///
@@ -293,8 +315,9 @@ class EncryptedJournalRepository implements JournalRepository {
   Future<Result<void>> saveTask(Task task) => _inner.saveTask(_encTask(task));
 
   @override
-  Stream<List<Task>> watchTasks({String? userId}) =>
-      _inner.watchTasks(userId: userId).map((list) => list.map(_decTask).toList());
+  Stream<List<Task>> watchTasks({String? userId}) => _inner
+      .watchTasks(userId: userId)
+      .map((list) => list.map(_decTask).toList());
 
   @override
   Future<Result<void>> setTaskDone(String id, {required bool done}) =>

@@ -29,42 +29,63 @@ class PowerSyncJournalRepository implements JournalRepository {
   // (Transaktion) dieselbe Spaltenliste nutzen — kein Auseinanderdriften bei
   // Schema-Änderungen. [exec] ist `_db.execute` (Auto-Transaktion) oder `tx.execute`.
   Future<void> _writeRecordingRow(_Exec exec, Recording r) => exec(
-        'INSERT OR REPLACE INTO recordings '
-        '(id, user_id, created_at, updated_at, audio_path, raw_transcript, '
-        'cleaned_text, summary, status, language, title, title_confirmed) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          r.id, r.userId,
-          r.createdAt.toIso8601String(), r.updatedAt.toIso8601String(),
-          r.audioPath, r.rawTranscript,
-          r.cleanedText,
-          jsonEncode(r.summary.map((b) => b.toJson()).toList()),
-          r.status.name, r.language, r.title, r.titleConfirmed ? 1 : 0,
-        ],
-      );
+    'INSERT OR REPLACE INTO recordings '
+    '(id, user_id, created_at, updated_at, audio_path, raw_transcript, '
+    'cleaned_text, summary, status, language, title, title_confirmed) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      r.id,
+      r.userId,
+      r.createdAt.toIso8601String(),
+      r.updatedAt.toIso8601String(),
+      r.audioPath,
+      r.rawTranscript,
+      r.cleanedText,
+      jsonEncode(r.summary.map((b) => b.toJson()).toList()),
+      r.status.name,
+      r.language,
+      r.title,
+      r.titleConfirmed ? 1 : 0,
+    ],
+  );
 
   Future<void> _writeStatementRow(_Exec exec, Statement s) => exec(
-        'INSERT OR REPLACE INTO statements '
-        '(id, recording_id, user_id, text, category_id, subcategory, confidence, '
-        'user_confirmed, order_index, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          s.id, s.recordingId, s.userId, s.text, s.categoryId, s.subcategory,
-          s.confidence, s.userConfirmed ? 1 : 0, s.orderIndex,
-          s.createdAt.toIso8601String(), s.updatedAt.toIso8601String(),
-        ],
-      );
+    'INSERT OR REPLACE INTO statements '
+    '(id, recording_id, user_id, text, category_id, subcategory, confidence, '
+    'user_confirmed, order_index, created_at, updated_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      s.id,
+      s.recordingId,
+      s.userId,
+      s.text,
+      s.categoryId,
+      s.subcategory,
+      s.confidence,
+      s.userConfirmed ? 1 : 0,
+      s.orderIndex,
+      s.createdAt.toIso8601String(),
+      s.updatedAt.toIso8601String(),
+    ],
+  );
 
   Future<void> _writeTaskRow(_Exec exec, Task t) => exec(
-        'INSERT OR REPLACE INTO tasks '
-        '(id, user_id, text, done, recording_id, category_id, subcategory, source_text, created_at, updated_at) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-        [
-          t.id, t.userId, t.text, t.done ? 1 : 0, t.recordingId,
-          t.categoryId, t.subcategory, t.sourceText,
-          t.createdAt.toIso8601String(), t.updatedAt.toIso8601String(),
-        ],
-      );
+    'INSERT OR REPLACE INTO tasks '
+    '(id, user_id, text, done, recording_id, category_id, subcategory, source_text, created_at, updated_at) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      t.id,
+      t.userId,
+      t.text,
+      t.done ? 1 : 0,
+      t.recordingId,
+      t.categoryId,
+      t.subcategory,
+      t.sourceText,
+      t.createdAt.toIso8601String(),
+      t.updatedAt.toIso8601String(),
+    ],
+  );
 
   @override
   Future<Result<void>> saveRecording(Recording r) async {
@@ -79,9 +100,9 @@ class PowerSyncJournalRepository implements JournalRepository {
   @override
   Future<Result<Recording>> getRecording(String id) async {
     try {
-      final rows = await _db.getAll(
-        'SELECT * FROM recordings WHERE id = ?', [id],
-      );
+      final rows = await _db.getAll('SELECT * FROM recordings WHERE id = ?', [
+        id,
+      ]);
       if (rows.isEmpty) return Err(StateError('Recording $id not found'));
       return Ok(_recordingFromRow(rows.first));
     } catch (e, st) {
@@ -90,11 +111,12 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
-  Stream<List<Recording>> watchRecordings({String? userId}) =>
-      _db.watch(
+  Stream<List<Recording>> watchRecordings({String? userId}) => _db
+      .watch(
         'SELECT * FROM recordings${userId != null ? ' WHERE user_id = ?' : ''} ORDER BY created_at DESC',
         parameters: userId != null ? [userId] : [],
-      ).map((r) => r.map(_recordingFromRow).toList());
+      )
+      .map((r) => r.map(_recordingFromRow).toList());
 
   @override
   Stream<List<JournalEntry>> watchJournalEntries({String? userId}) {
@@ -102,7 +124,8 @@ class PowerSyncJournalRepository implements JournalRepository {
     // klassifizierten Phrasen für die farbigen Punkte. Re-emittet bei Änderung
     // an recordings ODER statements (PowerSync verfolgt beide Tabellen).
     final where = userId != null ? ' WHERE r.user_id = ?' : '';
-    final sql = 'SELECT r.*, '
+    final sql =
+        'SELECT r.*, '
         '(SELECT group_concat(DISTINCT s.category_id) FROM statements s '
         'WHERE s.recording_id = r.id) AS category_ids, '
         // TODO(bug): ERREICHBARER FEHLER, kein bloß aufgeschobener Ausbau —
@@ -117,17 +140,20 @@ class PowerSyncJournalRepository implements JournalRepository {
         '(SELECT group_concat(DISTINCT s.subcategory) FROM statements s '
         'WHERE s.recording_id = r.id AND s.subcategory IS NOT NULL) AS subcats '
         'FROM recordings r$where ORDER BY r.created_at DESC';
-    return _db.watch(sql, parameters: userId != null ? [userId] : []).map(
-      (rows) => rows.map((row) {
-        final ids = (row['category_ids'] as String?)?.split(',') ?? const [];
-        final subs = (row['subcats'] as String?)?.split(',') ?? const [];
-        return JournalEntry(
-          recording: _recordingFromRow(row),
-          categoryIds: ids.where((s) => s.isNotEmpty).toList(),
-          subcategories: subs.where((s) => s.isNotEmpty).toList(),
+    return _db
+        .watch(sql, parameters: userId != null ? [userId] : [])
+        .map(
+          (rows) => rows.map((row) {
+            final ids =
+                (row['category_ids'] as String?)?.split(',') ?? const [];
+            final subs = (row['subcats'] as String?)?.split(',') ?? const [];
+            return JournalEntry(
+              recording: _recordingFromRow(row),
+              categoryIds: ids.where((s) => s.isNotEmpty).toList(),
+              subcategories: subs.where((s) => s.isNotEmpty).toList(),
+            );
+          }).toList(),
         );
-      }).toList(),
-    );
   }
 
   @override
@@ -141,13 +167,36 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
-  Future<Result<List<Statement>>> getStatementsForRecording(String recordingId) async {
+  Future<Result<List<Statement>>> getStatementsForRecording(
+    String recordingId,
+  ) async {
     try {
       final rows = await _db.getAll(
         'SELECT * FROM statements WHERE recording_id = ? ORDER BY order_index',
         [recordingId],
       );
       return Ok(rows.map(_statementFromRow).toList());
+    } catch (e, st) {
+      return Err(e, stackTrace: st);
+    }
+  }
+
+  @override
+  Future<Result<void>> completeProcessing({
+    required Recording recording,
+    required List<Statement> statements,
+  }) async {
+    try {
+      await _db.writeTransaction((tx) async {
+        await tx.execute('DELETE FROM statements WHERE recording_id = ?', [
+          recording.id,
+        ]);
+        for (final statement in statements) {
+          await _writeStatementRow(tx.execute, statement);
+        }
+        await _writeRecordingRow(tx.execute, recording);
+      });
+      return const Ok(null);
     } catch (e, st) {
       return Err(e, stackTrace: st);
     }
@@ -165,7 +214,13 @@ class PowerSyncJournalRepository implements JournalRepository {
       // gehörte zur alten Kategorie und wäre sonst inkonsistent.
       await _db.execute(
         'UPDATE statements SET category_id = ?, subcategory = ?, user_confirmed = ?, updated_at = ? WHERE id = ?',
-        [categoryId, subcategory, userConfirmed ? 1 : 0, DateTime.now().toIso8601String(), statementId],
+        [
+          categoryId,
+          subcategory,
+          userConfirmed ? 1 : 0,
+          DateTime.now().toIso8601String(),
+          statementId,
+        ],
       );
       return const Ok(null);
     } catch (e, st) {
@@ -174,16 +229,22 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
-  Stream<List<Statement>> watchStatements({String? categoryId, String? userId}) {
+  Stream<List<Statement>> watchStatements({
+    String? categoryId,
+    String? userId,
+  }) {
     final where = [
       if (categoryId != null) 'category_id = ?',
       if (userId != null) 'user_id = ?',
     ];
     final params = [?categoryId, ?userId];
-    final sql = 'SELECT * FROM statements'
+    final sql =
+        'SELECT * FROM statements'
         '${where.isNotEmpty ? ' WHERE ${where.join(' AND ')}' : ''}'
         ' ORDER BY created_at DESC, order_index';
-    return _db.watch(sql, parameters: params).map((r) => r.map(_statementFromRow).toList());
+    return _db
+        .watch(sql, parameters: params)
+        .map((r) => r.map(_statementFromRow).toList());
   }
 
   @override
@@ -218,8 +279,16 @@ class PowerSyncJournalRepository implements JournalRepository {
         'INSERT OR REPLACE INTO categories '
         '(id, user_id, name, color_value, description, sort_order, subcategories, updated_at) '
         'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-        [c.id, c.userId, c.name, c.colorValue, c.description, c.sortOrder,
-         jsonEncode(c.subcategories), DateTime.now().toIso8601String()],
+        [
+          c.id,
+          c.userId,
+          c.name,
+          c.colorValue,
+          c.description,
+          c.sortOrder,
+          jsonEncode(c.subcategories),
+          DateTime.now().toIso8601String(),
+        ],
       );
       return const Ok(null);
     } catch (e, st) {
@@ -241,8 +310,11 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
-  Future<Result<void>> seedDefaultCategories(String userId,
-      {String language = 'de', List<DefaultCategorySeed>? defaults}) async {
+  Future<Result<void>> seedDefaultCategories(
+    String userId, {
+    String language = 'de',
+    List<DefaultCategorySeed>? defaults,
+  }) async {
     try {
       // Defaults in der SEED-Sprache (Aufrufer übergibt die persistierte
       // Seed-Sprache — NIE die aktuelle Einstellung, s. Interface-Doku).
@@ -254,7 +326,8 @@ class PowerSyncJournalRepository implements JournalRepository {
       // sonst würde der Nutzer-Edit (Name/Farbe im Bearbeiten-Screen) bei jedem
       // Start überschrieben. Idempotent (2. Aufruf = No-op).
       final existing = await _db.getAll(
-        'SELECT id FROM categories WHERE user_id = ? LIMIT 1', [userId],
+        'SELECT id FROM categories WHERE user_id = ? LIMIT 1',
+        [userId],
       );
       if (existing.isNotEmpty) {
         // Beschreibungen (= Classifier-Prototypen) sind in Phase 1 App-Config
@@ -290,8 +363,14 @@ class PowerSyncJournalRepository implements JournalRepository {
             '(id, user_id, name, color_value, description, sort_order, subcategories, updated_at) '
             'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
             [
-              _uuid.v4(), userId, cat.name, cat.color, cat.description, i,
-              '[]', DateTime.now().toIso8601String(),
+              _uuid.v4(),
+              userId,
+              cat.name,
+              cat.color,
+              cat.description,
+              i,
+              '[]',
+              DateTime.now().toIso8601String(),
             ],
           );
         }
@@ -303,7 +382,10 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
-  Future<Result<void>> deleteCategory(String id, {required String reassignToId}) async {
+  Future<Result<void>> deleteCategory(
+    String id, {
+    required String reassignToId,
+  }) async {
     try {
       // Atomar: Umhängen + Löschen gehören zusammen — sonst könnten Statements
       // kurzzeitig (oder nach Abbruch dauerhaft) auf eine gelöschte Kategorie zeigen.
@@ -338,12 +420,15 @@ class PowerSyncJournalRepository implements JournalRepository {
       // dem Lauf existieren keine 'local'-Zeilen mehr → 2. Aufruf = No-op.
       await _db.writeTransaction((tx) async {
         for (final table in const [
-          'categories', 'recordings', 'statements', 'tasks',
+          'categories',
+          'recordings',
+          'statements',
+          'tasks',
         ]) {
-          await tx.execute(
-            'UPDATE $table SET user_id = ? WHERE user_id = ?',
-            [to, kLegacyLocalUserId],
-          );
+          await tx.execute('UPDATE $table SET user_id = ? WHERE user_id = ?', [
+            to,
+            kLegacyLocalUserId,
+          ]);
         }
       });
       return const Ok(null);
@@ -375,8 +460,9 @@ class PowerSyncJournalRepository implements JournalRepository {
     try {
       await _db.writeTransaction((tx) async {
         // Alle Statements der Aufnahme ersetzen (Rebuild aus den Marks).
-        await tx.execute(
-            'DELETE FROM statements WHERE recording_id = ?', [recordingId]);
+        await tx.execute('DELETE FROM statements WHERE recording_id = ?', [
+          recordingId,
+        ]);
         for (final s in statements) {
           await _writeStatementRow(tx.execute, s);
         }
@@ -395,10 +481,12 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   @override
-  Stream<List<Task>> watchTasks({String? userId}) => _db.watch(
+  Stream<List<Task>> watchTasks({String? userId}) => _db
+      .watch(
         'SELECT * FROM tasks${userId != null ? ' WHERE user_id = ?' : ''} ORDER BY created_at DESC',
         parameters: userId != null ? [userId] : [],
-      ).map((rows) => rows.map(_taskFromRow).toList());
+      )
+      .map((rows) => rows.map(_taskFromRow).toList());
 
   @override
   Future<Result<void>> setTaskDone(String id, {required bool done}) async {
@@ -424,17 +512,17 @@ class PowerSyncJournalRepository implements JournalRepository {
   }
 
   static Task _taskFromRow(Map<String, dynamic> row) => Task(
-        id: row['id'] as String,
-        userId: row['user_id'] as String,
-        text: row['text'] as String,
-        done: (row['done'] as int? ?? 0) == 1,
-        recordingId: row['recording_id'] as String?,
-        categoryId: row['category_id'] as String?,
-        subcategory: row['subcategory'] as String?,
-        sourceText: row['source_text'] as String?,
-        createdAt: DateTime.parse(row['created_at'] as String),
-        updatedAt: DateTime.parse(row['updated_at'] as String),
-      );
+    id: row['id'] as String,
+    userId: row['user_id'] as String,
+    text: row['text'] as String,
+    done: (row['done'] as int? ?? 0) == 1,
+    recordingId: row['recording_id'] as String?,
+    categoryId: row['category_id'] as String?,
+    subcategory: row['subcategory'] as String?,
+    sourceText: row['source_text'] as String?,
+    createdAt: DateTime.parse(row['created_at'] as String),
+    updatedAt: DateTime.parse(row['updated_at'] as String),
+  );
 
   // ---- row mappers ----
 
@@ -450,7 +538,8 @@ class PowerSyncJournalRepository implements JournalRepository {
       summary: _summaryFromJson(row['summary'] as String?),
       // Robust statt byName(): ein unbekannter Status-String (z.B. aus einer
       // neueren App-Version nach Downgrade) darf das Laden nicht crashen.
-      status: ProcessingStatus.values.asNameMap()[row['status'] as String] ??
+      status:
+          ProcessingStatus.values.asNameMap()[row['status'] as String] ??
           ProcessingStatus.done,
       // Altbestand (Spalte neu, NULL) ist deutsch.
       language: row['language'] as String? ?? 'de',
@@ -508,7 +597,9 @@ class PowerSyncJournalRepository implements JournalRepository {
       if (decoded is List) {
         return decoded.map((e) => e.toString()).toList();
       }
-    } catch (_) {/* kaputtes JSON → leer */}
+    } catch (_) {
+      /* kaputtes JSON → leer */
+    }
     return const [];
   }
 }

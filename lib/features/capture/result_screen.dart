@@ -3,6 +3,7 @@ import 'package:disponere/core/theme/app_palette.dart';
 
 import 'package:disponere/core/di/active_job_provider.dart';
 import 'package:disponere/core/di/providers.dart';
+import 'package:disponere/core/result.dart';
 import 'package:disponere/core/text/rich_marks.dart';
 import 'package:disponere/core/text/text_utils.dart';
 import 'package:disponere/core/widgets/pressable_scale.dart';
@@ -51,24 +52,46 @@ class ResultScreen extends ConsumerStatefulWidget {
 
 class _ResultScreenState extends ConsumerState<ResultScreen> {
   _Tab _tab = _Tab.clean;
+  bool _actionBusy = false;
 
   /// Bestätigt den Eintrag: `ready` → `done`. ERST damit wird er ein normaler
   /// Timeline-Eintrag. Vorher (ready) bleibt er die „fertig zur Ansicht"-Karte —
   /// auch über ein App-Schließen hinweg (der Zustand ist persistent).
-  Future<void> _confirm() async {
+  Future<Result<void>> _confirm() async {
     final rec = widget.recording;
-    if (rec.status == ProcessingStatus.done) return; // schon bestätigt
-    await ref.read(repositoryProvider).saveRecording(
+    if (rec.status == ProcessingStatus.done) return const Ok(null);
+    return ref
+        .read(repositoryProvider)
+        .saveRecording(
           rec.copyWith(
-              status: ProcessingStatus.done, updatedAt: DateTime.now()),
+            status: ProcessingStatus.done,
+            updatedAt: DateTime.now(),
+          ),
         );
+  }
+
+  void _showActionError(String action, Object error) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          AppLocalizations.of(context)!.actionFailed(action, '$error'),
+        ),
+      ),
+    );
   }
 
   // Speichern beendet den Job (Home/Journal zeigen den fertigen Eintrag
   // fortan ganz normal statt der Job-Karte, s. activeJobProvider).
   Future<void> _save() async {
-    await _confirm();
+    if (_actionBusy) return;
+    setState(() => _actionBusy = true);
+    final result = await _confirm();
     if (!mounted) return;
+    if (result.isErr) {
+      setState(() => _actionBusy = false);
+      _showActionError(AppLocalizations.of(context)!.save, result.error);
+      return;
+    }
     ref.read(activeJobProvider.notifier).clear(widget.jobId);
     Navigator.of(context).popUntil((r) => r.isFirst);
   }
@@ -77,14 +100,23 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   // öffnen — dort lässt sich korrigieren. Ersetzt den Result-Screen im Stack,
   // sodass „Zurück" aus dem Detail zur Startseite führt.
   Future<void> _saveAndEdit() async {
-    await _confirm();
+    if (_actionBusy) return;
+    setState(() => _actionBusy = true);
+    final result = await _confirm();
     if (!mounted) return;
+    if (result.isErr) {
+      setState(() => _actionBusy = false);
+      _showActionError(AppLocalizations.of(context)!.save, result.error);
+      return;
+    }
     ref.read(activeJobProvider.notifier).clear(widget.jobId);
-    unawaited(Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(
-        builder: (_) => DetailScreen(recordingId: widget.recording.id),
+    unawaited(
+      Navigator.of(context).pushReplacement(
+        MaterialPageRoute<void>(
+          builder: (_) => DetailScreen(recordingId: widget.recording.id),
+        ),
       ),
-    ));
+    );
   }
 
   void _showDiscardDialog() {
@@ -95,9 +127,19 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
   }
 
   Future<void> _doDiscard() async {
-    await ref.read(repositoryProvider).deleteRecording(widget.recording.id);
+    if (_actionBusy) return;
+    setState(() => _actionBusy = true);
+    final result = await ref
+        .read(repositoryProvider)
+        .deleteRecording(widget.recording.id);
+    if (!mounted) return;
+    if (result.isErr) {
+      setState(() => _actionBusy = false);
+      _showActionError(AppLocalizations.of(context)!.discard, result.error);
+      return;
+    }
     ref.read(activeJobProvider.notifier).clear(widget.jobId);
-    if (mounted) Navigator.of(context).popUntil((r) => r.isFirst);
+    Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
   // Minimieren: nur diesen Screen schließen, der Job bleibt fertig/aktiv in
@@ -124,22 +166,26 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _ResultHeader(
-                  createdAt: widget.recording.createdAt,
-                  onMinimize: _minimize),
+                createdAt: widget.recording.createdAt,
+                onMinimize: _minimize,
+              ),
               // Auto-Titel (frisch generiert = unbestätigt → kursiv/gedimmt,
               // wie im Detail-Kopf; leer ⇒ Zeile verborgen). Nur Anzeige — das
               // Bearbeiten des Titels passiert im Detail-Bearbeiten-Modus.
               if ((widget.recording.title ?? '').trim().isNotEmpty) ...[
                 const SizedBox(height: 14),
-                Text(widget.recording.title!.trim(),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w500,
-                        fontStyle: FontStyle.italic,
-                        letterSpacing: -0.1,
-                        color: context.colors.text3)),
+                Text(
+                  widget.recording.title!.trim(),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    fontStyle: FontStyle.italic,
+                    letterSpacing: -0.1,
+                    color: context.colors.text3,
+                  ),
+                ),
               ],
               // TODO(phase3): Bei Beschränkung auf eine Unterkategorie hier „› Sub"
               //   mit anzeigen (restrictSubcategory bis hierher durchreichen — der
@@ -150,39 +196,46 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
               ],
               const SizedBox(height: 16),
               _CategoryRow(
-                  statements: widget.statements,
-                  categories: widget.categories),
+                statements: widget.statements,
+                categories: widget.categories,
+              ),
               const SizedBox(height: 22),
               _TabBar(selected: _tab, onTab: (t) => setState(() => _tab = t)),
               const SizedBox(height: 18),
               Expanded(
                 child: SingleChildScrollView(
                   child: switch (_tab) {
-                    _Tab.summary =>
-                      _SummaryContent(summary: widget.recording.summary, catFor: _catFor),
+                    _Tab.summary => _SummaryContent(
+                      summary: widget.recording.summary,
+                      catFor: _catFor,
+                    ),
                     _Tab.clean => _CleanContent(
-                        cleanedText: widget.recording.cleanedText ??
-                            widget.recording.rawTranscript,
-                        statements: widget.statements,
-                        // Auto-Aufgaben dieser Notiz unterstreichen — wie in der
-                        // Detail-Ansicht (fehlte hier; Geräte-Feedback 2026-07-24).
-                        tasks: [
-                          for (final t
-                              in ref.watch(tasksProvider).valueOrNull ??
-                                  const <Task>[])
-                            if (t.recordingId == widget.recording.id) t
-                        ],
-                        catFor: _catFor),
-                    _Tab.raw =>
-                      _RawContent(rawTranscript: widget.recording.rawTranscript),
+                      cleanedText:
+                          widget.recording.cleanedText ??
+                          widget.recording.rawTranscript,
+                      statements: widget.statements,
+                      // Auto-Aufgaben dieser Notiz unterstreichen — wie in der
+                      // Detail-Ansicht (fehlte hier; Geräte-Feedback 2026-07-24).
+                      tasks: [
+                        for (final t
+                            in ref.watch(tasksProvider).valueOrNull ??
+                                const <Task>[])
+                          if (t.recordingId == widget.recording.id) t,
+                      ],
+                      catFor: _catFor,
+                    ),
+                    _Tab.raw => _RawContent(
+                      rawTranscript: widget.recording.rawTranscript,
+                    ),
                   },
                 ),
               ),
               const SizedBox(height: 20),
               _ActionButtons(
-                  onSave: _save,
-                  onSaveAndEdit: _saveAndEdit,
-                  onDiscard: _showDiscardDialog),
+                onSave: _save,
+                onSaveAndEdit: _saveAndEdit,
+                onDiscard: _showDiscardDialog,
+              ),
             ],
           ),
         ),
@@ -219,26 +272,34 @@ class _ResultHeader extends StatelessWidget {
                 color: context.colors.surface,
                 border: Border.all(color: context.colors.border2),
               ),
-              child: Icon(Icons.keyboard_arrow_down_rounded,
-                  size: 20, color: context.colors.text2),
+              child: Icon(
+                Icons.keyboard_arrow_down_rounded,
+                size: 20,
+                color: context.colors.text2,
+              ),
             ),
           ),
           const SizedBox(width: 10),
           // Label bleibt IMMER vollständig sichtbar (kurz, konstant) — der
           // Minimieren-Button nimmt der Zeile Platz weg, das variable Datum
           // (kann je nach Sprache/Datum länger werden) weicht stattdessen aus.
-          Text(AppLocalizations.of(context)!.newEntryLabel,
-              style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: context.colors.textDim,
-                  letterSpacing: 0.5)),
+          Text(
+            AppLocalizations.of(context)!.newEntryLabel,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: context.colors.textDim,
+              letterSpacing: 0.5,
+            ),
+          ),
           const Spacer(),
           Flexible(
-            child: Text('$time · $date',
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.right,
-                style: TextStyle(fontSize: 13, color: context.colors.textMut)),
+            child: Text(
+              '$time · $date',
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 13, color: context.colors.textMut),
+            ),
           ),
         ],
       ),
@@ -270,11 +331,19 @@ class _RestrictBanner extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(AppLocalizations.of(context)!.restrictedTo(category.name),
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: color)),
+                Text(
+                  AppLocalizations.of(context)!.restrictedTo(category.name),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: color,
+                  ),
+                ),
                 const SizedBox(height: 1),
-                Text(AppLocalizations.of(context)!.onlyThisCategoryHint,
-                    style: TextStyle(fontSize: 12, color: context.colors.textMut)),
+                Text(
+                  AppLocalizations.of(context)!.onlyThisCategoryHint,
+                  style: TextStyle(fontSize: 12, color: context.colors.textMut),
+                ),
               ],
             ),
           ),
@@ -294,8 +363,10 @@ class _CategoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (statements.isEmpty) {
-      return Text(AppLocalizations.of(context)!.autoSortedNone,
-          style: TextStyle(fontSize: 12, color: context.colors.textDim));
+      return Text(
+        AppLocalizations.of(context)!.autoSortedNone,
+        style: TextStyle(fontSize: 12, color: context.colors.textDim),
+      );
     }
 
     final seen = <String>{};
@@ -307,8 +378,10 @@ class _CategoryRow extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(AppLocalizations.of(context)!.autoSorted,
-            style: TextStyle(fontSize: 12, color: context.colors.textDim)),
+        Text(
+          AppLocalizations.of(context)!.autoSorted,
+          style: TextStyle(fontSize: 12, color: context.colors.textDim),
+        ),
         const SizedBox(height: 9),
         Wrap(
           spacing: 8,
@@ -322,9 +395,10 @@ class _CategoryRow extends StatelessWidget {
             // TODO(phase3): echtes NEU vs. HINZUGEFÜGT — markieren, welche
             //   Kategorie durch DIESE Aufnahme erstmals entstanden ist (Mockup: „NEU").
             return _CategoryChip(
-                label: cat.name,
-                color: Color(cat.colorValue),
-                badge: AppLocalizations.of(context)!.addedBadge);
+              label: cat.name,
+              color: Color(cat.colorValue),
+              badge: AppLocalizations.of(context)!.addedBadge,
+            );
           }).toList(),
         ),
       ],
@@ -351,13 +425,19 @@ class _CategoryChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+          ),
           const SizedBox(width: 7),
-          Text(label,
-              style: TextStyle(
-                  fontSize: 13, fontWeight: FontWeight.w600, color: color)),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: color,
+            ),
+          ),
           if (badge != null) ...[
             const SizedBox(width: 7),
             Container(
@@ -366,10 +446,15 @@ class _CategoryChip extends StatelessWidget {
                 color: color.withValues(alpha: 0.16),
                 borderRadius: BorderRadius.circular(6),
               ),
-              child: Text(badge!.toUpperCase(),
-                  style: TextStyle(
-                      fontSize: 10, fontWeight: FontWeight.w700,
-                      letterSpacing: 0.3, color: color)),
+              child: Text(
+                badge!.toUpperCase(),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: 0.3,
+                  color: color,
+                ),
+              ),
             ),
           ],
         ],
@@ -396,9 +481,24 @@ class _TabBar extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _TabBtn(label: AppLocalizations.of(context)!.tabSummary, tab: _Tab.summary, selected: selected, onTap: onTab),
-          _TabBtn(label: AppLocalizations.of(context)!.tabCleaned, tab: _Tab.clean, selected: selected, onTap: onTab),
-          _TabBtn(label: AppLocalizations.of(context)!.tabRaw, tab: _Tab.raw, selected: selected, onTap: onTab),
+          _TabBtn(
+            label: AppLocalizations.of(context)!.tabSummary,
+            tab: _Tab.summary,
+            selected: selected,
+            onTap: onTab,
+          ),
+          _TabBtn(
+            label: AppLocalizations.of(context)!.tabCleaned,
+            tab: _Tab.clean,
+            selected: selected,
+            onTap: onTab,
+          ),
+          _TabBtn(
+            label: AppLocalizations.of(context)!.tabRaw,
+            tab: _Tab.raw,
+            selected: selected,
+            onTap: onTab,
+          ),
         ],
       ),
     );
@@ -406,11 +506,12 @@ class _TabBar extends StatelessWidget {
 }
 
 class _TabBtn extends StatelessWidget {
-  const _TabBtn(
-      {required this.label,
-      required this.tab,
-      required this.selected,
-      required this.onTap});
+  const _TabBtn({
+    required this.label,
+    required this.tab,
+    required this.selected,
+    required this.onTap,
+  });
   final String label;
   final _Tab tab;
   final _Tab selected;
@@ -454,14 +555,22 @@ class _SummaryContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (summary.isEmpty) {
-      return Text(AppLocalizations.of(context)!.noSummaryCreated,
-          style: TextStyle(fontSize: 16, height: 1.5, color: context.colors.textMut));
+      return Text(
+        AppLocalizations.of(context)!.noSummaryCreated,
+        style: TextStyle(
+          fontSize: 16,
+          height: 1.5,
+          color: context.colors.textMut,
+        ),
+      );
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: summary.map((b) {
         final cat = catFor(b.categoryId);
-        final color = cat != null ? Color(cat.colorValue) : context.colors.textDim;
+        final color = cat != null
+            ? Color(cat.colorValue)
+            : context.colors.textDim;
         return Padding(
           padding: const EdgeInsets.only(bottom: 12),
           child: Row(
@@ -472,14 +581,22 @@ class _SummaryContent extends StatelessWidget {
                 child: Container(
                   width: 7,
                   height: 7,
-                  decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+                  decoration: BoxDecoration(
+                    color: color,
+                    shape: BoxShape.circle,
+                  ),
                 ),
               ),
               const SizedBox(width: 11),
               Expanded(
-                child: Text(b.text,
-                    style: TextStyle(
-                        fontSize: 16, height: 1.5, color: context.colors.textSoft)),
+                child: Text(
+                  b.text,
+                  style: TextStyle(
+                    fontSize: 16,
+                    height: 1.5,
+                    color: context.colors.textSoft,
+                  ),
+                ),
               ),
             ],
           ),
@@ -492,11 +609,12 @@ class _SummaryContent extends StatelessWidget {
 // ── Bereinigt: EIN Fließtext, Kategorie-Phrasen farbig inline ─────────────────
 
 class _CleanContent extends StatelessWidget {
-  const _CleanContent(
-      {required this.cleanedText,
-      required this.statements,
-      required this.tasks,
-      required this.catFor});
+  const _CleanContent({
+    required this.cleanedText,
+    required this.statements,
+    required this.tasks,
+    required this.catFor,
+  });
   final String cleanedText;
   final List<Statement> statements;
 
@@ -507,27 +625,42 @@ class _CleanContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (cleanedText.isEmpty) {
-      return Text(AppLocalizations.of(context)!.noCleanedText,
-          style: TextStyle(fontSize: 16, height: 1.72, color: context.colors.textDim));
+      return Text(
+        AppLocalizations.of(context)!.noCleanedText,
+        style: TextStyle(
+          fontSize: 16,
+          height: 1.72,
+          color: context.colors.textDim,
+        ),
+      );
     }
 
     // Kategorie-Farben (Cursor-Matching: doppelt vorkommende Segmente treffen
     // ihr jeweiliges Vorkommen) + Aufgaben-Unterstreichung, verschmolzen in
     // [TextMarks] — dieselbe Mechanik wie die Detail-Ansicht.
     final marks = TextMarks(cleanedText);
-    for (final r in matchPhrasesInOrder(
-        cleanedText, [for (final s in statements) s.text])) {
+    for (final r in matchPhrasesInOrder(cleanedText, [
+      for (final s in statements) s.text,
+    ])) {
       final cat = catFor(statements[r.phraseIndex].categoryId);
       if (cat != null) marks.setColor(r.start, r.end, Color(cat.colorValue));
     }
-    for (final r in taskRangesIn(cleanedText, tasks, catFor,
-        fallback: context.colors.textDim)) {
+    for (final r in taskRangesIn(
+      cleanedText,
+      tasks,
+      catFor,
+      fallback: context.colors.textDim,
+    )) {
       marks.setUnderline(r.start, r.end, r.color);
     }
 
     return Text.rich(
       marks.build(),
-      style: TextStyle(fontSize: 17, height: 1.72, color: context.colors.textSoft),
+      style: TextStyle(
+        fontSize: 17,
+        height: 1.72,
+        color: context.colors.textSoft,
+      ),
     );
   }
 }
@@ -545,10 +678,11 @@ class _RawContent extends StatelessWidget {
           ? AppLocalizations.of(context)!.noTranscript
           : rawTranscript,
       style: TextStyle(
-          fontSize: 16,
-          height: 1.7,
-          color: context.colors.textDim2,
-          fontStyle: FontStyle.italic),
+        fontSize: 16,
+        height: 1.7,
+        color: context.colors.textDim2,
+        fontStyle: FontStyle.italic,
+      ),
     );
   }
 }
@@ -583,11 +717,14 @@ class _ActionButtons extends StatelessWidget {
               children: [
                 Icon(Icons.edit_rounded, size: 17, color: context.colors.text),
                 const SizedBox(width: 8),
-                Text(AppLocalizations.of(context)!.saveAndEdit,
-                    style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: context.colors.text)),
+                Text(
+                  AppLocalizations.of(context)!.saveAndEdit,
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: context.colors.text,
+                  ),
+                ),
               ],
             ),
           ),
@@ -602,14 +739,17 @@ class _ActionButtons extends StatelessWidget {
               color: context.colors.text,
               borderRadius: BorderRadius.circular(15),
             ),
-            child: Text(AppLocalizations.of(context)!.saveToJournal,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w600,
-                    // Label auf dem c.text-gefüllten Button = c.bg (Inverses).
-                    // onAccent kollidierte auf hellen Themes (dunkel auf dunkel).
-                    color: context.colors.bg)),
+            child: Text(
+              AppLocalizations.of(context)!.saveToJournal,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 16,
+                fontWeight: FontWeight.w600,
+                // Label auf dem c.text-gefüllten Button = c.bg (Inverses).
+                // onAccent kollidierte auf hellen Themes (dunkel auf dunkel).
+                color: context.colors.bg,
+              ),
+            ),
           ),
         ),
         const SizedBox(height: 11),
@@ -619,12 +759,15 @@ class _ActionButtons extends StatelessWidget {
             width: double.infinity,
             child: Padding(
               padding: const EdgeInsets.symmetric(vertical: 14),
-              child: Text(AppLocalizations.of(context)!.discard,
-                  textAlign: TextAlign.center,
-                  style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                      color: context.colors.textMut)),
+              child: Text(
+                AppLocalizations.of(context)!.discard,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 15,
+                  fontWeight: FontWeight.w500,
+                  color: context.colors.textMut,
+                ),
+              ),
             ),
           ),
         ),
@@ -644,8 +787,9 @@ class _DiscardDialog extends StatelessWidget {
     return Dialog(
       backgroundColor: context.colors.inset,
       shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: BorderSide(color: context.colors.border)),
+        borderRadius: BorderRadius.circular(20),
+        side: BorderSide(color: context.colors.border),
+      ),
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
@@ -655,18 +799,29 @@ class _DiscardDialog extends StatelessWidget {
               width: 48,
               height: 48,
               decoration: BoxDecoration(
-                  color: context.colors.coralSurf, shape: BoxShape.circle),
-              child: Icon(Icons.delete_outline_rounded,
-                  size: 24, color: AppColors.coral),
+                color: context.colors.coralSurf,
+                shape: BoxShape.circle,
+              ),
+              child: Icon(
+                Icons.delete_outline_rounded,
+                size: 24,
+                color: AppColors.coral,
+              ),
             ),
             const SizedBox(height: 14),
-            Text(AppLocalizations.of(context)!.discardRecordingTitle,
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600)),
+            Text(
+              AppLocalizations.of(context)!.discardRecordingTitle,
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
+            ),
             const SizedBox(height: 6),
             Text(
               AppLocalizations.of(context)!.discardRecordingBody,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 14, height: 1.5, color: context.colors.textMut),
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.5,
+                color: context.colors.textMut,
+              ),
             ),
             const SizedBox(height: 20),
             Row(
@@ -680,12 +835,15 @@ class _DiscardDialog extends StatelessWidget {
                         border: Border.all(color: context.colors.border3),
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: Text(AppLocalizations.of(context)!.cancel,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: context.colors.text2)),
+                      child: Text(
+                        AppLocalizations.of(context)!.cancel,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: context.colors.text2,
+                        ),
+                      ),
                     ),
                   ),
                 ),
@@ -702,12 +860,15 @@ class _DiscardDialog extends StatelessWidget {
                         color: AppColors.coral,
                         borderRadius: BorderRadius.circular(13),
                       ),
-                      child: Text(AppLocalizations.of(context)!.discard,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                              fontSize: 15,
-                              fontWeight: FontWeight.w600,
-                              color: context.colors.text)),
+                      child: Text(
+                        AppLocalizations.of(context)!.discard,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: context.colors.text,
+                        ),
+                      ),
                     ),
                   ),
                 ),

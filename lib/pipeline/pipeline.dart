@@ -40,9 +40,10 @@ final class PipelineRecordingSaved extends PipelineEvent {
 }
 
 final class PipelineError extends PipelineEvent {
-  const PipelineError(this.stage, this.error);
+  const PipelineError(this.stage, this.error, {this.fatal = false});
   final ProcessingStatus stage;
   final Object error;
+  final bool fatal;
 }
 
 final class PipelineDone extends PipelineEvent {
@@ -77,7 +78,10 @@ class JournalPipeline {
   // Titel-Eingabe ohne Summary: die ersten Segmente bis ~maxChars (Segment-
   // grenzen, wie ein Cleanup-Chunk) — passt sicher in den ekv1280-Kontext.
   static String _leadingChunk(
-      List<String> segments, String fallback, int maxChars) {
+    List<String> segments,
+    String fallback,
+    int maxChars,
+  ) {
     if (segments.isEmpty) return fallback;
     final buf = StringBuffer();
     for (final s in segments) {
@@ -101,7 +105,9 @@ class JournalPipeline {
     try {
       final f = File(audioPath);
       if (f.existsSync()) f.deleteSync();
-    } catch (_) {/* best-effort — Datei liegt im temp-Verzeichnis */}
+    } catch (_) {
+      /* best-effort — Datei liegt im temp-Verzeichnis */
+    }
   }
 
   /// Gesprochene Aufnahme: Stufe 1 (STT) + gemeinsame Stufen 2–4.
@@ -142,7 +148,11 @@ class JournalPipeline {
       );
       final anchorRes = await repository.saveRecording(anchor);
       if (anchorRes.isErr) {
-        yield PipelineError(ProcessingStatus.transcribing, anchorRes.error);
+        yield PipelineError(
+          ProcessingStatus.transcribing,
+          anchorRes.error,
+          fatal: true,
+        );
         return;
       }
     }
@@ -150,16 +160,20 @@ class JournalPipeline {
 
     // --- Stufe 1: Transkription ---
     yield const PipelineStage(ProcessingStatus.transcribing);
-    final transcriptResult =
-        await transcription.transcribe(audioPath, language: language);
+    final transcriptResult = await transcription.transcribe(
+      audioPath,
+      language: language,
+    );
     if (transcriptResult.isErr) {
-      // Audio-Klartext nicht liegen lassen (harte Regel „niemals unverschlüsselt
-      // speichern") UND den Anker entfernen — sonst würde die Recovery dieselbe
-      // kaputte Aufnahme bei jedem Start erneut (vergeblich) zu transkribieren
-      // versuchen (Endlos-Retry).
-      _discardAudio(audioPath);
-      await repository.deleteRecording(recId);
-      yield PipelineError(ProcessingStatus.transcribing, transcriptResult.error);
+      // Der durable transcribing-Anker + seine WAV bleiben bis zur
+      // Nutzerentscheidung erhalten: ActiveJob.retry kann exakt dieselbe
+      // Aufnahme erneut transkribieren, Cancel räumt beides auf. Die WAV wird
+      // weiterhin unmittelbar nach dem erfolgreichen Rohtranskript gelöscht.
+      yield PipelineError(
+        ProcessingStatus.transcribing,
+        transcriptResult.error,
+        fatal: true,
+      );
       return;
     }
 
@@ -185,17 +199,20 @@ class JournalPipeline {
     required Recording recording,
     required String userId,
     required List<Category> categories,
+    String? restrictCategoryId,
+    String? restrictSubcategory,
   }) async* {
     yield PipelineRecordingSaved(recording.id);
     yield* _processTranscript(
       recordingId: recording.id,
       createdAt: recording.createdAt,
       rawTranscript: recording.rawTranscript,
-      audioPath: '', // Audio ist längst verworfen; nur die Stufen 2–4 laufen neu
+      audioPath:
+          '', // Audio ist längst verworfen; nur die Stufen 2–4 laufen neu
       userId: userId,
       categories: categories,
-      restrictCategoryId: null,
-      restrictSubcategory: null,
+      restrictCategoryId: restrictCategoryId,
+      restrictSubcategory: restrictSubcategory,
       msTranscribe: 0,
       language: recording.language,
     );
@@ -222,7 +239,10 @@ class JournalPipeline {
       // Fatal wie ein Transkriptions-Fehler (die UI behandelt transcribing-Fehler
       // als Abbruch) — sollte durch den deaktivierten Button nie erreichbar sein.
       yield PipelineError(
-          ProcessingStatus.transcribing, StateError('Leere Text-Eingabe'));
+        ProcessingStatus.transcribing,
+        StateError('Leere Text-Eingabe'),
+        fatal: true,
+      );
       return;
     }
     final recId = recordingId ?? _uuid.v4();
@@ -257,17 +277,6 @@ class JournalPipeline {
   }) async* {
     final now = DateTime.now();
 
-    // RESUME (Crash-Recovery): evtl. vorhandene (Teil-)Statements dieses Eintrags
-    // aus einem abgebrochenen Lauf entfernen, damit die Stufen 2–4 sauber neu
-    // aufsetzen (keine Duplikate). Bei einem frischen Lauf gibt es keine → No-op.
-    final existingStmts =
-        await repository.getStatementsForRecording(recordingId);
-    if (existingStmts.isOk) {
-      for (final s in existingStmts.value) {
-        await repository.deleteStatement(s.id);
-      }
-    }
-
     // Stufen-Zeitmessung (fürs Vergleichen von Läufen; Ausgabe am Ende).
     final sw = Stopwatch()..start();
     var tPrev = 0;
@@ -283,7 +292,8 @@ class JournalPipeline {
     // diese Kategorie oder „keine" vergeben. Das ist ein reiner Zusatz-Pfad: ohne
     // Beschränkung bleibt die (test-gegatete) Standard-Klassifikation unverändert.
     // Voller `categories`-Kontext bleibt fürs Benennen/Loggen erhalten.
-    final restrictedId = (restrictCategoryId != null &&
+    final restrictedId =
+        (restrictCategoryId != null &&
             categories.any((c) => c.id == restrictCategoryId))
         ? restrictCategoryId
         : null;
@@ -312,7 +322,11 @@ class JournalPipeline {
     );
     final saveResult = await repository.saveRecording(recording);
     if (saveResult.isErr) {
-      yield PipelineError(ProcessingStatus.transcribing, saveResult.error);
+      yield PipelineError(
+        ProcessingStatus.transcribing,
+        saveResult.error,
+        fatal: true,
+      );
       return;
     }
     // PipelineRecordingSaved wird bereits von den Einstiegen (run/resume/
@@ -327,7 +341,10 @@ class JournalPipeline {
 
     // --- Stufe 3: Cleanup (zusammenhängender Fließtext) ---
     yield const PipelineStage(ProcessingStatus.cleaning);
-    final cleanupResult = await cleanup.clean(rawTranscript, language: language);
+    final cleanupResult = await cleanup.clean(
+      rawTranscript,
+      language: language,
+    );
     final String cleanedText;
     final List<String> segments;
     if (cleanupResult.isErr) {
@@ -363,8 +380,10 @@ class JournalPipeline {
     ({int i, ClassificationResult cr})? bestUnassigned;
     for (var i = 0; i < segments.length; i++) {
       final classResult = await classifier.classify(
-          segments[i], classifyCategories,
-          language: language);
+        segments[i],
+        classifyCategories,
+        language: language,
+      );
       if (classResult.isErr) {
         yield PipelineError(ProcessingStatus.classifying, classResult.error);
         continue;
@@ -379,14 +398,18 @@ class JournalPipeline {
               : prev.cr.score - prev.cr.neutralScore;
           if (margin > bestMargin) bestUnassigned = (i: i, cr: cr);
         }
-        vlog('[Pipeline] seg[$i] ohne Kategorie '
-            '(score ${cr.score.toStringAsFixed(3)}, gap ${cr.confidence.toStringAsFixed(3)}) '
-            '"${segments[i]}"');
+        vlog(
+          '[Pipeline] seg[$i] ohne Kategorie '
+          '(score ${cr.score.toStringAsFixed(3)}, gap ${cr.confidence.toStringAsFixed(3)}) '
+          '"${segments[i]}"',
+        );
         continue;
       }
-      vlog('[Pipeline] seg[$i] "${segments[i]}" -> '
-          '${_catName(categories, cr.categoryId)} '
-          '(score ${cr.score.toStringAsFixed(3)}, gap ${cr.confidence.toStringAsFixed(3)})');
+      vlog(
+        '[Pipeline] seg[$i] "${segments[i]}" -> '
+        '${_catName(categories, cr.categoryId)} '
+        '(score ${cr.score.toStringAsFixed(3)}, gap ${cr.confidence.toStringAsFixed(3)})',
+      );
       final stmt = Statement(
         id: _uuid.v4(),
         recordingId: recordingId,
@@ -400,9 +423,7 @@ class JournalPipeline {
         createdAt: now,
         updatedAt: now,
       );
-      await repository.saveStatement(stmt);
       kept.add(stmt);
-      yield PipelineStatementReady(stmt);
     }
 
     // Beschränkung gewählt, aber nichts über die Marge → das stärkste Segment der
@@ -424,10 +445,10 @@ class JournalPipeline {
         createdAt: now,
         updatedAt: now,
       );
-      await repository.saveStatement(stmt);
       kept.add(stmt);
-      yield PipelineStatementReady(stmt);
-      vlog('[Pipeline] Beschränkung → erzwinge Kategorie für seg[$i] "${segments[i]}"');
+      vlog(
+        '[Pipeline] Beschränkung → erzwinge Kategorie für seg[$i] "${segments[i]}"',
+      );
     }
 
     final msClassify = lap();
@@ -491,7 +512,23 @@ class JournalPipeline {
       status: ProcessingStatus.ready,
       updatedAt: DateTime.now(),
     );
-    await repository.saveRecording(recording);
+    final completeResult = await repository.completeProcessing(
+      recording: recording,
+      statements: kept,
+    );
+    if (completeResult.isErr) {
+      yield PipelineError(
+        ProcessingStatus.summarizing,
+        completeResult.error,
+        fatal: true,
+      );
+      return;
+    }
+    // Diese Events bezeichnen durable Daten: erst NACH dem atomaren Paket-
+    // Commit nach außen geben, in derselben Reihenfolge wie die Segmente.
+    for (final statement in kept) {
+      yield PipelineStatementReady(statement);
+    }
 
     // Aufgaben-Erkennung (Phase 2): eindeutige To-do-Sätze („ich muss noch …")
     // WÖRTLICH als Aufgaben speichern — deterministisch, kein LLM (Kontrakt:
@@ -520,32 +557,38 @@ class JournalPipeline {
     }
     for (final candidate in taskCandidates) {
       final src = stmtByText[candidate];
-      final res = await repository.saveTask(Task(
-        id: _uuid.v4(),
-        userId: userId,
-        text: candidate,
-        done: false,
-        recordingId: recordingId,
-        categoryId: src?.categoryId,
-        subcategory: src?.subcategory,
-        // Anker für die Unterstreichung im Fließtext = der wörtliche Kandidat
-        // (== Segmenttext). Bleibt stabil, auch wenn der Nutzer den Aufgaben-
-        // text später umbenennt.
-        sourceText: candidate,
-        createdAt: now,
-        updatedAt: now,
-      ));
+      final res = await repository.saveTask(
+        Task(
+          id: _uuid.v4(),
+          userId: userId,
+          text: candidate,
+          done: false,
+          recordingId: recordingId,
+          categoryId: src?.categoryId,
+          subcategory: src?.subcategory,
+          // Anker für die Unterstreichung im Fließtext = der wörtliche Kandidat
+          // (== Segmenttext). Bleibt stabil, auch wenn der Nutzer den Aufgaben-
+          // text später umbenennt.
+          sourceText: candidate,
+          createdAt: now,
+          updatedAt: now,
+        ),
+      );
       if (res.isErr) {
-        vlog('[Pipeline] Aufgabe konnte nicht gespeichert werden: ${res.error}');
+        vlog(
+          '[Pipeline] Aufgabe konnte nicht gespeichert werden: ${res.error}',
+        );
       } else {
         vlog('[Pipeline] Aufgabe erkannt: "$candidate"');
       }
     }
 
     // Zeiten pro Stufe — zum Vergleichen (z.B. Transkribieren-Regression suchen).
-    vlog('[Pipeline] Zeit(ms): transkribieren=$msTranscribe · bereinigen=$msCleanup '
-        '· sortieren=$msClassify · zusammenfassen=$msSummary · titel=$msTitle '
-        '· GESAMT=${sw.elapsedMilliseconds}');
+    vlog(
+      '[Pipeline] Zeit(ms): transkribieren=$msTranscribe · bereinigen=$msCleanup '
+      '· sortieren=$msClassify · zusammenfassen=$msSummary · titel=$msTitle '
+      '· GESAMT=${sw.elapsedMilliseconds}',
+    );
 
     yield PipelineDone(recordingId);
   }
