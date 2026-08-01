@@ -38,7 +38,7 @@ class AppearanceScreen extends ConsumerWidget {
             // Theme-Kacheln (2 Spalten). childAspectRatio bewusst niedrig (=höhere
             // Zellen), damit Vorschau + Name + 2-zeilige Beschreibung sicher passen
             // (0.80 lief am schmalen Telefon knapp über — Test „appearance_test").
-            // TODO(phase2): bei sehr großer Systemschrift ggf. auf mainAxisExtent /
+            // TODO(phase3): bei sehr großer Systemschrift ggf. auf mainAxisExtent /
             //   intrinsische Höhe umstellen.
             GridView.count(
               crossAxisCount: 2,

@@ -272,6 +272,19 @@ laufen.
 - `syncProvider` in DI; Sync-Status-UI (verbunden/lädt/offline).
 - **Konfliktlösung:** `updated_at`-Last-Write-Wins pro Zeile als Start (PowerSync-Default-
   nah). Feinere Merge-Strategie (z. B. Statement-Ebene) nur falls nötig dokumentieren.
+- **Bestands-Migration Klartext→Chiffrat.** Neben den Inhaltsfeldern auch
+  `EncryptedJournalRepository.migrateCategoriesToCiphertext()` aufrufen — gebaut
+  und getestet im Change `kategorien-verschluesseln` (`.90`), **bewusst noch nicht
+  aufgerufen**, weil ohne freigeschalteten DEK nichts zu verschlüsseln ist. Sie ist
+  idempotent (Präfix-Prüfung) und arbeitet zeilenweise; ein Abbruch hinterlässt
+  einen gemischten Bestand, den das tolerante Lesen trägt.
+- **⚠️ Offene Reihenfolge-Frage (hier entscheiden, nicht überraschen lassen):**
+  Das Seeding der Default-Kategorien läuft im **Bootstrap**. Steht zu diesem
+  Zeitpunkt schon ein entsperrter DEK bereit? Wenn nein, gibt es zwei Wege —
+  (a) Seeding hinter das Entsperren legen, oder (b) vor dem Entsperren mit dem
+  Klartext-Repo seeden und direkt nach dem Unlock migrieren. Ohne bewusste
+  Entscheidung entstehen beim Erststart Klartext-Kategorien, die niemand mehr
+  anfasst. Siehe `openspec/changes/kategorien-verschluesseln/design.md`.
 
 ### AP-5 — Recovery- & Onboarding-UX
 - Erst-Setup: Passphrase anlegen → DEK erzeugen → beide Wrapper (passphrase + recovery) →

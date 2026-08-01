@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:disponere/core/secure_store.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:powersync/powersync.dart';
@@ -8,9 +8,7 @@ import 'package:powersync/powersync.dart';
 import 'schema.dart';
 
 const _keyAlias = 'disponere_db_key';
-const _storage = FlutterSecureStorage(
-  aOptions: AndroidOptions(encryptedSharedPreferences: true),
-);
+const _storage = kSecureStore;
 
 Future<PowerSyncDatabase> openEncryptedDatabase() async {
   final key = await _getOrCreateKey();

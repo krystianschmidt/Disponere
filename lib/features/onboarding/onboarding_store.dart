@@ -1,12 +1,10 @@
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:disponere/core/secure_store.dart';
 
 /// Merkt sich, ob die Einführung schon gesehen wurde (Erststart-Erkennung).
 /// Liegt im verschlüsselten Secure Storage — wie der DB-Schlüssel.
 class OnboardingStore {
   static const _key = 'onboarding_seen_v1';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = kSecureStore;
 
   Future<bool> seen() async {
     try {

@@ -24,7 +24,7 @@ class Statement {
   final String categoryId; // Single-label Phase 1; erweiterbar auf Join-Table Phase 2
   // Optionale Unterkategorie (Name, gehört zur Kategorie — z.B. „Arbeit › Hauptjob").
   // Nutzer-gesetzt (Detail-Picker / Home-Beschränkung). Auto-Zuordnung per 2.
-  // Classifier-Ebene bleibt TODO(phase2). null = keine Unterkategorie.
+  // Classifier-Ebene bleibt TODO(phase3). null = keine Unterkategorie.
   final String? subcategory;
   final double confidence; // Gap Top-1 zu Top-2; klein = unsicher
   final bool userConfirmed;

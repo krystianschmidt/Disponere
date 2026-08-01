@@ -1228,6 +1228,6 @@ class _SubcategoryPicker extends StatelessWidget {
 }
 
 // ── Category tags (distinct) ──────────────────────────────────────────────────
-// TODO(phase2): Tags als „Ober › Unter" zeigen, sobald Statements eine
+// TODO(phase3): Tags als „Ober › Unter" zeigen, sobald Statements eine
 //   Unterkategorie tragen (Mockup: „Arbeit › Hauptjob"). Aktuell nur Oberkategorie.
 

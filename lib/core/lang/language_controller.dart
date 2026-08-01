@@ -1,6 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:disponere/core/secure_store.dart';
 
 /// Die von der App unterstützten Sprachen. EINE Einstellung steuert App-UI
 /// (ARB/gen_l10n) UND Modelle/Pipeline (Whisper-Flag, Prompts, Füllwörter …).
@@ -25,9 +25,7 @@ const kLanguageNames = <String, String>{
 /// Muster wie [ThemeSettingsStore]/[OnboardingStore].
 class LanguageSettingsStore {
   static const _kLanguage = 'app_language_v1';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = kSecureStore;
 
   /// Gespeicherte Wahl; ohne gespeicherte Wahl die Gerätesprache, falls
   /// unterstützt, sonst Deutsch (Quellsprache der App).
@@ -55,9 +53,7 @@ class LanguageSettingsStore {
 /// Kategorien bleiben bei Sprachwechsel bewusst unangetastet (Nutzer-Daten).
 class SeedLanguageStore {
   static const _kSeedLang = 'categories_seed_lang_v1';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = kSecureStore;
 
   Future<String?> load() async {
     try {

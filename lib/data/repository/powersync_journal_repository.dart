@@ -105,10 +105,15 @@ class PowerSyncJournalRepository implements JournalRepository {
     final sql = 'SELECT r.*, '
         '(SELECT group_concat(DISTINCT s.category_id) FROM statements s '
         'WHERE s.recording_id = r.id) AS category_ids, '
-        // TODO(phase2): Unterkategorie-Namen werden per Komma zusammengefasst und
-        //   app-seitig an ',' gesplittet — ein Komma IM Namen bräche den Filter.
+        // TODO(bug): ERREICHBARER FEHLER, kein bloß aufgeschobener Ausbau —
+        //   Unterkategorie-Namen werden per Komma zusammengefasst und app-seitig
+        //   an ',' gesplittet. Nennt ein Nutzer eine Unterkategorie „Haus, Garten",
+        //   zerfällt sie hier in zwei falsche Einträge. Der Kategorie-Editor
+        //   verbietet das Komma NICHT.
         //   SQLite erlaubt bei group_concat(DISTINCT …) keinen eigenen Trenner;
-        //   Ausweg wäre ein Aggregat über eine Join-Query oder Komma-Verbot im Editor.
+        //   Auswege: Aggregat über eine Join-Query ODER Komma im Editor sperren
+        //   (Letzteres braucht eine l10n-Fehlermeldung → eigener Change, deshalb
+        //   im Aufräum-Schnitt `.89` bewusst NICHT mitgebaut).
         '(SELECT group_concat(DISTINCT s.subcategory) FROM statements s '
         'WHERE s.recording_id = r.id AND s.subcategory IS NOT NULL) AS subcats '
         'FROM recordings r$where ORDER BY r.created_at DESC';
@@ -237,11 +242,14 @@ class PowerSyncJournalRepository implements JournalRepository {
 
   @override
   Future<Result<void>> seedDefaultCategories(String userId,
-      {String language = 'de'}) async {
+      {String language = 'de', List<DefaultCategorySeed>? defaults}) async {
     try {
       // Defaults in der SEED-Sprache (Aufrufer übergibt die persistierte
       // Seed-Sprache — NIE die aktuelle Einstellung, s. Interface-Doku).
-      final defaults = defaultCategoriesFor(language);
+      // Übergibt der Aufrufer eine Liste, gilt DIESE: der E2EE-Decorator reicht
+      // hier bereits chiffrierte Namen durch (s. Interface-Doku). Die
+      // `description` ist auch dann Klartext — der Refresh unten vergleicht sie.
+      final cats = defaults ?? defaultCategoriesFor(language);
       // Nur beim ERSTEN Start seeden: sind schon Kategorien da, nichts anfassen —
       // sonst würde der Nutzer-Edit (Name/Farbe im Bearbeiten-Screen) bei jedem
       // Start überschrieben. Idempotent (2. Aufruf = No-op).
@@ -255,16 +263,16 @@ class PowerSyncJournalRepository implements JournalRepository {
         // Installationen nie (seed-once; Geräte-Befund 2026-07-06). Nutzer-Edits
         // (Name/Farbe) bleiben unangetastet; Zuordnung über die stabile
         // sort_order der Defaults (0..6); gelöschte Defaults bleiben gelöscht.
-        for (var i = 0; i < defaults.length; i++) {
+        for (var i = 0; i < cats.length; i++) {
           await _db.execute(
             'UPDATE categories SET description = ?, updated_at = ? '
             'WHERE user_id = ? AND sort_order = ? AND description != ?',
             [
-              defaults[i].description,
+              cats[i].description,
               DateTime.now().toIso8601String(),
               userId,
               i,
-              defaults[i].description,
+              cats[i].description,
             ],
           );
         }
@@ -275,8 +283,8 @@ class PowerSyncJournalRepository implements JournalRepository {
       // nächste Start „schon Kategorien da" (seed-once) und die restlichen
       // Kategorien würden NIE angelegt.
       await _db.writeTransaction((tx) async {
-        for (var i = 0; i < defaults.length; i++) {
-          final cat = defaults[i];
+        for (var i = 0; i < cats.length; i++) {
+          final cat = cats[i];
           await tx.execute(
             'INSERT OR REPLACE INTO categories '
             '(id, user_id, name, color_value, description, sort_order, subcategories, updated_at) '

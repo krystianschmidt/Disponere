@@ -16,11 +16,12 @@ import 'package:disponere/domain/services/journal_repository.dart';
 /// language, category_id/subcategory, confidence, order_index, Farben, sort_order)
 /// — die Sync-Rules brauchen sie und sie sind nicht inhaltstragend.
 ///
-/// Verschlüsselt: `recordings.rawTranscript/cleanedText/title/summary[].text`,
-/// `statements.text`, `tasks.text`. **Kategorien bleiben Klartext** (strukturelle
-/// App-Config; die `description` = Classifier-Prototyp, und `seedDefaultCategories`
-/// vergleicht `description` in SQL — Verschlüsselung bräche das. Ob die Kategorie-
-/// Verteilung selbst schützenswert ist, ist eine offene Entscheidung, Implementierung §11).
+/// Welche Felder Chiffrat sind und welche bewusst Klartext bleiben, führt **eine**
+/// Stelle: [docs/phase2/AP3-Backend-Plan.md § 1] („Die Zero-Knowledge-Grenze").
+/// Hier nur der Grundsatz: **inhaltstragender Text wird verschlüsselt** — inklusive
+/// `categories.name` und `categories.subcategories` (Gate S-2, geschlossen). Die
+/// Kategorie-`description` bleibt begründet Klartext; die Begründung steht am
+/// Kategorie-Abschnitt weiter unten und wird von einem Test wachgehalten.
 ///
 /// **Isoliert (noch nicht live):** Der Decorator wird in Phase 2 erst kurz vor dem
 /// Sync (AP-4) um das echte Repo gelegt + mit einem entsperrten [ContentCipher]
@@ -42,9 +43,24 @@ class EncryptedJournalRepository implements JournalRepository {
   String _enc(String plain) => '$_scheme${_cipher.encrypt(plain)}';
   String? _encN(String? plain) => plain == null ? null : _enc(plain);
 
-  String _dec(String value) => value.startsWith(_scheme)
-      ? _cipher.decrypt(value.substring(_scheme.length))
-      : value; // ohne Präfix: Alt-Klartext, unverändert durchreichen
+  String _dec(String value) {
+    if (!value.startsWith(_scheme)) {
+      return value; // ohne Präfix: Alt-Klartext, unverändert durchreichen
+    }
+    try {
+      return _cipher.decrypt(value.substring(_scheme.length));
+    } catch (_) {
+      // Das Präfix ist ein HEURISTIK, kein Beweis. Bei Transkripten ist ein
+      // Klartext, der zufällig mit `enc:v1:` beginnt, praktisch ausgeschlossen —
+      // ein KATEGORIE-NAME ist dagegen eine kurze, frei tippbare Zeichenkette:
+      // jemand kann „enc:v1:test" schlicht eintippen. Würde hier geworfen, wäre
+      // mit dieser einen Eingabe die ganze Kategorie-Liste unbenutzbar.
+      // Deshalb: Rohwert zurückgeben statt werfen — lieber ein seltsam
+      // aussehender Name als eine unlesbare App.
+      return value;
+    }
+  }
+
   String? _decN(String? value) => value == null ? null : _dec(value);
 
   // ── Inhalts-Transformationen je Entität ──────────────────────────────────
@@ -165,24 +181,112 @@ class EncryptedJournalRepository implements JournalRepository {
   Future<Result<void>> migrateLocalUserId({required String to}) =>
       _inner.migrateLocalUserId(to: to);
 
-  // ── Categories (Klartext, durchreichen) ──────────────────────────────────
-  @override
-  Future<Result<void>> saveCategory(Category category) =>
-      _inner.saveCategory(category);
+  // ── Categories ───────────────────────────────────────────────────────────
+  // Verschlüsselt: `name`, `subcategories` — das sind Nutzerdaten. Ein selbst
+  // benannter Bereich („Therapie", „Scheidung") ist oft aussagekräftiger als der
+  // Text darunter; ihn im Klartext zum Server zu schicken hätte das
+  // Kernversprechen an der sichtbarsten Stelle gebrochen (Gate S-2).
+  //
+  // KLARTEXT bleibt bewusst `description` — und zwar aus zwei Gründen, die beide
+  // gelten müssen:
+  //   1. Sie trägt KEINE Nutzerinformation. Sie ist entweder eine einkompilierte
+  //      Konstante aus `defaultCategoriesFor(...)` oder bei selbst angelegten
+  //      Kategorien leer; die UI bietet kein Eingabefeld dafür. Derselbe String
+  //      steht im herunterladbaren App-Binary — verschlüsseln schützt nichts.
+  //   2. `seedDefaultCategories` vergleicht sie in SQL
+  //      (`WHERE … AND description != ?`), um Classifier-Prototypen bei
+  //      Bestands-Installationen nachzuziehen. Chiffriert (Nonce pro Blob) wäre
+  //      der Vergleich IMMER wahr und der Refresh liefe bei jedem Start ins Leere.
+  // Punkt 1 ist eine Tatsache über die UI, keine Naturkonstante — deshalb hält
+  // ihn ein TEST wach: `test/features/category_description_riegel_test.dart`.
+  // Fällt der um, ist diese Entscheidung ungültig.
+  //
+  // `colorValue`/`sortOrder` sind Anzeige-Metadaten. Struktur-Metadaten (WIE VIELE
+  // Kategorien, Farbe, Reihenfolge) bleiben damit sichtbar — bewusste Grenze,
+  // siehe `docs/konzept/Sicherheits-Register.md`.
+  Category _encCat(Category c) => c.copyWith(
+        name: _enc(c.name),
+        subcategories: c.subcategories.map(_enc).toList(),
+      );
+  Category _decCat(Category c) => c.copyWith(
+        name: _dec(c.name),
+        subcategories: c.subcategories.map(_dec).toList(),
+      );
 
   @override
-  Future<Result<List<Category>>> getCategories({String? userId}) =>
-      _inner.getCategories(userId: userId);
+  Future<Result<void>> saveCategory(Category category) =>
+      _inner.saveCategory(_encCat(category));
+
+  @override
+  Future<Result<List<Category>>> getCategories({String? userId}) async {
+    final r = await _inner.getCategories(userId: userId);
+    return r.isErr ? r : Ok(r.value.map(_decCat).toList());
+  }
 
   @override
   Future<Result<void>> seedDefaultCategories(String userId,
-          {String language = 'de'}) =>
-      _inner.seedDefaultCategories(userId, language: language);
+      {String language = 'de', List<DefaultCategorySeed>? defaults}) {
+    // Der Katalog wird HIER gebildet und chiffriert, nicht unten: entstünden die
+    // Namen erst in der SQL-Implementierung, lägen sie unterhalb dieser Grenze
+    // und wären nie verschlüsselt worden. `description` bleibt unangetastet,
+    // damit der Prototyp-Refresh weiter vergleichen kann (s. oben).
+    final catalog = defaults ?? defaultCategoriesFor(language);
+    return _inner.seedDefaultCategories(
+      userId,
+      language: language,
+      defaults: [
+        for (final c in catalog)
+          (name: _enc(c.name), color: c.color, description: c.description),
+      ],
+    );
+  }
 
   @override
   Future<Result<void>> deleteCategory(String id,
           {required String reassignToId}) =>
       _inner.deleteCategory(id, reassignToId: reassignToId);
+
+  /// Überführt Bestands-Kategorien, die noch im Klartext liegen, in Chiffrat.
+  ///
+  /// **Wird hier NICHT aufgerufen.** Der Decorator ist noch nicht verdrahtet;
+  /// ohne freigeschalteten DEK gäbe es nichts zu verschlüsseln. AP-4 ruft diese
+  /// Methode gemeinsam mit der Bestands-Migration der Inhaltsfelder auf
+  /// (`TODO(ap4)`).
+  ///
+  /// **Idempotent** über das Schema-Präfix: bereits migrierte Zeilen werden
+  /// übersprungen, ein zweiter Lauf ist ein No-op und nichts wird doppelt
+  /// verschlüsselt.
+  ///
+  /// **Zeile für Zeile, kein Alles-oder-nichts.** Ein Abbruch hinterlässt einen
+  /// gemischten Bestand — genau den trägt das tolerante Lesen in [_dec], und der
+  /// nächste Lauf macht dort weiter, wo er aufhörte. Eine große Transaktion würde
+  /// bei vielen Kategorien nur die Abbruchwahrscheinlichkeit erhöhen, ohne einen
+  /// Zustand zu verhindern, den wir ohnehin lesen können.
+  Future<Result<int>> migrateCategoriesToCiphertext({String? userId}) async {
+    final read = await _inner.getCategories(userId: userId);
+    if (read.isErr) return Err(read.error);
+
+    var migrated = 0;
+    for (final raw in read.value) {
+      final needsName = !raw.name.startsWith(_scheme);
+      final needsSubs = raw.subcategories.any((s) => !s.startsWith(_scheme));
+      if (!needsName && !needsSubs) continue;
+
+      // Nur die noch unverschlüsselten Felder anfassen — sonst würde eine
+      // teilmigrierte Zeile beim zweiten Lauf doppelt chiffriert.
+      final next = raw.copyWith(
+        name: needsName ? _enc(raw.name) : raw.name,
+        subcategories: [
+          for (final s in raw.subcategories)
+            s.startsWith(_scheme) ? s : _enc(s),
+        ],
+      );
+      final w = await _inner.saveCategory(next);
+      if (w.isErr) return Err(w.error);
+      migrated++;
+    }
+    return Ok(migrated);
+  }
 
   // ── Tasks ────────────────────────────────────────────────────────────────
   @override

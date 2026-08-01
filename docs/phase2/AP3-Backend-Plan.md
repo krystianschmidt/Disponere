@@ -23,16 +23,32 @@ Zwei gekoppelte Geräte halten dieselben Einträge synchron über einen Server, 
 **nur Chiffrat + unkritische Metadaten** sieht. Der Betreiber (= du selbst) *kann*
 den Inhalt nicht lesen — der DEK erreicht den Server nie (E2EE aus AP-1/AP-2).
 
+> **Diese Liste ist die Einzelquelle.** Andere Dokumente (Übergabe, STATUS)
+> verweisen hierher, statt sie zu wiederholen — sie war schon einmal
+> auseinandergelaufen. Wer den `EncryptedJournalRepository`-Decorator ändert,
+> zieht sie **hier** nach.
+
 **Was der Server sieht:**
 - **Klartext-Metadaten:** `id`, `user_id`, `created_at`, `updated_at`, `status`,
   `language`, `title_confirmed`, `category_id`, `subcategory`, `confidence`,
   `order_index`, `done`, `color_value`, `sort_order` — die Sync-Rules/RLS brauchen sie.
 - **Chiffrat:** `recordings.raw_transcript/cleaned_text/title/summary`,
-  `statements.text`, `tasks.text/source_text` (aus dem AP-2-Decorator, Präfix `enc:v1:`).
-- **Kategorien Klartext** (Name/Beschreibung/Unterkategorien) — bewusste AP-2-Grenze
-  (kollidiert sonst mit `seedDefaultCategories`-SQL). **Exposure:** auf dem eigenen
-  Server liegen Kategorie-Namen im Klartext. Akzeptiert für Phase 2; Verschlüsseln
-  der Kategorien ist eine offene Entscheidung (§6, Implementierung §11).
+  `statements.text`, `tasks.text/source_text` **und `categories.name` +
+  `categories.subcategories`** (aus dem AP-2-Decorator, Präfix `enc:v1:`).
+- **`categories.description` bleibt Klartext** — und das ist kein Kompromiss,
+  sondern das Ergebnis der S-2-Prüfung: die Beschreibung ist der
+  Classifier-Prototyp und trägt **keine Nutzerinformation**. Sie stammt aus dem
+  einkompilierten Default-Katalog oder ist bei selbst angelegten Kategorien leer
+  (die UI bietet kein Eingabefeld). Derselbe String steht im herunterladbaren
+  App-Binary — verschlüsseln schützt nichts. Zugleich vergleicht der
+  Prototyp-Refresh sie in SQL (`WHERE … AND description != ?`), was mit Chiffrat
+  bräche. Ein Test hält die Voraussetzung wach
+  (`test/features/category_description_riegel_test.dart`); fällt er, ist die
+  Entscheidung neu zu treffen.
+- **Bleibende Grenze:** Struktur-Metadaten sind sichtbar — **wie viele**
+  Kategorien und Unterkategorien es gibt, samt Farbe und Reihenfolge. Inhalt ist
+  geschützt, Struktur nicht. Das zu verbergen wäre ein Datenmodell-Umbau; siehe
+  [Sicherheits-Register](../konzept/Sicherheits-Register.md).
 - **Audio wird NICHT gesynct** — `audio_path` ist ein lokaler Pfad, geräte-spezifisch;
   Audiodateien bleiben lokal. Nur Transkript/Cleanup/Summary (verschlüsselt) syncen.
 

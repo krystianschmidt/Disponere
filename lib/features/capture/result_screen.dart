@@ -141,7 +141,7 @@ class _ResultScreenState extends ConsumerState<ResultScreen> {
                         letterSpacing: -0.1,
                         color: context.colors.text3)),
               ],
-              // TODO(phase2): Bei Beschränkung auf eine Unterkategorie hier „› Sub"
+              // TODO(phase3): Bei Beschränkung auf eine Unterkategorie hier „› Sub"
               //   mit anzeigen (restrictSubcategory bis hierher durchreichen — der
               //   Eintrag ist bereits korrekt getaggt, rein kosmetisch).
               if (widget.restrictCategory case final r?) ...[
@@ -319,7 +319,7 @@ class _CategoryRow extends StatelessWidget {
             // In Phase 1 werden Kategorien nicht dynamisch angelegt → jede hier
             // wurde dem Eintrag ZUGEORDNET (nie „neu angelegt"). Badge zeigt das
             // ehrlich als „hinzugefügt".
-            // TODO(phase2): echtes NEU vs. HINZUGEFÜGT — markieren, welche
+            // TODO(phase3): echtes NEU vs. HINZUGEFÜGT — markieren, welche
             //   Kategorie durch DIESE Aufnahme erstmals entstanden ist (Mockup: „NEU").
             return _CategoryChip(
                 label: cat.name,

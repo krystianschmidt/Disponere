@@ -6,13 +6,18 @@
 > Phase 0/1 → [phase1/Verlauf_Phase1.md](phase1/Verlauf_Phase1.md),
 > Phase 2 → [phase2/Verlauf_Phase2.md](phase2/Verlauf_Phase2.md).
 
-**Letztes Update:** 2026-07-24 · **Phase 1 ✅ abgenommen** · **Phase 2 läuft**
-**Build:** `2026-07-24.88` · **400 Host-Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Letztes Update:** 2026-07-28 · **Phase 1 ✅ abgenommen** · **Phase 2 läuft**
+**Build:** `2026-07-28.90` · **410 Host-Tests grün** (+4 Crypto Host-skip) · `flutter analyze` sauber · Gold 63/65 · Neutral 29/29
+**Neu: die Test-Latte ist jetzt auch *stabil*.** `recovery_test` fiel im Gesamtlauf in
+~40 % der Fälle um (vorbestehend, isoliert nie reproduzierbar) — Ursache war ein
+fire-and-forget-Job, der seinen Container überlebte. Behoben, 8/8 Läufe grün.
+**Geräte-Verifikation `.89`/`.90` steht aus** — und braucht eine **Neuinstallation** (s. unten).
 
-> ⚠️ **Offen (vor Store-Build zwingend):** Geräte-Builds laufen mit
-> `--dart-define=DISPONERE_VERBOSE=true` → `vlog` schreibt Roh-Transkripte/Titel
-> im Klartext ins Android-Log. Bewusst noch an für Geräte-Diagnose; muss vor dem
-> Store raus (`TODO(phase3)` in [diagnostics.dart](../lib/core/diagnostics.dart)).
+> 🔐 **Bewusste Abweichungen vom „nur als Chiffrat"-Versprechen** stehen mit
+> Risiko, Entscheidung und Fälligkeits-Gate im
+> [Sicherheits-Register](konzept/Sicherheits-Register.md) — nicht hier.
+> Offen: S-3/S-4/S-5 vor Store; S-1 und S-6 dauerhaft akzeptiert.
+> **Geschlossen:** S-0 (Auto-Backup, `.89`) · S-2 (Kategorie-Namen, `.90`).
 
 ---
 
@@ -90,25 +95,56 @@ Stelle, Sperrwörter einmal pro Build statt pro Zeigerbewegung; **drei Randfall-
 gefunden und behoben (Geister-Kategorie nach Textänderung, Lösch-Modus blieb bei
 Pinsel/„+ Kategorie“/Tab-Wechsel hängen).
 
+**Sauberer Schnitt `.89`** (OpenSpec-Change `sauberer-schnitt-phase2`) — der Cut vor
+AP-4. **Sicherheitslücke geschlossen:** `android:allowBackup` stand auf dem
+Android-Default `true`, Auto-Backup hätte SQLCipher-DB, Schlüsselspeicher **mit dem
+DB-Schlüssel** und die Klartext-WAVs gemeinsam in ein Google-Konto gesichert — jetzt
+`allowBackup="false"` + beide Regel-Dateien (inkl. `device-transfer`), abgesichert
+per CI-Schritt. Diagnose-Logging vom Standard-Build entkoppelt, Verbose-Builds sind
+in der App sichtbar. Neu: [Sicherheits-Register](konzept/Sicherheits-Register.md).
+**Aufgeräumt:** Build-Tag-Historie aus dem Quelltext (43 KB → 5,2 KB; `.67`–`.72`
+und `.79` fehlten im Verlauf **komplett** und wurden vorher nachgetragen), drei
+falsche Code-Kommentare, 6 Kopien der Secure-Storage-Konfiguration → eine Stelle,
+alle 16 `TODO(phase2)` gesichtet (15× → `phase3`, 1× als **erreichbarer Fehler**
+markiert: Komma im Unterkategorie-Namen zerlegt den `group_concat`-Filter).
+**Arbeitskonzept:** `.claude/`/`openspec/` versionierbar, `openspec/config.yaml`
+gefüllt, Abgrenzung `docs/` ↔ OpenSpec und das „grün"-Gate in `CLAUDE.md`.
+
+**Gate S-2 geschlossen `.90`** (Change `kategorien-verschluesseln`):
+`categories.name` + `.subcategories` sind jetzt Chiffrat — der letzte Klartext
+neben den verschlüsselten Notizen. Der Befund dahinter drehte die Aufgabe um: die
+alte Begründung („kollidiert mit dem Seed-SQL") betraf das **falsche Feld** —
+`description` ist Konstante oder leer, trägt also keine Nutzerinformation, und nur
+sie wird in SQL verglichen. Also das Richtige verschlüsselt, statt die Kollision zu
+umgehen. **Noch nicht live** (wirksam mit AP-4, das auch die Migration aufruft).
+
 ## Nächster Schritt
 
 Phase-2-Kern läuft. **AP-3 Backend geplant + Bundle gebaut** (`self-host/`: Docker,
 Postgres+GoTrue+PostgREST+PowerSync, EU, Magic-Link) — [AP3-Backend-Plan.md](phase2/AP3-Backend-Plan.md).
-**Als Nächstes:** Nutzer provisioniert die EU-Infra, dann **AP-4** (`connect()` +
-E2EE-Decorator live schalten + Bestands-Migration Klartext→Chiffrat). Danach AP-5
-(Recovery/Unlock-UX), AP-6 (QR-Kopplung). Reihenfolge & Details:
-[phase2/Uebergabe_Phase2.md](phase2/Uebergabe_Phase2.md).
+
+**AP-4 ist nur noch durch die fehlende EU-Infra blockiert** (Nutzer-Aufgabe).
+Das zweite Gate ist gefallen: **S-2 ✅ geschlossen** (`.90`) — `categories.name`
+und `.subcategories` werden verschlüsselt, `description` bleibt begründet Klartext
+(sie ist Konstante oder leer, trägt also keine Nutzerinformation). Die
+Bestands-Migration ist gebaut und wartet auf AP-4.
+
+Danach **AP-4** (`connect()` + E2EE-Decorator live + Bestands-Migration
+Klartext→Chiffrat), dann AP-5 (Recovery/Unlock-UX), AP-6 (QR-Kopplung).
+Reihenfolge & Details: [phase2/Uebergabe_Phase2.md](phase2/Uebergabe_Phase2.md).
 
 ## Bekannte offene Punkte
 
-- **Verbose-Logging** in Geräte-Builds (s. Warnung oben) — vor Store raus.
+- **Sicherheits-Gates S-3…S-5** offen — Einzelheiten im
+  [Sicherheits-Register](konzept/Sicherheits-Register.md), hier nicht wiederholt.
 - **Native Klassifikations-Prototypen für eigene/umbenannte Kategorien +
   Unterkategorie-Auto-Zuordnung** (Phase 3) — Backlog in
   [Mehrsprachigkeit_Plan.md § Backlog](phase2/Mehrsprachigkeit_Plan.md).
 - **Feinkalibrierung der Klassifikation je Sprache** (int8-Drift, Gold-Set) — Phase 3.
-- **AP-4 noch nicht live** (Sync/E2EE-Flip + Migration).
-- **Geräte-Test** der jüngsten Builds (`.76`–`.80`, Aufgaben-Feature + Bugfixes)
-  steht aus — die Gesten (zusammenhängendes Pinseln, ✕-Sprechblase, Raustippen)
-  sind nur am Gerät abschließend zu beurteilen.
+- **AP-4 noch nicht live** (Sync/E2EE-Flip + Migration) — wartet nur noch auf die Infra.
+- **Geräte-Test** der Builds `.76`–`.89` steht aus: die Aufgaben-Gesten
+  (zusammenhängendes Pinseln, ✕-Sprechblase, Raustippen) sind nur am Gerät
+  abschließend zu beurteilen — und `.89` braucht eine **Neuinstallation**, um den
+  Backup-Ausschluss (S-0) zu verifizieren.
 - Cleanup-Qualität ohne Auto-Test (flutter_gemma läuft nicht im Harness) — via
   `scratchpad/`-Proxies + `adb logcat`.

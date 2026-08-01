@@ -103,7 +103,7 @@ Mehrere Runden, bewusst variiert:
 - **Classifier-Feintuning**: falls Trefferquote/Fehlklassifikationen nicht passen → Neutral-Prototyp erweitern bzw. Auffang-Prototyp „Alltag" entschärfen und/oder Marge (`kNeutralMargin`, aktuell 0.004; Finanzen-eigene `kFinanzenNeutralMargin` 0.009) am Gold-Set nachziehen. **Immer am Gold-Set messen, nicht nach Gefühl.** **Prototypen NICHT „boosten"** (mehr Sätze in eine `description`) — das macht die Kategorie zum globalen Attraktor und kippt am Gerät fremde Grenzfälle (Weg-2-Debakel, zurückgenommen). Sicherer Hebel = **per-Kategorie-Neutral-Marge**. Siehe [../phase2/Uebergabe_Phase2.md](../phase2/Uebergabe_Phase2.md) → „Geräte-Drift".
 - **Live-Transkript**: **auf Phase 2 verschoben** (2026-07-04) — kein Phase-1-Abnahmekriterium mehr. Der Platzhalter „Hört zu …" ist okay; die maßgebliche `raw_transcript` beim Stopp funktioniert. (Die Aufnahme-Wellenform reagiert bereits auf den Mikrofon-Pegel, Pause/Fortsetzen geht.)
 - **Transkription auf Main-Isolate**: UI hängt während des Whisper-Decodings → später in ein Isolate/`compute`.
-- **Diagnose-Logs**: geben Nutzerinhalt aus (per `kVerboseLog` gegatet, Default an fürs Testen). Für einen Produktions-Build: `--dart-define=DISPONERE_VERBOSE=false`.
+- **Diagnose-Logs**: geben Nutzerinhalt aus (per `kVerboseLog` gegatet). Der Default ist **aus**; ein Diagnose-Build braucht `--dart-define=DISPONERE_VERBOSE=true` und weist auf der Startseite sichtbar darauf hin. Register: [../konzept/Sicherheits-Register.md](../konzept/Sicherheits-Register.md).
 
 ## 5. Sign-off — ✅ ABGENOMMEN 2026-07-08
 

@@ -18,10 +18,25 @@
          Permission — für Sideload/Test unkritisch, vor einem Store-Release
          bewerten (TODO(phase3)). -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- KEIN Cloud-Backup, KEIN Geräte-Transfer. Androids Auto-Backup sichert
+         standardmäßig `shared_prefs` UND die App-Verzeichnisse — das wären hier
+         die SQLCipher-Datenbank (Chiffrat), der Schlüsselspeicher
+         (EncryptedSharedPreferences, enthält den DB-Schlüssel) und die durablen
+         Klartext-WAVs unter `pending_audio`. Schlüssel und Schloss lägen damit
+         gemeinsam in einem Google-Konto und die gesamte At-rest-Verschlüsselung
+         wäre gegen genau den Angreifer wirkungslos, für den sie gebaut ist.
+         `allowBackup="false"` ist der Riegel; die beiden Regel-Dateien sind der
+         zweite Gurt, falls eine künftige Android-Version den Default anders
+         auslegt. Siehe docs/konzept/Sicherheits-Register.md.
+         KONSEQUENZ (bewusst): ohne Backup und ohne Sync ist eine Deinstallation
+         endgültig. Die Antwort darauf ist AP-4/AP-5, nicht das Cloud-Backup. -->
     <application
         android:label="Disponere"
         android:name="${applicationName}"
-        android:icon="@mipmap/ic_launcher">
+        android:icon="@mipmap/ic_launcher"
+        android:allowBackup="false"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <activity
             android:name=".MainActivity"
             android:exported="true"

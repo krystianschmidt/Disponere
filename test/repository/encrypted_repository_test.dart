@@ -5,10 +5,11 @@
 // - Lesen entschlüsselt zurück (Round-trip),
 // - Metadaten (user_id-Filter, category_id-Aggregation) bleiben unberührt/nutzbar,
 // - Alt-Klartext (ohne Schema-Präfix) wird tolerant durchgereicht (Migrationspfad),
-// - Kategorien bleiben Klartext.
+// - Kategorien: name + subcategories verschlüsselt, description bewusst Klartext (S-2).
 
 import 'package:disponere/core/result.dart';
 import 'package:disponere/data/repository/encrypted_journal_repository.dart';
+import 'package:disponere/domain/models/category.dart';
 import 'package:disponere/domain/models/processing_status.dart';
 import 'package:disponere/domain/models/recording.dart';
 import 'package:disponere/domain/models/statement.dart';
@@ -57,10 +58,14 @@ Statement _stmt(String id, String recId,
 void main() {
   late InMemoryJournalRepository inner;
   late EncryptedJournalRepository repo;
+  // Derselbe Cipher, den das Repo benutzt — nötig, um einen teilmigrierten
+  // Bestand realistisch nachzustellen.
+  late FakeContentCipher cipher;
 
   setUp(() {
     inner = InMemoryJournalRepository();
-    repo = EncryptedJournalRepository(inner, FakeContentCipher());
+    cipher = FakeContentCipher();
+    repo = EncryptedJournalRepository(inner, cipher);
   });
   tearDown(() => inner.dispose());
 
@@ -195,11 +200,173 @@ void main() {
     expect(readTask.single.categoryId, 'c2');
   });
 
-  test('Kategorien bleiben Klartext (durchgereicht)', () async {
+  // ── Kategorien (Gate S-2) ──────────────────────────────────────────────────
+  // Bis `.89` stand hier „Kategorien bleiben Klartext". Der Test prüfte das
+  // allerdings NIE: seine At-rest-Zusicherung war `expect(..., completes)` —
+  // wahr, solange der Aufruf überhaupt zurückkehrt. Er wäre auch grün geblieben,
+  // nachdem die Verschlüsselung eingebaut war. Die Tests unten prüfen jetzt das
+  // innere Repo direkt, also den Zustand, den ein Server tatsächlich sähe.
+
+  test('Kategorie: name + subcategories at-rest verschlüsselt, description NICHT',
+      () async {
+    await repo.saveCategory(Category(
+      id: 'k1', userId: 'u1', name: 'Therapie', colorValue: 0xFF00FF00,
+      description: '', sortOrder: 9, subcategories: const ['Sitzungen'],
+    ));
+
+    final stored = (await inner.getCategories(userId: 'u1')).value.single;
+    expect(stored.name, startsWith(_scheme));
+    expect(stored.name, isNot(contains('Therapie')));
+    expect(stored.subcategories.single, startsWith(_scheme));
+    expect(stored.subcategories.single, isNot(contains('Sitzungen')));
+    // Anzeige-/Config-Metadaten bleiben unangetastet.
+    expect(stored.colorValue, 0xFF00FF00);
+    expect(stored.sortOrder, 9);
+    expect(stored.description, '');
+  });
+
+  test('Kategorie: Round-trip liefert Klartext zurück', () async {
+    await repo.saveCategory(Category(
+      id: 'k1', userId: 'u1', name: 'Scheidung', colorValue: 1,
+      description: '', sortOrder: 0, subcategories: const ['Anwalt', 'Termine'],
+    ));
+
+    final read = (await repo.getCategories(userId: 'u1')).value.single;
+    expect(read.name, 'Scheidung');
+    expect(read.subcategories, ['Anwalt', 'Termine']);
+  });
+
+  test('gleiche Namen → VERSCHIEDENES Chiffrat (frische Nonce), beide lesbar',
+      () async {
+    await repo.saveCategory(Category(
+      id: 'k1', userId: 'u1', name: 'Gesundheit', colorValue: 1,
+      description: '', sortOrder: 0,
+    ));
+    await repo.saveCategory(Category(
+      id: 'k2', userId: 'u1', name: 'Gesundheit', colorValue: 2,
+      description: '', sortOrder: 1,
+    ));
+
+    final stored = (await inner.getCategories(userId: 'u1')).value;
+    // Deterministische Chiffrierung würde hier Gleichheit verraten („diese beiden
+    // heißen gleich") — genau das soll nicht passieren.
+    expect(stored[0].name, isNot(stored[1].name));
+
+    final read = (await repo.getCategories(userId: 'u1')).value;
+    expect(read.map((c) => c.name), ['Gesundheit', 'Gesundheit']);
+  });
+
+  test('Seeding schreibt Namen als Chiffrat, description bleibt lesbar', () async {
     await repo.seedDefaultCategories('u1');
-    final cats = (await repo.getCategories(userId: 'u1')).value;
-    expect(cats.any((c) => c.name == 'Arbeit'), isTrue);
-    // Auch at rest unverschlüsselt.
-    expect(inner.getCategories(userId: 'u1'), completes);
+
+    final stored = (await inner.getCategories(userId: 'u1')).value;
+    expect(stored, isNotEmpty);
+    for (final c in stored) {
+      expect(c.name, startsWith(_scheme),
+          reason: 'Default-Namen dürfen nicht unterhalb der Grenze entstehen');
+    }
+    expect(stored.any((c) => c.name.contains('Arbeit')), isFalse);
+    // Der Classifier-Prototyp bleibt Klartext — sonst bräche der Refresh-Vergleich.
+    expect(stored.first.description, isNotEmpty);
+    expect(stored.first.description, isNot(startsWith(_scheme)));
+
+    // Und von außen liest es sich normal.
+    final read = (await repo.getCategories(userId: 'u1')).value;
+    expect(read.any((c) => c.name == 'Arbeit'), isTrue);
+  });
+
+  test('Seeding bleibt seed-once und idempotent (durch den Decorator)', () async {
+    await repo.seedDefaultCategories('u1');
+    final afterFirst = (await repo.getCategories(userId: 'u1')).value;
+
+    // Nutzer benennt um …
+    final arbeit = afterFirst.firstWhere((c) => c.name == 'Arbeit');
+    await repo.saveCategory(arbeit.copyWith(name: 'Job'));
+
+    // … zweiter Start darf weder doppeln noch überschreiben.
+    await repo.seedDefaultCategories('u1');
+    final afterSecond = (await repo.getCategories(userId: 'u1')).value;
+
+    expect(afterSecond.length, afterFirst.length);
+    expect(afterSecond.any((c) => c.name == 'Job'), isTrue);
+    expect(afterSecond.any((c) => c.name == 'Arbeit'), isFalse);
+  });
+
+  test('Alt-Klartext-Kategorie wird tolerant gelesen (Bestand ohne Präfix)',
+      () async {
+    // Direkt ins innere Repo = wie eine Zeile von vor der Umstellung.
+    await inner.saveCategory(Category(
+      id: 'alt', userId: 'u1', name: 'Finanzen', colorValue: 1,
+      description: '', sortOrder: 0, subcategories: const ['Miete'],
+    ));
+
+    final read = (await repo.getCategories(userId: 'u1')).value.single;
+    expect(read.name, 'Finanzen');
+    expect(read.subcategories, ['Miete']);
+  });
+
+  test('Name, der wörtlich mit `enc:v1:` beginnt, macht die Liste nicht kaputt',
+      () async {
+    // Ein Kategorie-Name ist frei tippbar — das Präfix ist eine Heuristik, kein
+    // Beweis. Ohne Rückfall auf den Rohwert wäre die Liste hier unlesbar.
+    await inner.saveCategory(Category(
+      id: 'boes', userId: 'u1', name: '${_scheme}kein-echtes-chiffrat',
+      colorValue: 1, description: '', sortOrder: 0,
+    ));
+
+    final res = await repo.getCategories(userId: 'u1');
+    expect(res.isOk, isTrue);
+    expect(res.value.single.name, '${_scheme}kein-echtes-chiffrat');
+  });
+
+  test('Migration: Bestand → Chiffrat, Werte gleich, zweiter Lauf ist No-op',
+      () async {
+    await inner.saveCategory(Category(
+      id: 'a', userId: 'u1', name: 'Therapie', colorValue: 1,
+      description: 'proto', sortOrder: 0, subcategories: const ['Sitzungen'],
+    ));
+    await inner.saveCategory(Category(
+      id: 'b', userId: 'u1', name: 'Alltag', colorValue: 2,
+      description: '', sortOrder: 1,
+    ));
+
+    final first = await repo.migrateCategoriesToCiphertext(userId: 'u1');
+    expect(first.value, 2);
+
+    final stored = (await inner.getCategories(userId: 'u1')).value;
+    for (final c in stored) {
+      expect(c.name, startsWith(_scheme));
+    }
+    expect(stored.firstWhere((c) => c.id == 'a').subcategories.single,
+        startsWith(_scheme));
+    // description war und bleibt Klartext.
+    expect(stored.firstWhere((c) => c.id == 'a').description, 'proto');
+
+    // Klartext-Sicht unverändert.
+    final read = (await repo.getCategories(userId: 'u1')).value;
+    expect(read.map((c) => c.name).toSet(), {'Therapie', 'Alltag'});
+
+    // Zweiter Lauf: nichts mehr zu tun, nichts doppelt verschlüsselt.
+    final second = await repo.migrateCategoriesToCiphertext(userId: 'u1');
+    expect(second.value, 0);
+    final again = (await repo.getCategories(userId: 'u1')).value;
+    expect(again.map((c) => c.name).toSet(), {'Therapie', 'Alltag'});
+  });
+
+  test('Migration: teilmigrierte Zeile wird nicht doppelt verschlüsselt',
+      () async {
+    // Abbruch mitten in der Migration: Name schon chiffriert, Unterkategorie nicht.
+    await inner.saveCategory(Category(
+      id: 'halb', userId: 'u1', name: '$_scheme${cipher.encrypt('Therapie')}',
+      colorValue: 1, description: '', sortOrder: 0,
+      subcategories: const ['Sitzungen'],
+    ));
+
+    final res = await repo.migrateCategoriesToCiphertext(userId: 'u1');
+    expect(res.value, 1);
+
+    final read = (await repo.getCategories(userId: 'u1')).value.single;
+    expect(read.name, 'Therapie', reason: 'nicht doppelt chiffriert');
+    expect(read.subcategories, ['Sitzungen']);
   });
 }

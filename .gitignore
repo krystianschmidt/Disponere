@@ -5,6 +5,13 @@
 *.swp
 .DS_Store
 
+# Arbeitskonzept (.claude/, openspec/) ist bewusst VERSIONIERT — die Regeln, nach
+# denen hier gearbeitet wird, gehören ins Repo und nicht auf eine einzelne
+# Maschine. Ausgenommen bleibt nur, was maschinen-/personenspezifisch ist oder
+# Geheimnisse tragen kann:
+.claude/settings.local.json
+.claude/scheduled_tasks.lock
+
 # PC-Test-Werkzeuge (scratchpad): heruntergeladene Modelle + Python-Cache
 scratchpad/models/
 scratchpad/__pycache__/

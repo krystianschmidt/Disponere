@@ -293,7 +293,7 @@ class JournalPipeline {
 
     // Bei „auf Unterkategorie beschränken" (nur mit Kategorie-Beschränkung
     // gültig) bekommen die zugeordneten Statements diese Unterkategorie gesetzt.
-    // Ohne Beschränkung bleibt sie null — Auto-Zuordnung ist TODO(phase2).
+    // Ohne Beschränkung bleibt sie null — Auto-Zuordnung ist TODO(phase3).
     final forcedSub = restrictedId != null ? restrictSubcategory : null;
 
     vlog('[Pipeline] raw: $rawTranscript');
@@ -354,7 +354,7 @@ class JournalPipeline {
     // Treffer stark genug ist (assign); neutrale Sätze bleiben ohne Kategorie.
     // Unterkategorie: bei „auf Unterkategorie beschränken" wird sie hier gesetzt
     // (forcedSub); die AUTOMATISCHE Zuordnung pro Satz (2. Classifier-Ebene über
-    // Category.subcategories) bleibt TODO(phase2) — device-seitig zu tunen.
+    // Category.subcategories) bleibt TODO(phase3) — device-seitig zu tunen.
     final kept = <Statement>[];
     // Bestes NICHT eingeordnetes Segment (größter Vorsprung gegenüber Neutral) —
     // nur relevant, wenn beschränkt: Fällt alles durch die Marge, wird trotzdem

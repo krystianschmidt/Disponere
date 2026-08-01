@@ -293,27 +293,29 @@ class InMemoryJournalRepository implements JournalRepository {
 
   @override
   Future<Result<void>> seedDefaultCategories(String userId,
-      {String language = 'de'}) async {
-    final defaults = defaultCategoriesFor(language);
+      {String language = 'de', List<DefaultCategorySeed>? defaults}) async {
+    // Übergebene Liste hat Vorrang: der E2EE-Decorator reicht hier bereits
+    // chiffrierte Namen durch (s. Interface-Doku). description bleibt Klartext.
+    final cats = defaults ?? defaultCategoriesFor(language);
     // Seed-once (wie das echte Repo): schon Kategorien da → nur die
     // Beschreibungen (Classifier-Prototypen = App-Config, im UI nicht
     // editierbar) auf den aktuellen Code-Stand ziehen; Name/Farbe (Nutzer-
     // Edits) bleiben. Zuordnung über sort_order — wie PowersyncJournalRepository.
     if (_categories.values.any((c) => c.userId == userId)) {
-      for (var i = 0; i < defaults.length; i++) {
+      for (var i = 0; i < cats.length; i++) {
         final match = _categories.values
             .where((c) => c.userId == userId && c.sortOrder == i)
             .firstOrNull;
-        if (match != null && match.description != defaults[i].description) {
+        if (match != null && match.description != cats[i].description) {
           _categories[match.id] =
-              match.copyWith(description: defaults[i].description);
+              match.copyWith(description: cats[i].description);
         }
       }
       _changes.add(null);
       return const Ok(null);
     }
-    for (var i = 0; i < defaults.length; i++) {
-      final cat = defaults[i];
+    for (var i = 0; i < cats.length; i++) {
+      final cat = cats[i];
       final id = 'seed-$userId-$i';
       _categories[id] = Category(
         id: id,

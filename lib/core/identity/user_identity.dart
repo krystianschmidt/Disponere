@@ -1,5 +1,5 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:disponere/core/secure_store.dart';
 import 'package:uuid/uuid.dart';
 
 /// Die Phase-1-Platzhalter-User-ID. Alle Entitäten (categories/recordings/
@@ -23,9 +23,7 @@ const kLegacyLocalUserId = 'local';
 /// eines Nutzers dieselben Zeilen ziehen.
 class UserIdentityStore {
   static const _kUserId = 'disponere_user_id_v1';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = kSecureStore;
   static const _uuid = Uuid();
 
   /// Liest die gespeicherte User-ID oder erzeugt sie beim ersten Aufruf.

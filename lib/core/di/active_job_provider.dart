@@ -416,6 +416,10 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     // bevor die schwere Transkription den Thread belastet — sonst ruckelt der
     // Wechsel. (Bei aus der Queue nachrückenden Jobs harmlos.)
     await Future<void>.delayed(const Duration(milliseconds: 400));
+    // `_run` ist fire-and-forget (unawaited) und überlebt damit potenziell den
+    // Notifier: wird der Container während dieser 400 ms entsorgt, wirft jeder
+    // Zugriff auf `state`. Nach JEDEM await also erst prüfen, ob wir noch leben.
+    if (!mounted) return;
     var job = _byId(id);
     if (job == null) {
       _startNextIfIdle();
@@ -425,6 +429,7 @@ class ActiveJobController extends StateNotifier<List<ActiveJob>> {
     final repo = _ref.read(repositoryProvider);
     final userId = _ref.read(currentUserIdProvider);
     final catsResult = await repo.getCategories(userId: userId);
+    if (!mounted) return;
     final categories = catsResult.isErr ? const <Category>[] : catsResult.value;
     job = _byId(id);
     if (job == null) {

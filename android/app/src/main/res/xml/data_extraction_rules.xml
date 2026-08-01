@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Regeln für Android 12+ (`android:dataExtractionRules`). Zwei getrennte Pfade,
+  die BEIDE geschlossen sein müssen:
+
+    <cloud-backup>    Auto-Backup in ein Google-Konto
+    <device-transfer> direkte Übertragung auf ein neues Gerät
+
+  Der zweite wird gern übersehen: er läuft ohne Cloud und ist deshalb kein
+  Ersatz-, sondern ein eigener Abflussweg.
+
+  Wie backup_rules.xml ist das der zweite Gurt hinter
+  `android:allowBackup="false"`. Siehe docs/konzept/Sicherheits-Register.md.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="file" />
+        <exclude domain="external" />
+        <exclude domain="root" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="database" />
+        <exclude domain="sharedpref" />
+        <exclude domain="file" />
+        <exclude domain="external" />
+        <exclude domain="root" />
+    </device-transfer>
+</data-extraction-rules>

@@ -45,7 +45,7 @@ class _DisponereAppState extends ConsumerState<DisponereApp>
     WidgetsBinding.instance.addObserver(this);
     // Auto-Theme „Tagesverlauf" hängt an der Uhrzeit → periodisch neu auflösen,
     // damit der Wechsel Tag/Nacht ohne Neustart greift.
-    // TODO(phase2): exakt auf die 7-/19-Uhr-Grenze legen statt fixem Intervall.
+    // TODO(phase3): exakt auf die 7-/19-Uhr-Grenze legen statt fixem Intervall.
     _clock = Timer.periodic(const Duration(minutes: 10), (_) {
       if (mounted) setState(() {});
     });

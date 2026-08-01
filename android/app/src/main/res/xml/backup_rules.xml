@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Auto-Backup-Regeln für Android 11 und älter (`android:fullBackupContent`).
+
+  Wirksam ist bereits `android:allowBackup="false"` im Manifest — dann läuft gar
+  kein Backup. Diese Datei ist der zweite Gurt: sollte der Riegel je versehentlich
+  fallen (oder eine Android-Version ihn anders auslegen), schließt sie die
+  sensiblen Pfade trotzdem aus.
+
+  Ausgeschlossen wird ALLES, nicht einzelne Pfade — bei einer App, deren Daten
+  ausschließlich aus Notiz-Inhalten, deren Schlüsseln und Roh-Audio bestehen, gibt
+  es nichts, das sichernswert und zugleich unkritisch wäre.
+
+  Siehe docs/konzept/Sicherheits-Register.md.
+-->
+<full-backup-content>
+    <!-- SQLCipher-Datenbank (Chiffrat) -->
+    <exclude domain="database" />
+    <!-- Schlüsselspeicher: flutter_secure_storage nutzt auf Android
+         EncryptedSharedPreferences — hier liegt der DB-Schlüssel. -->
+    <exclude domain="sharedpref" />
+    <!-- application-support/pending_audio: durable Klartext-WAV bis zur
+         Transkription (dokumentierte Ausnahme im Sicherheits-Register). -->
+    <exclude domain="file" />
+    <exclude domain="external" />
+    <exclude domain="root" />
+</full-backup-content>

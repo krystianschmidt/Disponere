@@ -1,11 +1,130 @@
-# Phase 2 — Arbeitsprotokoll (Snapshot bis 2026-07-24)
+# Phase 2 — Arbeitsprotokoll
 
 > Ausgelagert aus [../STATUS.md](../STATUS.md), damit der lebende Stand kurz bleibt
 > (STATUS-Regel: "≤ 1 Bildschirm"). Hier das **vollständige Änderungsprotokoll Phase 2**
-> (Builds `.35`–`.80`, AP-0…AP-2, Feature-Details, Geräte-Befunde). Analog
+> (alle Builds ab `.35`, AP-0…AP-2, Feature-Details, Geräte-Befunde). Analog
 > [../phase1/Verlauf_Phase1.md](../phase1/Verlauf_Phase1.md) für Phase 0/1.
+>
+> **Seit `.89` ist diese Datei die alleinige Build-Historie** — `lib/core/diagnostics.dart`
+> führt nur noch den aktuellen `kBuildTag`. Jeder neue Build bekommt hier einen Eintrag.
 
 ---
+
+**Gate S-2 geschlossen `.90` (2026-07-28, OpenSpec-Change `kategorien-verschluesseln` · 410 Tests grün):**
+Kategorie-Namen sind jetzt Chiffrat — der letzte Klartext neben den verschlüsselten Notizen.
+
+- **Der Befund, der die Aufgabe umgedreht hat.** Doku und Code begründeten den Klartext mit
+  „kollidiert mit dem `seedDefaultCategories`-SQL". Das stimmte, betraf aber das **falsche Feld**:
+
+  | Feld | Herkunft | Nutzerdaten? | in SQL verglichen? |
+  |---|---|---|---|
+  | `name` | Default **oder** Nutzer-Eingabe | **ja — das Leck** | nein |
+  | `subcategories` | Nutzer-Eingabe | **ja** | nein |
+  | `description` | Compile-Konstante, sonst `''` | **nein** | **ja** |
+
+  `description` ist der Classifier-Prototyp: einkompilierte Konstante aus `defaultCategoriesFor`
+  oder — bei selbst angelegten Kategorien — **leer** (`settings_screen.dart` setzt
+  `description: ''`, die UI hat kein Eingabefeld). Sie zu verschlüsseln hätte **nichts**
+  geschützt (derselbe String steht im herunterladbaren App-Binary) und ist zugleich das einzige
+  Feld, an dem der Prototyp-Refresh in SQL vergleicht. `name`/`subcategories` werden dagegen in
+  **keinem** `WHERE` verglichen (alle Statements filtern über `id`, `user_id`, `sort_order`).
+  → Das Richtige verschlüsselt, die Kollision ist damit **verschwunden statt umgangen**.
+- **Zufälliges Nonce, kein deterministisches Chiffrat.** Verworfen, weil niemand auf Namen
+  vergleicht — der Nutzen wäre null, der Preis (Gleichheit wird verraten: „diese beiden heißen
+  gleich") echt.
+- **Das Seeding bekommt seinen Katalog übergeben** (`DefaultCategorySeed`), damit die Namen die
+  E2EE-Grenze passieren statt darunter zu entstehen. Bewusst als **optionaler** Parameter neben
+  `language`: eine Pflicht-Signatur hätte ~40 Testaufrufe angebrochen, ohne etwas sicherer zu
+  machen — der Decorator füllt ihn ohnehin immer. Seed-once, Transaktion und Refresh unverändert.
+- **Randfall, den die Inhaltsfelder nicht haben:** Ein Kategorie-Name ist eine kurze, frei
+  tippbare Zeichenkette — jemand kann `enc:v1:test` eintippen. Das Schema-Präfix ist eine
+  Heuristik, kein Beweis; scheitert das Entschlüsseln, wird jetzt der **Rohwert** zurückgegeben
+  statt geworfen. Ohne das hätte eine einzige Eingabe die Kategorie-Liste unbenutzbar gemacht.
+- **Die Entscheidung hängt an einer Tatsache über die UI** („Nutzer können keine Beschreibung
+  schreiben"). Die ist heute wahr, aber nicht naturgegeben — deshalb hält sie ein **Test** wach
+  (`category_description_riegel_test.dart`), kein Kommentar.
+- **Zwei Test-Befunde nebenbei:** (1) Der alte Test „Kategorien bleiben Klartext" wäre auch nach
+  der Umstellung **grün geblieben** — seine At-rest-Zusicherung war `expect(..., completes)`,
+  also wahr, sobald der Aufruf zurückkehrt. Er hat nie geprüft, was er behauptete. (2) Der
+  `FakeContentCipher` war **deterministisch** (Base64), der echte Cipher zieht eine frische
+  Nonce pro `encrypt` — ein Double, das ausgerechnet die geprüfte Eigenschaft anders macht.
+  Beides behoben; +10 Tests, die das innere Repo direkt prüfen (also den Zustand, den ein
+  Server sähe).
+- **Bleibende Grenze, bewusst als eigener Register-Eintrag S-6:** Struktur-Metadaten sind
+  weiterhin sichtbar — **wie viele** Kategorien/Unterkategorien, Farbe, Reihenfolge. Inhalt ist
+  geschützt, Struktur nicht; das zu verbergen wäre ein Datenmodell-Umbau.
+- **Noch nicht live.** Wie AP-2 landet der Change am nicht verdrahteten Decorator; wirksam mit
+  AP-4, das auch `migrateCategoriesToCiphertext` aufruft (idempotent, zeilenweise). Die dabei
+  aufgetauchte Reihenfolge-Frage (steht beim Bootstrap-Seeding schon ein entsperrter DEK bereit?)
+  ist in [Implementierung_Phase2 § AP-4](Implementierung_Phase2_MultiDevice-E2EE.md) notiert.
+- Keine Pipeline-Änderung, Deutsch byte-identisch. `analyze` sauber.
+
+**Sauberer Schnitt `.89` (2026-07-28, OpenSpec-Change `sauberer-schnitt-phase2` · 400 Tests grün):**
+Der Cut vor AP-4 — Sicherheit, Leichen, Doku, Arbeitskonzept. Vorlauf: ein gemessener Audit
+(analyze sauber, 400 Tests, keine verwaisten Dateien, keine hartkodierten Secrets — die Basis
+war besser als der Schnitt vermuten lässt).
+
+- **SICHERHEITSLÜCKE (der eigentliche Anlass):** `android:allowBackup` war **nicht gesetzt** und
+  stand damit auf dem Android-Default **`true`**. Auto-Backup sichert `shared_prefs` *und* die
+  App-Verzeichnisse — also SQLCipher-DB (Chiffrat), `EncryptedSharedPreferences` **mit dem
+  DB-Schlüssel** und die Klartext-WAVs aus `pending_audio`. **Schlüssel und Schloss wären
+  gemeinsam in einem Google-Konto gelandet**, ohne jeden Sync, im normalen Build; die gesamte
+  AP-1/AP-2-Krypto adressiert genau den Angreifer, dem dieser Pfad den Schlüssel gegeben hätte.
+  Jetzt `allowBackup="false"` + `backup_rules.xml` (≤ Android 11) + `data_extraction_rules.xml`
+  (12+, schließt zusätzlich **`device-transfer`** aus — ein eigener Abflussweg ohne Cloud), plus
+  ein CI-Schritt gegen stilles Zurückfallen. **Verifikation braucht eine NEUINSTALLATION**, kein
+  Überinstallieren. **Kehrseite, bewusst:** ohne Backup und ohne Sync ist eine Deinstallation
+  endgültig — bis AP-5 ist der Markdown-Export der einzige Ausweg (S-0 im Register).
+- **Diagnose-Logging entkoppelt:** der dokumentierte Standard-Build setzt `DISPONERE_VERBOSE`
+  nicht mehr; ein Verbose-Build weist auf der Startseite sichtbar darauf hin
+  („Diagnose-Build · Klartext im Log"), damit man es dem APK ansieht.
+- **Neu: [Sicherheits-Register](../konzept/Sicherheits-Register.md)** als alleinige Quelle für
+  bewusste Klartext-Ausnahmen — S-0 (geschlossen), S-1 durable WAV, S-2 Kategorie-Namen,
+  S-3 Debug-Keystore, S-4 Logging, S-5 Akku-Permission. **Regel: eine Ausnahme ohne Gate ist
+  unzulässig.** Konsequenz: **AP-4 ist jetzt zweifach blockiert** (fehlende Infra *und* Gate S-2).
+- **Leichen raus:** die 34-zeilige `// Vorher:`-Build-Tag-Historie aus `diagnostics.dart`
+  (**43 KB → 5,2 KB**). Vorher Abdeckung geprüft — **`.67`–`.72` (die gesamte Samsung-FGS-Analyse
+  mit drei echten Ursachen) und `.79` fehlten hier komplett** und wurden zuerst nachgetragen;
+  ohne diese Prüfung wäre das der eigentliche Verlust des Aufräumens gewesen.
+- **Drei falsche Code-Kommentare** korrigiert: `kAutoTasks` („Deutsch nutzt die instant-Regex" —
+  seit `.79` entfernt), `kVerboseLog` („unsere Release-Builds tun das"), OCR-Platzhalter
+  („Dokument-Scan ist Phase 2").
+- **Dopplung:** `FlutterSecureStorage`+`AndroidOptions` lag 6× als Kopie → eine Konstante
+  [kSecureStore](../../lib/core/secure_store.dart); `AndroidOptions(` kommt in `lib/` jetzt genau
+  einmal vor.
+- **TODO-Sichtung:** alle 16 `TODO(phase2)` bewertet → 0 verbleiben. 15× auf `phase3`
+  umetikettiert (hängen an Arbeit, die die Doku bereits als Phase 3 führt). **1 Befund war kein
+  Etikett-Problem, sondern ein erreichbarer Fehler:** `watchJournalEntries` fasst
+  Unterkategorie-Namen per `group_concat` mit Komma zusammen und splittet app-seitig an `,` —
+  eine Unterkategorie „Haus, Garten" zerfällt in zwei falsche Einträge, und der Editor verbietet
+  das Komma nicht. Als `TODO(bug)` mit Reproduktion markiert, **bewusst nicht hier gebaut**
+  (braucht l10n-Meldung oder Query-Umbau → eigener Change).
+- **Doku-Drift an der Ursache behoben:** die Feldliste „was der Server sieht" wurde doppelt
+  geführt und war auseinandergelaufen → [AP3-Backend-Plan § 1](AP3-Backend-Plan.md) besitzt sie
+  jetzt allein, die Übergabe verweist. Dazu: Build-Spannen driftfrei formuliert, `CLAUDE.md`- und
+  `docs/README.md`-Inventar abgeglichen. **Neue Regel „Eine Aussage, eine besitzende Datei"** +
+  vier Auslöser in der Tabelle „Doku aktuell halten".
+- **Arbeitskonzept verankert:** `.claude/` und `openspec/` versionierbar (nur
+  `settings.local.json`/`scheduled_tasks.lock` ignoriert), `openspec/config.yaml` mit
+  Projekt-Kontext und Artefakt-Regeln gefüllt, Abgrenzung `docs/` ↔ OpenSpec und das
+  „grün"-Gate in `CLAUDE.md`. Die Spec-Baseline wächst **inkrementell** — die bestehende App wird
+  nicht rückwirkend spezifiziert (wäre eine aus dem Code abgeschriebene Spec ohne Absicherung).
+- **UNGEPLANTER HAUPTFUND — die Test-Latte war nicht verlässlich grün.** Bei der Abschluss-
+  Verifikation fiel `recovery_test.dart` („REGRESSION Verarbeitungs-Reihenfolge") im **Gesamtlauf**
+  in ~40 % der Fälle um, **isoliert nie**. Der Weg dahin ist es wert, festgehalten zu werden, weil
+  er einen Fehlschluss enthält: ein einzelner grüner Baseline-Lauf auf `HEAD` (separater
+  `git worktree`) legte nahe, die neuen Änderungen seien schuld — erst **Wiederholungsmessung**
+  (je 4–5 Läufe) zeigte die Baseline **2 von 5 rot**. Der Flake ist also **vorbestehend**; der
+  erste grüne Baseline-Lauf war Glück. Lehre: **einen Flake nie über einen Einzellauf beurteilen**
+  (dieselbe Falle wie bei der Ollama-Werkbank).
+  **Echte Ursache** (Stacktrace): `ActiveJobController._run` ist fire-and-forget (`unawaited`) und
+  wartet 400 ms, bevor es `state` liest. Ist der Test vorher fertig, entsorgt `addTearDown` den
+  Container — und der Zugriff auf `state` eines entsorgten `StateNotifier` wirft. **Das ist kein
+  Testartefakt, sondern ein produktiver Absturzpfad** (Container-Teardown während der
+  Aufwärmphase). Fix: `if (!mounted) return;` nach jedem `await` in `_run`.
+  **Verifiziert: 8 von 8 Gesamtläufen grün.**
+- **Keine Pipeline-Änderung**, Deutsch byte-identisch. `analyze` sauber, 400 Host-Tests grün —
+  und zwar **stabil** (s. voriger Punkt), was vorher nicht galt.
 
 **Aufräum-Runde `.88` (2026-07-24, nach acht Bugfix-Runden · 400 Tests grün):** Geplant als Audit
 (Leichen, Vereinfachung, Randfälle) — jeder Verdacht **zuerst als Test**, dann der Fix.
@@ -179,6 +298,14 @@ Aufgaben-Tab unter „Ohne Kategorie" und sind grau unterstrichen; nur **manuell
 Kategorie Pflicht (so entschieden). +10 Tests (Überlappung, Tag-Sperre, Prune, Restore,
 `taskLockedWords`, Widget-Test „antippen → ✕ → Fertig löscht").
 
+**Leiche raus `.79` (2026-07-23, verhaltensneutral · 356 Tests grün; nachgetragen 2026-07-28):**
+Die vestigiale deutsche Aufgaben-Regex **vollständig entfernt** — `task_extraction.dart`, das
+`autoTasks`-Feld in allen 6 Sprach-Configs, 28 Tests und der tote Pipeline-Zweig. **Alle** Sprachen
+nutzen ohnehin den Hybrid-LLM-Schritt (`extractTasks`); die Regex war seit der Umstellung nur noch
+Rollback-Reserve. Historie bleibt im git. Zusätzlich eine **Test-Lücke** geschlossen:
+`applyEntryEdit` wird jetzt auch am `EncryptedJournalRepository`-Decorator getestet (Chiffrat
+at-rest, atomar, Round-trip). Doku entstaubt (CLAUDE/STATUS/Test-Suite/Übergabe/Mehrsprachigkeit).
+
 **Best-Practice-Härtung `.78` (2026-07-23, kein Nutzer-Verhaltenswechsel · 383 Tests grün):** Nach der Code-Bewertung die 5 Punkte abgearbeitet: **(1)** Bearbeiten-Draft-Logik aus dem 1200-Zeilen-`detail_screen`-State in eine **reine, host-getestete [EditDraft](../../lib/features/journal/edit_draft.dart)-Klasse** extrahiert (Widget delegiert nur noch; Wort-Marks, Aufgaben-Auswahl, Commit-Datenbau) + **11 Unit-Tests**; Widget-Tests unverändert grün. **(2)** Edit-Commit **atomar**: neue Repo-Methode `applyEntryEdit` (Statements ersetzen + Recording + Aufgaben in **einer** Transaktion) über alle 3 Impls, geteilte Row-Writer (kein SQL-Duplikat) + Tests. **(3)** **Lints verschärft** (`unawaited_futures`, `prefer_final_locals`, `avoid_dynamic_calls` u.a.), 9 Stellen gefixt. **(4)** **CI** (`.github/workflows/ci.yml`: analyze + test bei Push/PR). **(5)** Verbose-Logging bleibt opt-in (dart-define, Release aus). Analyze sauber.
 
 **Audit Kategorien/Aufgaben im Bearbeiten-Modus `.77`+ (2026-07-23):** Gesamter Lebenszyklus geprüft (Anlegen/Bearbeiten/Löschen/Recovery/App-Kill/Abbruch). **3 Fehler behoben:** (1) Body-Text-Änderung remappt jetzt auch die Wort-Indizes gesetzter neuer Aufgaben (sonst verschob sich `sourceText`); (2) Tag-`×` entfernt pendente neue Aufgaben derselben Kategorie mit (keine Aufgabe ohne Kategorie-Stelle); (3) Commit nimmt den zusammenhängenden Gesamtbereich einer Aufgabe (robust bei aufgetrennter Markierung). **Bestätigt sauber:** Lösch-Kaskaden (Notiz→Statements weg/Aufgaben bleiben; Kategorie→umhängen; Alles-Löschen→inkl. Aufgaben), keine doppelten Aufgaben bei Recovery, kein Halbschreiben bei App-Kill (Draft nur im Speicher). **Entscheidung:** Aufgabe über schon kategorisierten Text → **überschreibt** (wie Kategorie-Pinsel). +1 Regressionstest (371 grün). Verhaltens-Überblick neu dokumentiert: [App-Durchlaeufe.md](../App-Durchlaeufe.md).
@@ -197,6 +324,44 @@ Kategorie Pflicht (so entschieden). +10 Tests (Überlappung, Tag-Sperre, Prune, 
 **Temporäre Aufnahmesprache `.73` (2026-07-21, Design-Handoff „Option 1b"):** Neuer **Sprach-Chip** im Kopf der **Aufnahme- UND Tipp-Screens** ([recording_language_chip.dart](../../lib/features/capture/recording_language_chip.dart)) zeigt den aktuellen Erkennungs-Sprachcode (z. B. „EN") und öffnet per Tap ein Popover mit allen 6 Sprachen. Die Wahl gilt **nur für diese eine Aufnahme/Notiz** — App-Sprache (Einstellungen) bleibt unberührt, nichts wird persistiert (transient im Screen-`_language`, fließt über `language:` in die Pipeline). **Vorgabe umgesetzt:** beim Öffnen des Popovers **pausiert die laufende Aufnahme**; der Nutzer setzt danach selbst über Pause/Fortsetzen fort. Reusable Widget (OverlayPortal + LayerLink, Tap-außerhalb schließt), grüne App-Tokens statt Mockup-Grün. +3 Chip-Tests. Scannen existiert (noch) nicht → nur Aufnahme/Tippen. Offen (Handoff 1a): Home-Screen-Variante vor dem Start — separat, bei Bedarf.
 
 > ⚠️ **Offen (vor Store-Build zwingend):** Die aktuellen Geräte-Builds laufen mit `--dart-define=DISPONERE_VERBOSE=true`. `vlog` schreibt dabei **Roh-Transkripte und Titel im Klartext ins Android-Log** — bewusst noch an für die Geräte-Diagnose der Hintergrund-Verarbeitung (Entscheidung 2026-07-20), muss aber später raus (`TODO(phase3)` in [diagnostics.dart](../../lib/core/diagnostics.dart)).
+
+**Foreground-Service zum Laufen gebracht `.67`–`.72` (2026-07-20, sechs Runden am Gerät;
+nachgetragen 2026-07-28 aus den Build-Tags):** Der in `.66` eingeführte Service startete und
+starb sofort wieder. Sechs Runden, drei **echte** Ursachen, mehrere widerlegte Vermutungen —
+die lehrreichste Debugging-Sequenz der Phase, deshalb vollständig festgehalten:
+
+- **`.67`** — Job-Karten nach Aufnahmezeit sortiert (`jobsNewestFirst`); Benachrichtigung erst
+  beim Verlassen der App (Lifecycle).
+- **`.68`** — **Race behoben:** ein statischer `_busy`-Riegel **verwarf** Start-/Stopp-Anfragen,
+  wenn gerade eine andere lief. Verließ man die App, während noch ein Stopp lief, fiel der Start
+  still weg. Jetzt wird jede Anfrage **serialisiert** und am Ende auf den zuletzt gewünschten
+  Zustand abgeglichen.
+- **`.69`** — **Ursache 1 (aus dem Geräte-Log):** Wir forderten die Benachrichtigungs-Erlaubnis
+  (`POST_NOTIFICATIONS`) genau **beim Verlassen** der App an — `GrantPermissionsActivity` steht
+  exakt in dem Moment im Log. Der Dialog ist dann nicht mehr beantwortbar, und **ohne Erlaubnis
+  beendet Android einen Foreground-Service sofort**. Die Verarbeitung lief danach gedrosselt
+  (bereinigen 58,9 s statt ~15 s). Fix: Erlaubnis beim **Einreichen** holen (App sicher im
+  Vordergrund), beim Verlassen nur noch prüfen.
+- **`.70`** — **Ursache 2 (Doku-Recherche):** `flutter_foreground_task` **verlangt** beim
+  `startService` einen top-level `callback` (`@pragma('vm:entry-point')`, setzt einen
+  `TaskHandler`) plus `initCommunicationPort()` in `main()`. Wir hatten ihn bewusst weggelassen
+  (wir wollten **kein** Task-Isolate) — ohne ihn hält das Plugin den Service nicht: er startet,
+  die Benachrichtigung blitzt auf, er stoppt sofort (`num:1 → num:0`). Fix: **No-op**-TaskHandler.
+  Der Handler tut nichts; die Pipeline bleibt im Haupt-Isolate, der Service hält nur den Prozess
+  auf Vordergrund-Priorität. **Verworfene Vermutung:** ein verbotener Hintergrund-Start würde
+  eine `ForegroundServiceStartNotAllowedException` *werfen* (wir fangen sie) — war es also nicht.
+- **`.71`/`.72`** — **Ursache 3, die nicht bei uns lag:** Der Service startet jetzt erfolgreich,
+  wird aber ~650–700 ms später **vom System** beendet (`SecFgsManager`, ohne unser Stop-Log) —
+  Android 13, App-Akku „Unbeschränkt", Issue #340 trifft nicht. Also **Samsung**, nicht wir.
+  Zwei belegt-begründete Hebel versucht: explizite Akku-Ausnahme über
+  `requestIgnoreBatteryOptimization` (die per-App-Einstellung „Unbeschränkt" ist **nicht**
+  dasselbe wie die `ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`-Whitelist) und
+  Benachrichtigungs-Wichtigkeit `LOW → DEFAULT` (manche Samsung-Versionen werfen
+  LOW-FGS-Notifications raus). **Fallback, falls das nicht reicht:** die Crash-Recovery — die
+  Notiz geht nie verloren. Nebenher in `.71`: tote „Fertig zur Ansicht"-Karten nach
+  „Alles löschen" (`clearAll` + Selbstheilung in `_openJob`).
+  → Die dafür nötige Permission ist Play-beschränkt: **S-5** im
+  [Sicherheits-Register](../konzept/Sicherheits-Register.md).
 
 **Hintergrund-Verarbeitung `.66`:** Android fror den Prozess ein, sobald die App in den Hintergrund ging (Verarbeitung pausierte). Jetzt hält ein **Foreground-Service** (`flutter_foreground_task`, Typ `dataSync`, leise Benachrichtigung) den Prozess am Leben, solange Jobs laufen/warten; leere Queue → Service stoppt. Beim echten Schließen (aus dem Verlauf wischen) endet er mit dem Prozess — Recovery fängt das ab. Neue Dependency + Manifest-Einträge (`FOREGROUND_SERVICE_DATA_SYNC` + Service-Deklaration).
 

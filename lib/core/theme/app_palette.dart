@@ -238,7 +238,7 @@ class AppPalette extends ThemeExtension<AppPalette> {
   // Bewusst nur die 4 Leit-Tokens: alle Paletten unterscheiden sich im bg (+ die
   // Akzent-Auswahl im accent), daher genügt das, um einen Theme-Wechsel zu
   // erkennen (Flutter lerpt/rebuildet dann). Ein vollständiger Feldvergleich wäre
-  // korrekter, aber unnötig verbose. TODO(phase2): auf equatable/alle Felder, falls
+  // korrekter, aber unnötig verbose. TODO(phase3): auf equatable/alle Felder, falls
   // je zwei Paletten mit gleichem bg/accent/surface/text existieren.
   @override
   bool operator ==(Object other) =>
@@ -371,7 +371,7 @@ ResolvedTheme resolvePalette(String themeId, String accentId, DateTime now) {
       locked = true;
     case 'mood':
       baseId = 'mood';
-      // TODO(phase2): echte Stimmungserkennung fehlt der App → fester Akzent
+      // TODO(phase3): echte Stimmungserkennung fehlt der App → fester Akzent
       //   (im Mockup ebenfalls fix). Bis dahin ist „Stimmungsfarbe" ein dunkles
       //   Theme mit Sage-Akzent, nicht wirklich stimmungsabhängig.
       forcedAccent = _sage;

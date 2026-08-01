@@ -28,7 +28,8 @@ Disponere ist ein Flutter-App, bei der Nutzer frei sprechen statt schreiben: Aud
 ## Harte Architektur-Regeln
 
 - **Verarbeite ausschließlich on-device.** Keine Cloud-LLM-Aufrufe, keine Audio- oder Transkript-Übertragung.
-- **Speichere niemals unverschlüsselt.** SQLCipher ist immer aktiv; Klartext darf nicht auf die Platte.
+- **Speichere niemals unverschlüsselt.** SQLCipher ist immer aktiv; Klartext darf nicht auf die Platte. **Jede bewusste Abweichung** von dieser und der On-Device-Regel steht im [Sicherheits-Register](docs/konzept/Sicherheits-Register.md) — mit Risiko, Entscheidung und **Fälligkeits-Gate**. Eine Ausnahme ohne Gate ist unzulässig; wer eine einführt, trägt sie dort ein. Das Register ist die alleinige Quelle dafür (STATUS/CLAUDE wiederholen die Warnungen nicht).
+- **Kein Datenabfluss an Android vorbei.** `android:allowBackup="false"` + `backup_rules.xml`/`data_extraction_rules.xml` schließen Auto-Backup **und** Geräte-Transfer aus. Ohne das wandern SQLCipher-DB, Schlüsselspeicher (mit dem DB-Schlüssel!) und die Klartext-WAVs gemeinsam in ein Google-Konto — die At-rest-Verschlüsselung wäre wertlos. Ein CI-Schritt hält den Riegel; nicht ohne Ersatz entfernen.
 - **Lass die KI nur sortieren.** Das LLM bereinigt und segmentiert. Embeddings klassifizieren — **nativ pro Aufnahme-Sprache** (Query + Prototyp + Neutral gleichsprachig; native Default-Prototypen aus `defaultCategoriesFor`, damit fremdsprachige Aufnahmen nicht über-abgelehnt werden — Fix 2026-07-11, PC-Messung IT/ES/FR 0→100 %; Deutsch byte-identisch). Weder fügt Code Meinungen hinzu, noch lässt er das Modell interpretieren oder raten. **Auto-Aufgaben (HYBRID):** deterministischer Intent-Marker-Vorfilter je Sprache (`LanguageConfig.taskMarkers` minus `taskExcludeMarkers`, hohe Recall) + LLM-ja/nein je Kandidat (`CleanupService.extractTasks`, Ausgabe 1/0) — zuverlässiger als das Herauspicken aus einer Liste (1.5B; PC-Messung de 6/6 · es 3/3 Recall+Precision). Aufgabentext bleibt wörtlich das Segment; die alte de-Regex (`task_extraction.dart` + `autoTasks`) ist **entfernt** (2026-07-23; Historie im git). Toggle `DISPONERE_AUTO_TASKS`.
 - **Eine Aufnahme = ein Eintrag-Paket.** Niemals pro Satz eine eigene Notiz speichern. Das Cleanup liefert EINEN zusammenhängenden Fließtext (`cleaned_text`); die kurzen Stichpunkte (`summary`) verdichtet ein LLM-Schritt (`CleanupService.summarize`) aus den Kernaussagen des **bereinigten Textes** — eingeordnete Segmente bevorzugt (sie tragen Kategorie/Farbe), nicht eingeordnete füllen auf; die Zusammenfassung hängt **nicht** am Klassifikations-Erfolg ([Pipeline-Kontrakt](docs/konzept/Pipeline-Kontrakt.md) Stufe 4, entschieden 2026-07-06 nach Geräte-Test). 1:1 (Bullet i ↔ Segment i, Kategorie/Farbe bleiben), **mit Deutsch-/Anzahl-/Echo-Guard und wörtlichem Fallback** (falsche Anzahl/Übersetzung/Prompt-Echo/Fehler → die Pipeline nimmt den wörtlichen Satz). Die KI verdichtet also nur Vorhandenes, sie erfindet nichts. *(Historie: früher rein extraktiv, weil Qwen frei halluzinierte — die geführte 1:1-Verdichtung + Guards heben diese Einschränkung auf, entschieden 2026-07-04.)* Die Segmentierung dient nur dazu, Phrasen zu klassifizieren (Inline-Farben + Kategorie-Tags des Eintrags). Timeline/Home zeigen **eine Karte pro Aufnahme** mit mehreren Kategorie-Punkten. Quelle/Referenz: [Stimme.dc.html](Stimme.dc.html) (interaktives Design-Mockup) — die 3 Tabs Zusammenfassung (Stichpunkte) / Bereinigt (Fließtext, farbig) / Roh.
 - **Halte die Domain-Interfaces abstrakt.** `TranscriptionService`, `CleanupService`, `Classifier` und `JournalRepository` leben in `domain/services/`; Implementierungen in `data/`. Niemals direkt in Features verdrahten.
@@ -76,6 +77,10 @@ Definition of Done Phase 1: reden → sortierte, farbige Timeline auf einem Ger�
 `docs/konzept/` (Warum), `docs/phase1/` & `docs/phase2/` (Umsetzung), `docs/design/` (UI).
 
 - [docs/STATUS.md](docs/STATUS.md) — **lebender Arbeitsstand** (bewusst ≤ 1 Bildschirm): aktueller Build/Test-Stand, wo wir stehen, nächster Schritt, bekannte offene Punkte. Der schnelle „wo stehen wir gerade"-Blick; wird pro Session fortgeschrieben. Vollständiges Änderungsprotokoll: [docs/phase2/Verlauf_Phase2.md](docs/phase2/Verlauf_Phase2.md) (Phase 2) bzw. [docs/phase1/Verlauf_Phase1.md](docs/phase1/Verlauf_Phase1.md)
+- [docs/App-Durchlaeufe.md](docs/App-Durchlaeufe.md) — **Verhaltens-Überblick der ganzen App**: was passiert wann, was wird wann gespeichert (Aufnahme→Notiz, Bearbeiten, Aufgaben, Lösch-Kaskaden, Absturz/Recovery). Der schnelle „wie verhält sich das eigentlich"-Blick
+- [docs/konzept/Sicherheits-Register.md](docs/konzept/Sicherheits-Register.md) — **alleinige Quelle für bewusste Klartext-Ausnahmen**: je Eintrag Risiko, Entscheidung und Fälligkeits-Gate („vor AP-4" / „vor Store"). Vor jedem Gate durchgehen; neue Ausnahme = neuer Eintrag
+- [docs/Test-Suite.md](docs/Test-Suite.md) — Übersicht Host-Tests vs. PC-Real-Suite (echtes e5 + Ollama): was getestet wird, was auf dem PC installiert ist. Details: [test/README.md](test/README.md)
+- [docs/Tooling-Setup.md](docs/Tooling-Setup.md) — PC-seitige Build-Toolchain (Flutter/Android SDK/NDK, CMake, JDK, Gradle, Ollama): was wofür gebraucht wird, was Cache ist und gefahrlos gelöscht werden kann
 - [docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md](docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Architektur, Betriebsmodi, Datenschutzkonzept, Kategorien, Risiken, offene Entscheidungen
 - [docs/konzept/Pipeline-Kontrakt.md](docs/konzept/Pipeline-Kontrakt.md) — **Pipeline-Kontrakt**: Zielbild pro Stufe (Aufnahme → Transkription → Cleanup → Klassifizierung → Zusammenfassung), was erlaubt/verboten ist. Der Prüfmaßstab bei Qualitätsproblemen; bei Pipeline-Arbeit zuerst lesen
 - [docs/phase1/Implementierung_Phase0-1_Lokaler-MVP.md](docs/phase1/Implementierung_Phase0-1_Lokaler-MVP.md) — Vollständiger Implementierungs-Leitfaden für Phase 0 & 1: Spike-Anleitung, Ordnerstruktur, Datenmodell, DB-Setup, Pipeline-Code, UI-Screens, Tests, Definition of Done
@@ -99,5 +104,69 @@ Damit der Stand nicht wegdriftet, gibt es feste Auslöser, wann welche Doku nach
 | Aufgabe fertig / Arbeitsstand geändert | [docs/STATUS.md](docs/STATUS.md) — Status, `Letztes Update`-Datum, „Nächster Schritt" |
 | Architektur- oder Modell-Entscheidung getroffen | dieses `CLAUDE.md` (Tech-Stack / harte Regeln) + ggf. [docs/konzept/Spike-Ergebnisse_Phase0.md](docs/konzept/Spike-Ergebnisse_Phase0.md) |
 | Phase abgeschlossen | neues `docs/phase<N+1>/Uebergabe_Phase<N+1>.md` (Übergabe-Snapshot) |
+| **Verschlüsselte Felder geändert** (E2EE-Decorator) | **nur** [docs/phase2/AP3-Backend-Plan.md § 1](docs/phase2/AP3-Backend-Plan.md) — alle anderen verweisen dorthin |
+| **Neue bewusste Klartext-Ausnahme** | **nur** [docs/konzept/Sicherheits-Register.md](docs/konzept/Sicherheits-Register.md) — mit Risiko, Entscheidung, **Gate** |
+| **Build fertig** (`kBuildTag` hochgezählt) | **nur** [docs/phase2/Verlauf_Phase2.md](docs/phase2/Verlauf_Phase2.md) — der Quelltext führt keine Historie mehr |
+| **Neue Datei unter `docs/`** | [docs/README.md](docs/README.md) **und** die Liste in diesem `CLAUDE.md` — beide, sonst laufen sie auseinander |
+
+### Eine Aussage, eine besitzende Datei
+
+Der Drift, den dieser Aufräum-Schnitt (`.89`) beseitigt hat, entstand nicht durch
+Nachlässigkeit, sondern durch **doppelte Führung**: dieselbe Feldliste stand in zwei
+Dateien, die Build-Historie in Quelltext *und* Verlauf, die Verbose-Warnung in
+STATUS *und* Verlauf. Sobald eine Angabe zwei Heimatorte hat, driftet sie.
+
+**Regel:** Jede Tatsache — Feldliste, Build-Spanne, Datei-Inventar, Messwert — hat
+**genau eine** besitzende Datei (Tabelle oben). Andere Dokumente **verlinken**,
+statt zu wiederholen. Wiederholung nur, wo sie ausdrücklich als Zusammenfassung
+gekennzeichnet ist (z. B. STATUS als Ein-Bildschirm-Überblick).
+
+Beim Schreiben also nicht fragen „wo passt das auch noch rein", sondern „**wem
+gehört diese Aussage**" — und überall sonst darauf verweisen.
 
 **Recap-Kontrollpunkt:** Sagt der Nutzer „Recap" oder „Wo stehen wir?", liest Claude `docs/STATUS.md` + `git status`/`git log`, fasst aktuellen Stand und offene TODOs zusammen und meldet, ob laut Tabelle oben ein Doku-Update fällig ist. So gibt es einen bewussten, wiederholbaren Punkt, an dem man Stand prüft und die Doku bündig nachzieht.
+
+---
+
+## Arbeitskonzept: `docs/` vs. OpenSpec
+
+Seit `.89` liegt neben `docs/` ein zweites Werkzeug im Repo: **OpenSpec**
+(`openspec/`, per `/opsx:*`). Beide haben getrennte Zuständigkeiten — wer sie
+vermischt, erzeugt genau den Drift, den der Abschnitt oben abschafft.
+
+| | `docs/` | OpenSpec (`openspec/`) |
+|---|---|---|
+| Besitzt | das **Warum**, die **Historie**, das **Betriebswissen** | den **Verhaltens-Kontrakt** einer **geplanten** Änderung |
+| Zeitform | beschreibt, was **ist** und **war** | beschreibt, was **werden soll** |
+| Lebensdauer | wächst dauerhaft mit | Change wird umgesetzt → Specs wandern in die Baseline → Change wird archiviert |
+| Beispiel | „Die Klassifikation läuft nativ pro Sprache, weil die Neutral-Referenz sonst gewinnt" (Verlauf/Konzept) | „Kategorie-Namen MUST verschlüsselt auf dem Server liegen" (`specs/…/spec.md`) |
+
+**Praktisch:**
+
+- Eine geplante Verhaltensänderung → `/opsx:propose` (Proposal, Design, Specs,
+  Tasks), umsetzen mit `/opsx:apply`. `docs/` wird **beim Abschluss** nachgezogen
+  (STATUS + Verlauf), nicht parallel mitgeschrieben.
+- Ein Befund, eine Messung, eine verworfene Sackgasse → direkt nach `docs/`.
+- **Der [Pipeline-Kontrakt](docs/konzept/Pipeline-Kontrakt.md) bleibt, wo er ist.**
+  Er beschreibt eine bestehende, abgenommene Fähigkeit; ihn nach OpenSpec zu
+  kopieren wäre eine Doppelquelle ohne Gegenwert.
+- **Die Spec-Baseline (`openspec/specs/`) wächst inkrementell.** Die bestehende App
+  wird **nicht** rückwirkend spezifiziert — das wäre eine aus dem Code
+  abgeschriebene Spec, die nichts absichert. Nach jedem abgenommenen Change:
+  `/opsx:sync`, dann archivieren.
+
+### Was „grün" heißt
+
+Vor jedem Commit — und identisch in [.github/workflows/ci.yml](.github/workflows/ci.yml),
+damit „läuft bei mir" nie die Grundlage einer Abnahme ist:
+
+```powershell
+flutter analyze          # ohne Befund
+flutter test             # Host-Suite grün (Crypto-Tests überspringen sich am Host selbst)
+rg "TODO\("              # gesichtet — kein TODO trägt die gerade laufende Phase
+```
+
+Dazu: `kBuildTag` bei relevanten Änderungen hochzählen und **nach jedem Build die
+Nummer melden**. Die CI prüft zusätzlich die Sicherheits-Merkmale aus
+`openspec/specs/geraete-datensicherheit/` (Backup-Ausschluss), damit sie nicht still
+zurückfallen.

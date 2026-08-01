@@ -104,9 +104,10 @@ class _HomeScreenState extends State<HomeScreen>
     );
   }
 
-  // Dokument-Scan (OCR) ist Phase 2 — vorerst Platzhalter, damit der Fan schon
-  // wie im Design zwei Aktionen zeigt.
-  // TODO(phase2): OCR-Dokumentscan umsetzen (Kamera + on-device Texterkennung,
+  // Dokument-Scan (OCR) ist Phase-3-Arbeit — vorerst Platzhalter, damit der Fan
+  // schon wie im Design zwei Aktionen zeigt. Der Platzhalter tut NICHT so, als
+  // funktioniere er (er meldet „kommt noch"), s. Design-Fidelity-Prinzip.
+  // TODO(phase3): OCR-Dokumentscan umsetzen (Kamera + on-device Texterkennung,
   //   Mockup: Scannen-Screen mit Sucher/Auslöser).
   void _startScan() {
     setState(() => _fanOpen = false);
@@ -172,16 +173,48 @@ class _HomeScreenState extends State<HomeScreen>
 /// (Tag-Nummer + injizierter Build-Zeitstempel). Der Zeitstempel ist in die
 /// Binärdatei einkompiliert (siehe [kBuildTime]): erscheint hier ein alter Wert,
 /// ist der Build alt — eine reine UI-Änderung kann ihn nicht vortäuschen.
+///
+/// Ist [kVerboseLog] aktiv, steht darunter ein deutlich abgesetzter Hinweis: ein
+/// Diagnose-Build schreibt Roh-Transkripte und Titel im Klartext ins Android-Log,
+/// und man sieht einem APK von außen nicht an, ob das Flag gesetzt war. Der
+/// Hinweis macht den Unterschied am Gerät sichtbar, statt ihn zu verstecken.
+/// Siehe `docs/konzept/Sicherheits-Register.md`.
 class _BuildBadge extends StatelessWidget {
   const _BuildBadge();
 
   @override
   Widget build(BuildContext context) {
+    final c = context.colors;
     return Center(
-      child: Text(
-        'Build $kBuildLabel',
-        style: TextStyle(
-            fontSize: 10.5, color: context.colors.textFaint, letterSpacing: 0.2),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Text(
+            'Build $kBuildLabel',
+            style: TextStyle(
+                fontSize: 10.5, color: c.textFaint, letterSpacing: 0.2),
+          ),
+          if (kVerboseLog) ...[
+            const SizedBox(height: 3),
+            Container(
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: c.coralSurf,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(color: c.coralBorder),
+              ),
+              child: Text(
+                'Diagnose-Build · Klartext im Log',
+                style: TextStyle(
+                    fontSize: 10,
+                    color: c.text2,
+                    letterSpacing: 0.2,
+                    fontWeight: FontWeight.w600),
+              ),
+            ),
+          ],
+        ],
       ),
     );
   }

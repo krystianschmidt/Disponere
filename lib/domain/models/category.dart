@@ -13,13 +13,25 @@ class Category {
   final String userId;
   final String name;
   final int colorValue; // ARGB-Int
-  final String description; // speist die Embedding-Prototypen (Zero-Shot)
+  // Speist die Embedding-Prototypen (Zero-Shot). **Bewusst KEIN Nutzertext:**
+  // entweder eine einkompilierte Konstante aus `defaultCategoriesFor(...)` oder
+  // bei selbst angelegten Kategorien leer — die UI bietet kein Eingabefeld dafür
+  // (der Prototyp entsteht dann aus name + subcategories, s. prototypeTextFor).
+  //
+  // Daran hängt eine Sicherheits-Entscheidung: `name` und `subcategories` werden
+  // an der E2EE-Grenze verschlüsselt, `description` NICHT — sie schützt nichts
+  // (derselbe String steht im App-Binary) und wird beim Prototyp-Refresh in SQL
+  // verglichen. Siehe `docs/konzept/Sicherheits-Register.md` (S-2).
+  //
+  // Wer hier je Nutzertext hineinschreiben lässt, kippt diese Entscheidung —
+  // `test/features/category_description_riegel_test.dart` schlägt dann fehl.
+  final String description;
   final int sortOrder;
 
   // Unterkategorien (z.B. „Arbeit › Hauptjob"). Vom Nutzer im Kategorie-Editor
   // gepflegt und **persistiert** (JSON-Spalte `subcategories`). Fließen bei
   // nutzer-angelegten Kategorien in den Classifier-Prototyp ein (prototypeTextFor).
-  // TODO(phase2): Statement-Ebene — Unterkategorie automatisch pro Textstelle
+  // TODO(phase3): Statement-Ebene — Unterkategorie automatisch pro Textstelle
   //   zuordnen (2. Classifier-Ebene) und danach filtern/beschränken. Aktuell
   //   sind Unterkategorien Struktur/Label + Prototyp-Signal, keine Auto-Zuordnung.
   final List<String> subcategories;
@@ -78,8 +90,11 @@ const defaultCategories = [
 /// und würde zu viel ablehnen. WICHTIG: die Seed-Sprache wird einmalig
 /// persistiert (bootstrap); ein späterer Sprachwechsel fasst bestehende
 /// Kategorien NICHT an. TODO(phase3): Gold-Set + Kalibrierung je Sprache.
-List<({String name, int color, String description})> defaultCategoriesFor(
-    String language) {
+/// Ein Eintrag des Default-Katalogs. Bewusst ein Record (kein [Category]): beim
+/// Seeden gibt es noch keine id/user_id/sort_order — die vergibt erst das Repo.
+typedef DefaultCategorySeed = ({String name, int color, String description});
+
+List<DefaultCategorySeed> defaultCategoriesFor(String language) {
   switch (language) {
     case 'en':
       return const [

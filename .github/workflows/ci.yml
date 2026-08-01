@@ -21,20 +21,43 @@ jobs:
           cache: true
 
       - run: flutter --version
+      # Lokal und in CI gilt dasselbe Gate. Kein `dart format`-Gate: das Projekt
+      # nutzt bewusst einen kompakten Handstil; der Analyzer ist der Maßstab.
+      - name: Projekt-Checks
+        run: ./scripts/check.sh
 
-      - name: Abhängigkeiten
-        run: flutter pub get
+      # Sicherheits-Merkmale, die nicht still zurückfallen dürfen. Bewusst eine
+      # Textprüfung: ein echter Instrumentierungstest bräuchte Gerät/Emulator,
+      # die diese Pipeline nicht hat. Die WIRKUNG wird einmalig am Gerät
+      # verifiziert — hier geht es nur um die Regression.
+      # Anforderung: openspec/specs/geraete-datensicherheit/spec.md
+      - name: Sicherheits-Merkmale (geraete-datensicherheit)
+        run: |
+          manifest=android/app/src/main/AndroidManifest.xml
+          fail=0
 
-      # Lokalisierung wird aus den ARB-Quellen generiert (die .dart-Generate sind
-      # gitignored) → vor Analyze/Test erzeugen.
-      - name: Lokalisierung generieren
-        run: flutter gen-l10n
+          if ! grep -q 'android:allowBackup="false"' "$manifest"; then
+            echo "::error file=$manifest::allowBackup ist nicht auf \"false\" gesetzt."
+            echo "  Ohne diesen Riegel sichert Androids Auto-Backup die SQLCipher-DB,"
+            echo "  den Schluesselspeicher (mit dem DB-Schluessel) und die Klartext-WAVs"
+            echo "  unter pending_audio in ein Google-Konto."
+            echo "  Anforderung: openspec/specs/geraete-datensicherheit/spec.md"
+            echo "  -> 'Kein automatisches Backup der App-Daten'"
+            fail=1
+          fi
 
-      # Kein `dart format`-Gate: das Projekt nutzt bewusst einen kompakten,
-      # handgesetzten Stil (mehrere Properties je Zeile) — `dart format` würde
-      # ihn großflächig umbrechen. Der Analyzer (flutter_lints) ist der Maßstab.
-      - name: Analyze
-        run: flutter analyze
+          for f in backup_rules data_extraction_rules; do
+            if ! grep -q "@xml/$f" "$manifest"; then
+              echo "::error file=$manifest::Verweis auf @xml/$f fehlt."
+              fail=1
+            fi
+            if [ ! -f "android/app/src/main/res/xml/$f.xml" ]; then
+              echo "::error::android/app/src/main/res/xml/$f.xml fehlt."
+              fail=1
+            fi
+          done
 
-      - name: Tests
-        run: flutter test
+          if [ "$fail" -eq 0 ]; then
+            echo "Backup-Ausschluss vollstaendig deklariert."
+          fi
+          exit $fail

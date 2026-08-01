@@ -19,7 +19,7 @@ abstract interface class JournalRepository {
   Future<Result<List<Statement>>> getStatementsForRecording(String recordingId);
   /// Ändert Kategorie (und Unterkategorie) einer Textstelle. Ein Kategoriewechsel
   /// setzt die Unterkategorie neu — `subcategory: null` = ohne Unterkategorie.
-  // TODO(phase2): Aktuell KEIN Produktions-Aufrufer — der Bearbeiten-Modus
+  // TODO(phase3): Aktuell KEIN Produktions-Aufrufer — der Bearbeiten-Modus
   //   persistiert Kategorie-Korrekturen über saveStatement (voller Rebuild).
   //   Vorgesehen für die Statement-Ebene-Unterkategorie-Auto-Zuordnung; nur
   //   durch Tests abgedeckt. Verdrahten oder mit watchStatements entfernen.
@@ -29,7 +29,7 @@ abstract interface class JournalRepository {
     required bool userConfirmed,
     String? subcategory,
   });
-  // TODO(phase2): Aktuell KEIN Produktions-Aufrufer — die Detail-UI liest
+  // TODO(phase3): Aktuell KEIN Produktions-Aufrufer — die Detail-UI liest
   //   Statements über getStatementsForRecording. Vorgesehen für einen
   //   kategorie-gefilterten Live-Stream; nur durch Tests abgedeckt.
   Stream<List<Statement>> watchStatements({String? categoryId, String? userId});
@@ -64,8 +64,21 @@ abstract interface class JournalRepository {
   /// SEED-Sprache aufrufen (bootstrap), nie mit der aktuellen Einstellung —
   /// sonst würde ein Sprachwechsel die kalibrierten Prototypen bestehender
   /// Nutzer überschreiben und deren Klassifikation verändern.
+  ///
+  /// [defaults] überschreibt den einzusetzenden Katalog. Existiert **wegen der
+  /// E2EE-Grenze**: Kategorie-Namen sind Nutzerdaten und müssen verschlüsselt
+  /// sein, bevor sie in SQL landen. Erzeugte die Implementierung sie wie früher
+  /// selbst, entstünden sie *unterhalb* des `EncryptedJournalRepository` — der
+  /// Decorator bekäme sie nie zu sehen und könnte sie nicht chiffrieren.
+  /// Deshalb reicht der Decorator die bereits chiffrierte Liste hier durch.
+  /// `null` = Katalog selbst bilden (undekorierter Betrieb, Tests).
+  ///
+  /// Die `description` bleibt dabei **Klartext** — sie ist der Classifier-
+  /// Prototyp (Konstante bzw. leer, nie Nutzertext) und wird beim Refresh
+  /// bestehender Kategorien in SQL verglichen. Siehe
+  /// `docs/konzept/Sicherheits-Register.md` (S-2).
   Future<Result<void>> seedDefaultCategories(String userId,
-      {String language = 'de'});
+      {String language = 'de', List<DefaultCategorySeed>? defaults});
 
   /// Löscht eine Kategorie und hängt ihre Statements auf [reassignToId] um
   /// (kein Datenverlust — die Textstellen behalten eine gültige Kategorie).

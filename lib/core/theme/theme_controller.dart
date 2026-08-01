@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:disponere/core/secure_store.dart';
 
 import 'app_palette.dart';
 
@@ -21,9 +21,7 @@ class ThemeSettings {
 class ThemeSettingsStore {
   static const _kTheme = 'appearance_theme_v1';
   static const _kAccent = 'appearance_accent_v1';
-  static const _storage = FlutterSecureStorage(
-    aOptions: AndroidOptions(encryptedSharedPreferences: true),
-  );
+  static const _storage = kSecureStore;
 
   Future<ThemeSettings> load() async {
     try {

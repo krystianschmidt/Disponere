@@ -1,0 +1,99 @@
+schema: spec-driven
+
+# Projekt-Kontext — wird der KI beim Erzeugen von Artefakten gezeigt.
+context: |
+  Disponere ist ein Android-first KI-Sprachtagebuch auf Basis von Flutter/Dart
+  mit einem Geräte-Floor von Android 12+. Nutzer sprechen statt zu schreiben:
+  Audio wird lokal mit sherpa_onnx und Whisper small transkribiert, mit
+  flutter_gemma und Qwen 2.5 1.5B bereinigt und segmentiert und mit onnxruntime
+  und multilingual-e5-base in farbkodierte Lebensbereiche einsortiert.
+  Unterstützte App- und Verarbeitungssprachen sind de, en, es, fr, it und pt.
+
+  ARTEFAKT-SPRACHE:
+  OpenSpec-Artefakte werden auf Deutsch geschrieben. Normative Anforderungen
+  verwenden die RFC-2119-Schlüsselwörter MUST oder SHALL unübersetzt. Die
+  strukturellen OpenSpec-Überschriften wie "Requirement" und "Scenario" bleiben
+  im vom Schema erwarteten Format.
+
+  KANONISCHE EINSTIEGE:
+  - AGENTS.md enthält den repository-weiten Arbeitsvertrag.
+  - CLAUDE.md enthält die ausführlichen Produkt- und Architekturregeln.
+  - docs/STATUS.md beschreibt den aktuellen Lieferstand.
+  - docs/AI-WORKFLOW.md definiert den OpenSpec-/Codex-Lebenszyklus.
+  - docs/Test-Suite.md definiert Host-, Real- und Gerätetests.
+
+  HARTE ARCHITEKTUR- UND PRODUKTREGELN:
+  - Audio, Transkripte und KI-Verarbeitung bleiben on-device. Es gibt keine
+    Cloud-LLM-Aufrufe und keine Übertragung von Audio oder Klartexttranskripten.
+  - Persistenter Nutzerinhalt liegt niemals unverschlüsselt auf dem Datenträger.
+    Jede bewusst notwendige temporäre Klartextgrenze muss spezifiziert, minimiert,
+    bereinigt und im Sicherheits-Register mit einem Fälligkeits-Gate erfasst sein.
+  - Die KI bereinigt, segmentiert, verdichtet und sortiert vorhandene Aussagen.
+    Sie interpretiert, bewertet oder coacht nicht und darf keine Fakten erfinden.
+  - Eine Aufnahme ergibt genau ein Eintrag-Paket, niemals eine Notiz pro Satz.
+  - Das Rohtranskript wird vor nachgelagerten Stufen dauerhaft gespeichert.
+    Fehler in Cleanup, Klassifikation oder Zusammenfassung dürfen es nicht löschen.
+  - Fehler werden pro Pipeline-Stufe behandelt; Datenhaltbarkeit hat Vorrang vor
+    einer globalen Erfolgsmeldung.
+  - Persistente Entitäten verwenden UUID v4 als Primärschlüssel sowie user_id und
+    updated_at. Änderungen an Persistenz oder Sync betrachten Migration,
+    Recovery, Rückwärtskompatibilität und Idempotenz.
+  - Features hängen von den Interfaces in lib/domain/services/ ab.
+    Implementierungen liegen in lib/data/; keine direkte Feature-zu-Data-Kopplung.
+  - Änderungen außerhalb der ausdrücklich betroffenen Sprachlogik dürfen das
+    bestehende deutsche Verhalten nicht unbeabsichtigt verändern.
+
+  VERIFIKATION:
+  Das gemeinsame Host-Gate ist `./scripts/check.sh` und führt `flutter pub get`,
+  `flutter gen-l10n`, `flutter analyze` und `flutter test` aus. Modell-, Audio-,
+  Gesten-, Crypto-, Backup- und native Änderungen benötigen zusätzlich die in
+  docs/Test-Suite.md und im jeweiligen Change dokumentierten Real-/Gerätetests.
+  Nicht ausführbare Prüfungen werden ausdrücklich als offen dokumentiert.
+  Relevante TODOs und der Build-Tag werden bei betroffenen Änderungen gesichtet;
+  sie sind derzeit kein automatisches CI-Gate.
+
+  ABGRENZUNG:
+  - docs/ enthält Produktbegründungen, Historie, Betriebswissen, Übergaben,
+    Sicherheitsregister und ausführliche Architekturentscheidungen.
+  - openspec/specs/ enthält die ausgelieferte, normative Baseline.
+  - openspec/changes/ enthält vorgeschlagene oder laufende Deltas.
+  - Nach erfolgreicher Auslieferung werden akzeptierte Deltas in die Baseline
+    übernommen und der Change archiviert.
+
+rules:
+  proposal:
+    - Auf Deutsch schreiben.
+    - Problem, Ziel, Abhängigkeiten und messbare Erfolgskriterien definieren.
+    - Einen Abschnitt "Non-Goals" aufnehmen, der den Scope eindeutig begrenzt.
+    - Befunde mit konkreten Dateipfaden, Messwerten oder reproduzierbarer Evidenz belegen.
+    - Auswirkungen auf Privacy, Security, Persistenz, Migration, Recovery,
+      Rückwärtskompatibilität und Offline-Betrieb ausdrücklich bewerten.
+
+  design:
+    - Auf Deutsch schreiben.
+    - Datenfluss, Zustände, Fehlerpfade, Recovery, Idempotenz und Rollback dokumentieren.
+    - Betroffene Domain-Interfaces und Abhängigkeitsrichtungen benennen.
+    - Zu jeder wesentlichen Entscheidung mindestens eine verworfene Alternative
+      mit Begründung nennen.
+    - Risiken im Format "[Risiko] → Mitigation" formulieren.
+    - Klartextgrenzen, Logs, Dateien und Netzwerkzugriffe ausdrücklich prüfen.
+
+  specs:
+    - Requirement-Texte auf Deutsch schreiben, normative Anforderungen aber mit
+      MUST oder SHALL formulieren.
+    - Szenario-Überschriften exakt als "#### Scenario: <Name>" schreiben.
+    - Jedes Requirement benötigt mindestens ein beobachtbares und testbares Szenario.
+    - Szenarien mit WHEN, THEN und bei Bedarf AND formulieren.
+    - Bei Pipeline-Änderungen Happy Path, Teilfehler, persistente Zustände und
+      Klartextgrenzen spezifizieren.
+    - Bei Datenänderungen Migration, Wiederholung, Downgrade und Recovery abdecken.
+
+  tasks:
+    - Auf Deutsch schreiben.
+    - Kleine, geordnete und objektiv überprüfbare Aufgaben formulieren.
+    - Aufgaben nach Abhängigkeit ordnen; sicherheits- und datenhaltbarkeitsrelevante
+      Arbeiten zuerst planen.
+    - Tests, Dokumentation, Migration und Rollback als explizite Aufgaben aufnehmen.
+    - Nur am Gerät oder gegen echte Modelle ausführbare Prüfungen deutlich markieren
+      und nicht allein aufgrund eines Host-Tests abhaken.
+    - Erforderliche Host-, Real-, Geräte- und Plattformverifikation konkret benennen.

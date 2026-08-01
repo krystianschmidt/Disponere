@@ -93,10 +93,12 @@ Braucht Backend, Krypto oder zweites Gerät — Reihenfolge & Details in der
 3. **AP-2 E2EE-Sync-Repräsentation** — ✅ **isoliert gebaut** (2026-07-14; noch nicht live).
    `EncryptedJournalRepository` (Decorator um ein `JournalRepository`) verschlüsselt Inhalt beim
    Schreiben, entschlüsselt beim Lesen; Domain-Modelle bleiben Klartext, Persistenz/Server sehen nur
-   Chiffrat. Verschlüsselt: `recordings.rawTranscript/cleanedText/summary[].text`, `statements.text`,
-   `tasks.text`; Metadaten (id/user_id/Zeitstempel/status/language/category_id/…) bleiben Klartext;
+   Chiffrat. **Welche Felder genau verschlüsselt werden und was der Server im Klartext sieht, steht
+   an EINER Stelle:** [AP3-Backend-Plan.md § 1](AP3-Backend-Plan.md) („Die Zero-Knowledge-Grenze") —
+   hier bewusst nicht wiederholt, weil genau diese Liste schon einmal auseinandergelaufen ist.
    **Kategorien bleiben Klartext** (kollidiert sonst mit `seedDefaultCategories`-SQL; §11-Entscheidung
-   offen). Schema-Präfix `enc:v1:` → tolerantes Lesen von Alt-Klartext (additive Migration). **Nicht
+   offen → Gate **S-2** im [Sicherheits-Register](../konzept/Sicherheits-Register.md), muss VOR AP-4
+   fallen). Schema-Präfix `enc:v1:` → tolerantes Lesen von Alt-Klartext (additive Migration). **Nicht
    verdrahtet** (App läuft auf Klartext-Repo); Live-Flip + Bestands-Migration Klartext→Chiffrat mit AP-4.
    8 Host-Tests über In-Memory-Repo + `FakeContentCipher` (299 grün). `TODO(ap4)` im Repo.
 4. **AP-3 PowerSync-Backend** — ✅ **geplant + Self-Host-Bundle gebaut** (2026-07-14/15;
@@ -230,16 +232,23 @@ kippt Grenzfälle mit hauchdünnen Margen (0,003–0,02). Konsequenzen:
 ## 5. Weiterarbeiten & verifizieren
 
 ```powershell
-flutter analyze && flutter test                       # 287 grün, deterministisch
+flutter analyze && flutter test                       # aktueller Stand: s. ../STATUS.md
 python scratchpad/real_suite.py --gold                # echtes e5, Gold 63/65 · Neutral 29/29
 python scratchpad/quality_suite.py                    # Cleanup-Proxy (Ollama qwen2.5:1.5b)
 python scratchpad/task_hybrid.py                      # Aufgaben-Hybrid (Marker + LLM-ja/nein)
 python scratchpad/_native_classify_probe.py           # native Klassifikation (nativ vs. cross-lingual)
-# Build (immer mit Zeitstempel):
-flutter build apk --release "--dart-define=DISPONERE_BUILD_TIME=$(Get-Date -Format 'yyyy-MM-dd HH:mm')" "--dart-define=DISPONERE_VERBOSE=true"
+# STANDARD-Build (immer mit Zeitstempel, OHNE Diagnose-Logging):
+flutter build apk --release "--dart-define=DISPONERE_BUILD_TIME=$(Get-Date -Format 'yyyy-MM-dd HH:mm')"
 # Geräte-Diagnose:
 adb logcat -d | grep -E "\[Pipeline\]|\[Classify\]|Disponere\] Build"
 ```
+
+> **Diagnose-Build (nur bei Bedarf).** `--dart-define=DISPONERE_VERBOSE=true`
+> schaltet `vlog` an — damit stehen Roh-Transkripte und Titel im **Klartext** im
+> Android-Log. Das ist für Geräte-Diagnose gedacht und **nicht** der Standard;
+> ein so gebautes APK weist auf der Startseite sichtbar darauf hin
+> („Diagnose-Build · Klartext im Log"). Register:
+> [../konzept/Sicherheits-Register.md](../konzept/Sicherheits-Register.md).
 
 Für Phase-2-Krypto/Sync: **Verifikation ist Pflicht** — Backend-Zeilen manuell auf Chiffrat prüfen
 (kein Klartext), zwei Geräte end-to-end (Implementierung §10).
