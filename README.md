@@ -42,6 +42,16 @@ flutter pub get
 flutter run            # Android-Gerät/Emulator anschließen
 ```
 
+Für Änderungen gilt der spec-getriebene AI-Workflow: zuerst [`AGENTS.md`](AGENTS.md),
+dann [`docs/AI-WORKFLOW.md`](docs/AI-WORKFLOW.md) lesen. Neues Verhalten und
+Architekturänderungen werden vor der Implementierung als OpenSpec-Change unter
+[`openspec/changes/`](openspec/changes/) beschrieben. Das gemeinsame lokale und
+CI-Gate ist:
+
+```bash
+./scripts/check.sh
+```
+
 Beim ersten Start lädt die App die drei Modelle selbst herunter (Whisper small,
 Qwen 1.5B, e5-base) und legt sie lokal ab — WLAN + Zeit einplanen. Das ist gewollt;
 die Modelle sind zu groß fürs APK.
@@ -127,6 +137,8 @@ docs/                         # konzept/ · phase1/ · phase2/ · design/ (Über
 Vollständige Übersicht: **[docs/README.md](docs/README.md)**. Einstiege:
 
 - [CLAUDE.md](CLAUDE.md) — Tech-Stack, harte Architektur-Regeln, Phasenplan
+- [AGENTS.md](AGENTS.md) — verbindlicher Repository-Arbeitsvertrag für Codex und andere Coding Agents
+- [docs/AI-WORKFLOW.md](docs/AI-WORKFLOW.md) — OpenSpec-Lebenszyklus, Definition of Done und AI-Review-Checkliste
 - [docs/STATUS.md](docs/STATUS.md) — lebender Arbeitsstand (zuerst lesen)
 - [docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md](docs/konzept/Konzept_KI-Sprachtagebuch_Plan.md) — Produktprinzipien, Datenschutzkonzept, Kategorien
 - [docs/konzept/Pipeline-Kontrakt.md](docs/konzept/Pipeline-Kontrakt.md) — Zielbild pro Pipeline-Stufe (Prüfmaßstab bei Qualitätsfragen)

@@ -22,19 +22,7 @@ jobs:
 
       - run: flutter --version
 
-      - name: Abhängigkeiten
-        run: flutter pub get
-
-      # Lokalisierung wird aus den ARB-Quellen generiert (die .dart-Generate sind
-      # gitignored) → vor Analyze/Test erzeugen.
-      - name: Lokalisierung generieren
-        run: flutter gen-l10n
-
-      # Kein `dart format`-Gate: das Projekt nutzt bewusst einen kompakten,
-      # handgesetzten Stil (mehrere Properties je Zeile) — `dart format` würde
-      # ihn großflächig umbrechen. Der Analyzer (flutter_lints) ist der Maßstab.
-      - name: Analyze
-        run: flutter analyze
-
-      - name: Tests
-        run: flutter test
+      # Lokal und in CI gilt dasselbe Gate. Kein `dart format`-Gate: das Projekt
+      # nutzt bewusst einen kompakten Handstil; der Analyzer ist der Maßstab.
+      - name: Projekt-Checks
+        run: ./scripts/check.sh

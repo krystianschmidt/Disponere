@@ -1,0 +1,23 @@
+schema: spec-driven
+
+context: |
+  Disponere ist eine offline-first Flutter-App für ein KI-Sprachtagebuch.
+  Audio, Transkription, Cleanup und Klassifikation laufen on-device. Persistente
+  Inhalte sind verschlüsselt; synchronisiert wird ausschließlich Chiffrat.
+  Architektur- und Produktregeln stehen in AGENTS.md und CLAUDE.md. Der aktuelle
+  Lieferstand steht in docs/STATUS.md, der AI-Ablauf in docs/AI-WORKFLOW.md.
+
+rules:
+  proposal:
+    - Definiere Problem, Ziel, Nicht-Ziele, Abhängigkeiten und messbare Erfolgskriterien.
+    - Markiere Auswirkungen auf Privacy, Security, Persistenz, Migration und Offline-Betrieb.
+  design:
+    - Dokumentiere Datenfluss, Fehler-/Recovery-Pfade und verworfene Alternativen.
+    - Benenne betroffene Domain-Interfaces und vermeide Feature-zu-Data-Kopplung.
+  specs:
+    - Verwende MUST oder SHALL für normative Anforderungen.
+    - Gib für jede Anforderung mindestens ein WHEN/THEN-Szenario an.
+    - Spezifiziere bei Pipeline-Änderungen auch Teilfehler und Klartextgrenzen.
+  tasks:
+    - Formuliere kleine, geordnete und objektiv überprüfbare Tasks.
+    - Plane Tests, Dokumentation und erforderliche Geräte-/Real-Verifikation explizit ein.
