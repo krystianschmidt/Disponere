@@ -1,5 +1,21 @@
 # Disponere — KI-Sprachtagebuch
 
+> **English summary.** Disponere is an offline-first, end-to-end encrypted voice
+> journal. You talk instead of typing; the app transcribes the recording **on the
+> device** (Whisper small via sherpa_onnx), cleans and segments it with a small local
+> LLM (Qwen 2.5 1.5B) and sorts each statement into colour-coded areas of life using
+> multilingual embeddings (multilingual-e5, ONNX). No cloud AI is involved; data
+> only leaves the device encrypted (libsodium, Argon2id, SQLCipher). A self-hostable
+> sync backend (Postgres, PowerSync, Caddy via Docker Compose) is in progress.
+>
+> **Stack:** Flutter/Dart, 55 test files, GitHub Actions CI including checks for the
+> security properties.
+>
+> **How it is built:** solo project (since 06/2026). The code is written largely by
+> AI coding agents (OpenAI Codex), steered through [OpenSpec](openspec/)
+> specifications, tests and the workflow in [`docs/AI-WORKFLOW.md`](docs/AI-WORKFLOW.md).
+> The rest of the documentation is in German.
+
 Sprich frei, statt zu schreiben. Disponere transkribiert Audio **lokal**, bereinigt
 und segmentiert es per kleinem LLM und sortiert die Aussagen per Embeddings
 automatisch in farbkodierte Lebensbereiche. Die KI **ordnet nur** — sie

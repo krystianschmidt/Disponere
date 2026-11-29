@@ -66,7 +66,7 @@ fachlich betroffen.
 
 ## Was auf dem PC installiert ist (und wo)
 
-- **pip-Pakete** in der pyenv-Python 3.10 (`C:\Users\kryst\.pyenv\pyenv-win\versions\3.10.0\lib\site-packages`): `onnxruntime` 1.23.2, `numpy` 2.2.6, `tokenizers` 0.23.1. → `pip install -r scratchpad/requirements.txt`.
+- **pip-Pakete** in der pyenv-Python 3.10 (`$env:USERPROFILE\.pyenv\pyenv-win\versions\3.10.0\lib\site-packages`): `onnxruntime` 1.23.2, `numpy` 2.2.6, `tokenizers` 0.23.1. → `pip install -r scratchpad/requirements.txt`.
 - **e5-Modell** (beim 1. Lauf geladen, gitignored): `scratchpad/models/e5_base_int8.onnx` (266 MB) + `e5_base_tokenizer.json` (17 MB). Dieselbe ONNX-Datei wie am Gerät.
 - **Ollama** (Dienst auf `http://localhost:11434`) mit `qwen2.5:1.5b` — war schon da; `ollama pull qwen2.5:1.5b` falls nicht.
 

@@ -65,3 +65,8 @@ app.*.map.json
 
 # gen_l10n-Nebenprodukt (Liste unübersetzter Keys, bei jedem Build neu erzeugt)
 l10n_untranslated.txt
+
+# Local secrets
+.env
+.env.*
+!.env.example
